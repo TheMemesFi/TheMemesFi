@@ -1,0 +1,439 @@
+// SPDX-License-Identifier: MIT
+pragma solidity 0.8.26;
+
+import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
+import {MeasuredTransfer} from "../../src/libraries/MeasuredTransfer.sol";
+import {BasketVault} from "../../src/BasketVault.sol";
+import {BasketVaultTestBase, VaultTestToken} from "./BasketVaultBootstrap.t.sol";
+
+contract BasketVaultMintRedeemTest is BasketVaultTestBase {
+    using Math for uint256;
+
+    event TransferLoss(address indexed token, address indexed receiver, uint256 debit, uint256 credit);
+
+    function setUp() public override {
+        super.setUp();
+        _bootstrapDefault();
+        _fundAndApprove(alice, 1_000 ether);
+    }
+
+    function test_PreviewMintUsesMinimumVirtualRatioAndCeilingNeededAmounts() public view {
+        uint256[5] memory received = _amounts(1 ether, 3 ether, 6 ether, 10 ether, 15 ether);
+        (uint256 shares, uint256[5] memory used) = vault.previewMint(received);
+
+        uint256 supplyWithVirtual = metf.totalSupply() + vault.VIRTUAL_SHARES();
+        uint256 expectedShares = type(uint256).max;
+        for (uint256 i; i < 5; ++i) {
+            uint256 assetsWithVirtual = vault.freeBalance(address(coins[i])) + vault.VIRTUAL_ASSET();
+            uint256 candidate = Math.mulDiv(received[i], supplyWithVirtual, assetsWithVirtual);
+            expectedShares = Math.min(expectedShares, candidate);
+        }
+
+        assertEq(shares, expectedShares);
+        for (uint256 i; i < 5; ++i) {
+            uint256 assetsWithVirtual = vault.freeBalance(address(coins[i])) + vault.VIRTUAL_ASSET();
+            uint256 expectedUsed = Math.mulDiv(expectedShares, assetsWithVirtual, supplyWithVirtual, Math.Rounding.Ceil);
+            assertEq(used[i], expectedUsed);
+        }
+    }
+
+    function test_MintUsesMeasuredFeeOnTransferReceiptsAndRefundsEveryExcess() public {
+        coins[0].setPullFeeBps(100);
+        uint256[5] memory offered = _amounts(1 ether, 3 ether, 6 ether, 10 ether, 15 ether);
+        uint256[5] memory measured = _amounts(offered[0] * 99 / 100, 3 ether, 6 ether, 10 ether, 15 ether);
+        (uint256 expectedShares, uint256[5] memory expectedUsed) = vault.previewMint(measured);
+
+        uint256 supplyBefore = metf.totalSupply();
+        uint256[5] memory vaultBefore;
+        for (uint256 i; i < 5; ++i) {
+            vaultBefore[i] = coins[i].balanceOf(address(vault));
+        }
+
+        vm.prank(alice);
+        (uint256 shares, uint256[5] memory used) = vault.mint(offered, expectedShares, alice);
+
+        assertEq(shares, expectedShares);
+        assertEq(metf.totalSupply(), supplyBefore + expectedShares);
+        assertEq(metf.balanceOf(alice), expectedShares);
+        for (uint256 i; i < 5; ++i) {
+            assertEq(used[i], expectedUsed[i]);
+            assertEq(coins[i].balanceOf(address(vault)) - vaultBefore[i], expectedUsed[i]);
+        }
+    }
+
+    function test_MintRejectsZeroMeasuredLegWithoutPhantomShares() public {
+        uint256[5] memory offered = _amounts(1 ether, 2 ether, 3 ether, 4 ether, 0);
+        uint256 supplyBefore = metf.totalSupply();
+
+        vm.prank(alice);
+        vm.expectRevert(BasketVault.ZeroAmount.selector);
+        vault.mint(offered, 0, alice);
+
+        assertEq(metf.totalSupply(), supplyBefore);
+        assertEq(metf.balanceOf(alice), 0);
+    }
+
+    function test_MintRejectsTaxedRefundAndRollsBackPullsAndSupply() public {
+        coins[1].setPushFeeBps(100);
+        uint256[5] memory offered = _amounts(1 ether, 10 ether, 10 ether, 10 ether, 10 ether);
+        uint256 supplyBefore = metf.totalSupply();
+        uint256 aliceCoin0Before = coins[0].balanceOf(alice);
+        uint256 vaultCoin0Before = coins[0].balanceOf(address(vault));
+
+        vm.prank(alice);
+        vm.expectRevert(BasketVault.InvalidRefund.selector);
+        vault.mint(offered, 0, alice);
+
+        assertEq(metf.totalSupply(), supplyBefore);
+        assertEq(metf.balanceOf(alice), 0);
+        assertEq(coins[0].balanceOf(alice), aliceCoin0Before);
+        assertEq(coins[0].balanceOf(address(vault)), vaultCoin0Before);
+    }
+
+    function test_MintRejectsVaultCreditAboveSenderDebitWithoutPhantomShares() public {
+        uint256[5] memory offered = _amounts(1 ether, 2 ether, 3 ether, 4 ether, 5 ether);
+        coins[0].setCustomPull(true, 0.5 ether, 1 ether, 0);
+        uint256 supplyBefore = metf.totalSupply();
+
+        vm.prank(alice);
+        vm.expectRevert(MeasuredTransfer.InvalidPull.selector);
+        vault.mint(offered, 0, alice);
+
+        assertEq(metf.totalSupply(), supplyBefore);
+        assertEq(metf.balanceOf(alice), 0);
+    }
+
+    function test_MintAndPreviewMintRevertWhileAnyClaimDeficitExists() public {
+        uint256 owed = _createDeferredClaim(bob);
+        uint256 actual = coins[0].balanceOf(address(vault));
+        coins[0].burn(address(vault), actual - owed + 1);
+        uint256[5] memory amounts = _amounts(1 ether, 2 ether, 3 ether, 4 ether, 5 ether);
+        uint256 supplyBefore = metf.totalSupply();
+
+        vm.expectRevert(BasketVault.ActiveClaimDeficit.selector);
+        vault.previewMint(amounts);
+
+        vm.prank(alice);
+        vm.expectRevert(BasketVault.ActiveClaimDeficit.selector);
+        vault.mint(amounts, 0, alice);
+
+        assertEq(metf.totalSupply(), supplyBefore);
+    }
+
+    function test_FalseNoReturnAndMalformedReturnAreAcceptedWhenBalancesMove() public {
+        coins[0].setReturnStyle(VaultTestToken.ReturnStyle.False);
+        coins[1].setReturnStyle(VaultTestToken.ReturnStyle.None);
+        coins[2].setReturnStyle(VaultTestToken.ReturnStyle.Malformed);
+
+        uint256[5] memory offered = _amounts(1 ether, 2 ether, 3 ether, 4 ether, 5 ether);
+        vm.prank(alice);
+        (uint256 shares,) = vault.mint(offered, 1, alice);
+
+        uint256[5] memory entitlement = vault.previewRedeem(shares);
+        uint256[5] memory minimums;
+        vm.prank(alice);
+        (uint256[5] memory paid, uint256[5] memory deferred) = vault.redeem(shares, minimums, bob, bob);
+
+        for (uint256 i; i < 5; ++i) {
+            assertEq(paid[i], entitlement[i]);
+            assertEq(deferred[i], 0);
+            assertEq(vault.claimable(bob, address(coins[i])), 0);
+        }
+    }
+
+    function test_PreviewRedeemUsesFreeBalanceSnapshotAndFloorRounding() public view {
+        uint256 shares = metf.balanceOf(address(genesisEndpoint)) / 7;
+        uint256[5] memory preview = vault.previewRedeem(shares);
+
+        for (uint256 i; i < 5; ++i) {
+            uint256 expected = Math.mulDiv(vault.freeBalance(address(coins[i])), shares, metf.totalSupply());
+            assertEq(preview[i], expected);
+        }
+    }
+
+    function test_RedeemDefersExactlyZeroAndPartialDebitsWhilePayingOtherLegs() public {
+        uint256[5] memory offered = _amounts(1 ether, 2 ether, 3 ether, 4 ether, 5 ether);
+        vm.prank(alice);
+        (uint256 shares,) = vault.mint(offered, 1, alice);
+
+        uint256[5] memory entitlement = vault.previewRedeem(shares);
+        coins[0].setPushDebitLimit(true, 0);
+        coins[1].setPushDebitLimit(true, entitlement[1] / 2);
+        uint256[5] memory minimums;
+
+        vm.prank(alice);
+        (uint256[5] memory paid, uint256[5] memory deferred) = vault.redeem(shares, minimums, bob, bob);
+
+        assertEq(paid[0], 0);
+        assertEq(deferred[0], entitlement[0]);
+        assertEq(paid[1], entitlement[1] / 2);
+        assertEq(deferred[1], entitlement[1] - paid[1]);
+        for (uint256 i = 2; i < 5; ++i) {
+            assertEq(paid[i], entitlement[i]);
+            assertEq(deferred[i], 0);
+        }
+        assertEq(vault.claimable(bob, address(coins[0])), deferred[0]);
+        assertEq(vault.reserved(address(coins[0])), deferred[0]);
+        assertEq(vault.claimable(bob, address(coins[1])), deferred[1]);
+        assertEq(vault.reserved(address(coins[1])), deferred[1]);
+        assertEq(metf.balanceOf(alice), 0);
+    }
+
+    function test_RevertingConstituentDefersOneLegAndNeverBlocksTheOtherFour() public {
+        uint256[5] memory offered = _amounts(1 ether, 2 ether, 3 ether, 4 ether, 5 ether);
+        vm.prank(alice);
+        (uint256 shares,) = vault.mint(offered, 1, alice);
+
+        uint256[5] memory entitlement = vault.previewRedeem(shares);
+        coins[0].setPushReverts(true);
+        uint256[5] memory minimums;
+
+        vm.prank(alice);
+        (uint256[5] memory paid, uint256[5] memory deferred) = vault.redeem(shares, minimums, bob, bob);
+
+        assertEq(paid[0], 0);
+        assertEq(deferred[0], entitlement[0]);
+        assertEq(vault.claimable(bob, address(coins[0])), entitlement[0]);
+        for (uint256 i = 1; i < 5; ++i) {
+            assertEq(paid[i], entitlement[i]);
+            assertEq(deferred[i], 0);
+        }
+
+        coins[0].setPushReverts(false);
+        vm.prank(bob);
+        vault.claim(address(coins[0]), bob, entitlement[0]);
+        assertEq(vault.claimable(bob, address(coins[0])), 0);
+    }
+
+    function test_RedeemRejectsZeroSharesAndInvalidReceivers() public {
+        uint256[5] memory minimums;
+
+        vm.expectRevert(BasketVault.ZeroShares.selector);
+        vault.redeem(0, minimums, bob, bob);
+
+        vm.expectRevert(BasketVault.InvalidReceiver.selector);
+        vault.redeem(1, minimums, address(0), bob);
+
+        vm.expectRevert(BasketVault.InvalidReceiver.selector);
+        vault.redeem(1, minimums, bob, address(0));
+    }
+
+    function test_RedeemMinimumAppliesToRecipientCreditAndRevertsBurnAtomically() public {
+        uint256[5] memory offered = _amounts(1 ether, 2 ether, 3 ether, 4 ether, 5 ether);
+        vm.prank(alice);
+        (uint256 shares,) = vault.mint(offered, 1, alice);
+
+        uint256[5] memory entitlement = vault.previewRedeem(shares);
+        coins[0].setPushDebitLimit(true, 0);
+        uint256[5] memory minimums;
+        minimums[0] = entitlement[0];
+
+        vm.prank(alice);
+        vm.expectRevert(BasketVault.SlippageAmount.selector);
+        vault.redeem(shares, minimums, bob, bob);
+
+        assertEq(metf.balanceOf(alice), shares);
+        assertEq(vault.claimable(bob, address(coins[0])), 0);
+        assertEq(coins[0].balanceOf(bob), 0);
+    }
+
+    function test_RedeemRejectsDebitAboveEntitlementAtomically() public {
+        uint256[5] memory offered = _amounts(1 ether, 2 ether, 3 ether, 4 ether, 5 ether);
+        vm.prank(alice);
+        (uint256 shares,) = vault.mint(offered, 1, alice);
+
+        coins[0].setPushExtraDebit(1);
+        uint256[5] memory minimums;
+        uint256 bobBefore = coins[0].balanceOf(bob);
+
+        vm.prank(alice);
+        vm.expectRevert(MeasuredTransfer.ExcessiveDebit.selector);
+        vault.redeem(shares, minimums, bob, bob);
+
+        assertEq(metf.balanceOf(alice), shares);
+        assertEq(coins[0].balanceOf(bob), bobBefore);
+        assertEq(vault.claimable(bob, address(coins[0])), 0);
+    }
+
+    function test_RedeemAllowsDisclosedTransferTaxAndUsesNetCreditForMinimum() public {
+        uint256[5] memory offered = _amounts(1 ether, 2 ether, 3 ether, 4 ether, 5 ether);
+        vm.prank(alice);
+        (uint256 shares,) = vault.mint(offered, 1, alice);
+
+        uint256[5] memory entitlement = vault.previewRedeem(shares);
+        coins[0].setPushFeeBps(100);
+        uint256 expectedCredit = entitlement[0] - Math.mulDiv(entitlement[0], 100, 10_000);
+        uint256[5] memory minimums;
+        minimums[0] = expectedCredit;
+
+        vm.expectEmit(true, true, false, true, address(vault));
+        emit TransferLoss(address(coins[0]), bob, entitlement[0], expectedCredit);
+        vm.prank(alice);
+        (uint256[5] memory paid, uint256[5] memory deferred) = vault.redeem(shares, minimums, bob, bob);
+
+        assertEq(paid[0], expectedCredit);
+        assertEq(deferred[0], 0);
+        assertEq(vault.claimable(bob, address(coins[0])), 0);
+    }
+
+    function test_RedeemTaxBelowMinimumRevertsBurnAndTransferAtomically() public {
+        uint256[5] memory offered = _amounts(1 ether, 2 ether, 3 ether, 4 ether, 5 ether);
+        vm.prank(alice);
+        (uint256 shares,) = vault.mint(offered, 1, alice);
+
+        uint256[5] memory entitlement = vault.previewRedeem(shares);
+        coins[0].setPushFeeBps(100);
+        uint256 bobBefore = coins[0].balanceOf(bob);
+        uint256[5] memory minimums;
+        minimums[0] = entitlement[0];
+
+        vm.prank(alice);
+        vm.expectRevert(BasketVault.SlippageAmount.selector);
+        vault.redeem(shares, minimums, bob, bob);
+
+        assertEq(metf.balanceOf(alice), shares);
+        assertEq(coins[0].balanceOf(bob), bobBefore);
+    }
+
+    function test_RedeemSeparatesAssetReceiverFromDeferredClaimOwner() public {
+        uint256[5] memory offered = _amounts(1 ether, 2 ether, 3 ether, 4 ether, 5 ether);
+        vm.prank(alice);
+        (uint256 shares,) = vault.mint(offered, 1, alice);
+
+        uint256 owed = vault.previewRedeem(shares)[0];
+        coins[0].setPushDebitLimit(true, 0);
+        uint256[5] memory minimums;
+        vm.prank(alice);
+        vault.redeem(shares, minimums, bob, outsider);
+
+        assertEq(vault.claimable(outsider, address(coins[0])), owed);
+        assertEq(vault.claimable(bob, address(coins[0])), 0);
+        assertGt(coins[1].balanceOf(bob), 0);
+    }
+
+    function test_ClaimPaysPartialProgressThenRemainderExactlyOnce() public {
+        uint256 owed = _createDeferredClaim(bob);
+        coins[0].setPushDebitLimit(true, owed / 3);
+        uint256 aliceBefore = coins[0].balanceOf(alice);
+
+        vm.prank(bob);
+        (uint256 firstDebit, uint256 firstCredit) = vault.claim(address(coins[0]), alice, 0);
+
+        assertEq(firstDebit, owed / 3);
+        assertEq(firstCredit, firstDebit);
+        assertEq(vault.claimable(bob, address(coins[0])), owed - firstDebit);
+        assertEq(vault.reserved(address(coins[0])), owed - firstDebit);
+
+        coins[0].setPushDebitLimit(false, 0);
+        vm.prank(bob);
+        (uint256 secondDebit, uint256 secondCredit) = vault.claim(address(coins[0]), alice, owed - firstDebit);
+
+        assertEq(secondDebit, owed - firstDebit);
+        assertEq(secondCredit, secondDebit);
+        assertEq(coins[0].balanceOf(alice) - aliceBefore, firstCredit + secondCredit);
+        assertEq(vault.claimable(bob, address(coins[0])), 0);
+        assertEq(vault.reserved(address(coins[0])), 0);
+
+        vm.prank(bob);
+        vm.expectRevert(BasketVault.NothingToClaim.selector);
+        vault.claim(address(coins[0]), alice, 0);
+    }
+
+    function test_ClaimRequiresProgressAndPreservesClaimOnFailure() public {
+        uint256 owed = _createDeferredClaim(bob);
+        coins[0].setPushDebitLimit(true, 0);
+        uint256 aliceBefore = coins[0].balanceOf(alice);
+
+        vm.prank(bob);
+        vm.expectRevert(BasketVault.NoClaimProgress.selector);
+        vault.claim(address(coins[0]), alice, 0);
+
+        assertEq(vault.claimable(bob, address(coins[0])), owed);
+        assertEq(vault.reserved(address(coins[0])), owed);
+        assertEq(coins[0].balanceOf(alice), aliceBefore);
+    }
+
+    function test_ClaimMinimumAppliesToNetRecipientCreditAndPreservesClaim() public {
+        uint256 owed = _createDeferredClaim(bob);
+        coins[0].setPushDebitLimit(true, owed / 2);
+        uint256 aliceBefore = coins[0].balanceOf(alice);
+
+        vm.prank(bob);
+        vm.expectRevert(BasketVault.SlippageAmount.selector);
+        vault.claim(address(coins[0]), alice, owed);
+
+        assertEq(vault.claimable(bob, address(coins[0])), owed);
+        assertEq(vault.reserved(address(coins[0])), owed);
+        assertEq(coins[0].balanceOf(alice), aliceBefore);
+    }
+
+    function test_ClaimAllowsDisclosedTransferTaxAndConsumesOnlyVaultDebit() public {
+        uint256 owed = _createDeferredClaim(bob);
+        coins[0].setPushFeeBps(100);
+        uint256 expectedCredit = owed - Math.mulDiv(owed, 100, 10_000);
+        uint256 aliceBefore = coins[0].balanceOf(alice);
+
+        vm.expectEmit(true, true, false, true, address(vault));
+        emit TransferLoss(address(coins[0]), alice, owed, expectedCredit);
+        vm.prank(bob);
+        (uint256 debit, uint256 credit) = vault.claim(address(coins[0]), alice, expectedCredit);
+
+        assertEq(debit, owed);
+        assertEq(credit, expectedCredit);
+        assertEq(coins[0].balanceOf(alice) - aliceBefore, expectedCredit);
+        assertEq(vault.claimable(bob, address(coins[0])), 0);
+        assertEq(vault.reserved(address(coins[0])), 0);
+    }
+
+    function test_MintRedeemAndClaimNestedCallbacksHitSameReentrancyGuard() public {
+        uint256[5] memory offered = _amounts(1 ether, 2 ether, 3 ether, 4 ether, 5 ether);
+        coins[0].setCallback(address(vault), abi.encodeCall(vault.mint, (offered, 0, alice)));
+        vm.prank(alice);
+        (uint256 shares,) = vault.mint(offered, 1, alice);
+        _assertReentrancyCallback(coins[0]);
+
+        uint256[5] memory minimums;
+        coins[0].setPushDebitLimit(true, 0);
+        coins[0].setCallback(address(vault), abi.encodeCall(vault.redeem, (shares, minimums, bob, bob)));
+        vm.prank(alice);
+        vault.redeem(shares, minimums, bob, bob);
+        _assertReentrancyCallback(coins[0]);
+
+        uint256 owed = vault.claimable(bob, address(coins[0]));
+        assertGt(owed, 0);
+        coins[0].setPushDebitLimit(false, 0);
+        coins[0].setCallback(address(vault), abi.encodeCall(vault.claim, (address(coins[0]), bob, 0)));
+        vm.prank(bob);
+        vault.claim(address(coins[0]), bob, 0);
+        _assertReentrancyCallback(coins[0]);
+    }
+
+    function test_NegativeBalanceGapIsExposedWithoutFreeBalanceUnderflow() public {
+        uint256 owed = _createDeferredClaim(bob);
+        uint256 actual = coins[0].balanceOf(address(vault));
+        coins[0].burn(address(vault), actual - owed + 1);
+
+        assertEq(vault.freeBalance(address(coins[0])), 0);
+        assertEq(vault.claimDeficit(address(coins[0])), 1);
+    }
+
+    function _createDeferredClaim(address beneficiary) internal returns (uint256 owed) {
+        uint256[5] memory offered = _amounts(1 ether, 2 ether, 3 ether, 4 ether, 5 ether);
+        vm.prank(alice);
+        (uint256 shares,) = vault.mint(offered, 1, alice);
+
+        owed = vault.previewRedeem(shares)[0];
+        coins[0].setPushDebitLimit(true, 0);
+        uint256[5] memory minimums;
+        vm.prank(alice);
+        vault.redeem(shares, minimums, beneficiary, beneficiary);
+        coins[0].setPushDebitLimit(false, 0);
+
+        assertEq(vault.claimable(beneficiary, address(coins[0])), owed);
+    }
+
+    function _assertReentrancyCallback(VaultTestToken token) internal view {
+        assertFalse(token.lastCallbackSuccess());
+        assertEq(token.lastCallbackError(), bytes4(keccak256("ReentrancyGuardReentrantCall()")));
+    }
+}

@@ -15,9 +15,10 @@ contract METF is ERC20 {
     address public immutable vault;
 
     error OnlyVault();
+    error InvalidVault();
 
     constructor(string memory name_, string memory symbol_, address vault_) ERC20(name_, symbol_) {
-        require(vault_ != address(0), "vault=0");
+        if (vault_ == address(0)) revert InvalidVault();
         vault = vault_;
     }
 

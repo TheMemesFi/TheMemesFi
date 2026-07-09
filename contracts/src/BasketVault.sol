@@ -2,296 +2,435 @@
 pragma solidity 0.8.26;
 
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
-import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
+import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
 import {ReentrancyGuard} from "@openzeppelin/contracts/utils/ReentrancyGuard.sol";
-import {Ownable} from "@openzeppelin/contracts/access/Ownable.sol";
 import {METF} from "./METF.sol";
+import {MeasuredTransfer} from "./libraries/MeasuredTransfer.sol";
 
-/// @title BasketVault — der Tresor (Phase 0)
-/// @notice Hält einen FESTEN Korb aus Memecoins und ist die Buchhaltung hinter dem METF-Token.
-///         Phase 0 bewusst OHNE Rotation, OHNE NAV-abhängige Logik, OHNE Manager-Ermessen —
-///         das ist die rechtlich sauberste Form (siehe MASTERPLAN.md §5, §7) und die
-///         auditierbare Basis. Rotation/Fee-Automatik kommen erst in Phase 1 / v2.
-///
-/// @dev Mechanik = In-Kind (wie echte ETFs): Man zahlt den Korb anteilig ein und bekommt
-///      Anteile; man brennt Anteile und bekommt den Korb anteilig zurück. KEIN Oracle nötig —
-///      der Wert eines Anteils IST der anteilige Korb. Der ZapRouter (separater Contract)
-///      macht daraus den "mit ETH in einem Klick"-Komfort; der Vault selbst kennt kein ETH.
-///
-/// @dev Sicherheitsmaßnahmen aus dem Review (MASTERPLAN.md §4):
-///      - Virtual/Dead Shares gegen den First-Depositor-Inflationsangriff.
-///      - balanceOf-Delta-Messung: es zählt, was WIRKLICH ankommt (Fee-on-Transfer-Schutz).
-///      - try/catch beim Einlösen + Claim-Registry: ein eingefrorener Coin blockiert nicht
-///        alle anderen; der übersprungene Anteil wird als abrufbarer Anspruch gutgeschrieben.
-///      - Quarantäne = nur Einzahlungs-Freeze (KEIN Zwangsverkauf).
-///      - Circuit Breaker: Not-Pause für Mint/Redeem.
-///
-/// @dev ⚠️ UNGEPRÜFTER WORK-IN-PROGRESS. Nicht auf Mainnet, nicht mit echtem Geld, bis auditiert.
-contract BasketVault is ReentrancyGuard, Ownable {
-    using SafeERC20 for IERC20;
+/// @title BasketVault
+/// @notice Permanent five-asset, in-kind accounting for Phase-0 mETF.
+/// @dev There is no owner, upgrade path, rotation, rebalancing, NAV fee or asset rescue surface.
+contract BasketVault is ReentrancyGuard {
+    uint256 public constant GENESIS_TOTAL_SUPPLY = 1_000_000_000e18;
+    uint256 public constant LOCKED_BOOTSTRAP_SHARES = 1_000_000;
+    uint256 public constant VIRTUAL_ASSET = 1;
+    uint256 public constant VIRTUAL_SHARES = 1;
+    uint256 public constant MIN_BOOTSTRAP_ASSET = 1e12;
+    uint64 public constant MAX_REDEEM_PAUSE = 24 hours;
+    uint64 public constant REDEEM_OPEN_COOLDOWN = 7 days;
 
-    // --- Konstanten ---
+    address[5] private _basket;
+    mapping(address => bool) public isConstituent;
 
-    /// @notice Beim ersten Mint dauerhaft an 0xdead gesperrte Anteile (First-Depositor-Schutz).
-    uint256 public constant DEAD_SHARES = 1e3;
-    /// @notice Anteile, die der Bootstrap-Einzahler beim allerersten Mint erhält (setzt die
-    ///         Start-"Coins pro Anteil"). Rein rechnerischer Startwert.
-    uint256 public constant INITIAL_SHARES = 1e18;
+    METF public metf;
+    address public genesisEscrow;
+    address public liquidityLock;
+    address public positionManager;
+    address public liquiditySeedEscrow;
+    bytes32 public metfCodehash;
+    bytes32 public genesisEscrowCodehash;
+    bytes32 public liquidityLockCodehash;
+    bytes32 public positionManagerCodehash;
+    bytes32 public liquiditySeedEscrowCodehash;
+    address public setupAuthority;
+    address public guardian;
+    bool public configured;
+    bool public bootstrapped;
 
-    // --- Zustand ---
-
-    METF public metf; // der Token; einmalig via setToken gesetzt
-    address[] public tokens; // die Korb-Coins (fest in Phase 0)
-    mapping(address => bool) public isToken;
-
-    /// @notice Eingefrorene Coins: kein neuer Mint darf sie verlangen. Redeem liefert sie weiter.
+    bool public manualMintPaused;
     mapping(address => bool) public quarantined;
-    /// @notice Not-Aus für Einzahlungen (unbegrenzt möglich — blockiert nie den Ausstieg).
-    bool public mintPaused;
-    /// @notice Not-Aus für den Ausstieg: NUR zeitlich begrenzt (Exploit-Reaktion) und läuft
-    ///         automatisch ab. Konstruktionsziel: Der Betreiber kann Nutzer nie dauerhaft
-    ///         von ihrem Geld trennen — jede Redeem-Pause endet von selbst, UND zwischen
-    ///         zwei Pausen liegt ein garantiertes offenes Fenster (Pausen sind nicht
-    ///         verkettbar). Maximale zusammenhängende Sperre daher wirklich MAX_REDEEM_PAUSE.
+    uint8 private _quarantinedCount;
     uint64 public redeemPausedUntil;
-    /// @notice Frühester Zeitpunkt, ab dem eine NEUE Redeem-Pause gesetzt werden darf.
-    ///         Nach jeder Pause = Pausenende + REDEEM_OPEN_WINDOW (Ausstieg muss offen sein).
-    uint64 public redeemPauseCooldownEnd;
-    uint64 public constant MAX_REDEEM_PAUSE = 7 days;
-    uint64 public constant REDEEM_OPEN_WINDOW = 7 days;
+    uint64 public nextRedeemPauseAllowedAt;
 
-    /// @notice Für einen fehlgeschlagenen Redeem-Transfer gutgeschriebener Anspruch: user => token => Menge.
-    mapping(address => mapping(address => uint256)) public claimable;
-    /// @notice Für Claims reservierte Token — zählen NICHT mehr als Deckung der übrigen Halter.
-    mapping(address => uint256) public reserved;
+    mapping(address user => mapping(address token => uint256 amount)) public claimable;
+    mapping(address token => uint256 amount) public reserved;
 
-    // --- Events ---
-
-    event Minted(address indexed to, uint256 shares, uint256[] amounts);
-    event Redeemed(address indexed from, uint256 shares, uint256[] amounts);
+    event SystemConfigured(address indexed metf, address indexed genesisEscrow, address indexed liquidityLock);
+    event Bootstrapped(uint256[5] received, uint256 genesisShares, uint256 lockedShares);
+    event Minted(address indexed caller, address indexed receiver, uint256 shares, uint256[5] usedAmounts);
+    event Redeemed(
+        address indexed caller, address indexed receiver, uint256 shares, uint256[5] paid, uint256[5] deferred
+    );
     event RedeemLegDeferred(address indexed user, address indexed token, uint256 amount);
-    event Claimed(address indexed user, address indexed token, uint256 amount);
-    event Quarantined(address indexed token, bool status);
-    event MintPausedSet(bool status);
-    event RedeemPaused(uint64 until);
+    event TransferLoss(address indexed token, address indexed receiver, uint256 debit, uint256 credit);
+    event Claimed(
+        address indexed user,
+        address indexed receiver,
+        address indexed token,
+        uint256 debit,
+        uint256 credit,
+        uint256 remaining
+    );
+    event MintPauseSet(bool status);
+    event QuarantineSet(address indexed token, bool status);
+    event RedeemPauseSet(uint64 pausedUntil, uint64 nextPauseAllowedAt);
+    event GuardianRenounced(address indexed formerGuardian);
 
-    error AlreadyInit();
-    error NotInit();
-    error Paused();
-    error BadArrayLength();
+    error ZeroAddress();
+    error InvalidConstituent();
+    error DuplicateConstituent();
+    error OnlySetupAuthority();
+    error InvalidSystemContract();
+    error InvalidSystemGraph();
+    error InvalidMetfVault();
+    error NotConfigured();
+    error OnlyGenesis();
+    error AlreadyBootstrapped();
+    error UnexpectedSupply();
+    error BootstrapAssetTooSmall();
+    error NotBootstrapped();
+    error ZeroAmount();
     error ZeroShares();
     error SlippageShares();
     error SlippageAmount();
+    error InvalidRefund();
+    error ActiveClaimDeficit();
+    error InvalidReceiver();
     error NothingToClaim();
+    error NoClaimProgress();
+    error OnlyGuardian();
+    error UnknownConstituent();
+    error MintPaused();
+    error RedeemPaused();
+    error InvalidPauseDuration();
+    error RedeemPauseCooldown();
 
-    constructor(address owner_) Ownable(owner_) {}
-
-    // --- Einmalige Einrichtung (nur Owner, vor dem Start) ---
-
-    /// @notice Setzt den festen Korb. Nur einmal möglich.
-    function initBasket(address[] calldata tokens_) external onlyOwner {
-        if (tokens.length != 0) revert AlreadyInit();
-        if (tokens_.length == 0) revert BadArrayLength();
-        for (uint256 i; i < tokens_.length; ++i) {
-            address t = tokens_[i];
-            require(t != address(0) && !isToken[t], "bad token");
-            isToken[t] = true;
-            tokens.push(t);
-        }
+    modifier onlyGuardian() {
+        if (msg.sender != guardian || guardian == address(0)) revert OnlyGuardian();
+        _;
     }
 
-    /// @notice Verknüpft den METF-Token. Nur einmal möglich.
-    function setToken(address metf_) external onlyOwner {
-        if (address(metf) != address(0)) revert AlreadyInit();
-        require(metf_ != address(0), "metf=0");
+    constructor(address[5] memory basket_, address guardian_, address setupAuthority_) {
+        if (guardian_ == address(0) || setupAuthority_ == address(0)) revert ZeroAddress();
+
+        for (uint256 i; i < 5; ++i) {
+            address token = basket_[i];
+            if (token == address(0) || token.code.length == 0) revert InvalidConstituent();
+            for (uint256 j; j < i; ++j) {
+                if (basket_[j] == token) revert DuplicateConstituent();
+            }
+            _basket[i] = token;
+            isConstituent[token] = true;
+        }
+
+        guardian = guardian_;
+        setupAuthority = setupAuthority_;
+    }
+
+    /// @notice Closes the only deployment-time address cycle and erases setup authority atomically.
+    function configureSystem(address metf_, address genesisEscrow_, address liquidityLock_) external {
+        if (msg.sender != setupAuthority || setupAuthority == address(0)) revert OnlySetupAuthority();
+        if (metf_.code.length == 0 || genesisEscrow_.code.length == 0 || liquidityLock_.code.length == 0) {
+            revert InvalidSystemContract();
+        }
+
+        (bool ok, bytes memory data) = metf_.staticcall(abi.encodeWithSignature("vault()"));
+        if (!ok || data.length != 32 || abi.decode(data, (address)) != address(this)) revert InvalidMetfVault();
+
+        if (_readAddress(genesisEscrow_, "vault()") != address(this) || _readAddress(genesisEscrow_, "metf()") != metf_)
+        {
+            revert InvalidSystemGraph();
+        }
+
+        address positionManager_ = _readAddress(liquidityLock_, "positionManager()");
+        address liquiditySeedEscrow_ = _readAddress(liquidityLock_, "seedEscrow()");
+        if (positionManager_.code.length == 0 || liquiditySeedEscrow_.code.length == 0) {
+            revert InvalidSystemGraph();
+        }
+        if (
+            _readAddress(liquiditySeedEscrow_, "vault()") != address(this)
+                || _readAddress(liquiditySeedEscrow_, "genesisEscrow()") != genesisEscrow_
+                || _readAddress(liquiditySeedEscrow_, "lock()") != liquidityLock_
+        ) revert InvalidSystemGraph();
+
         metf = METF(metf_);
+        genesisEscrow = genesisEscrow_;
+        liquidityLock = liquidityLock_;
+        positionManager = positionManager_;
+        liquiditySeedEscrow = liquiditySeedEscrow_;
+        metfCodehash = metf_.codehash;
+        genesisEscrowCodehash = genesisEscrow_.codehash;
+        liquidityLockCodehash = liquidityLock_.codehash;
+        positionManagerCodehash = positionManager_.codehash;
+        liquiditySeedEscrowCodehash = liquiditySeedEscrow_.codehash;
+        configured = true;
+        setupAuthority = address(0);
+
+        emit SystemConfigured(metf_, genesisEscrow_, liquidityLock_);
     }
 
-    // --- Kernmechanik: Mint (Korb rein → Anteile) ---
+    /// @notice Pulls the finalized Genesis basket once and mints exactly one billion mETF.
+    function bootstrap(uint256[5] calldata maxAmounts) external nonReentrant returns (uint256[5] memory received) {
+        if (!configured) revert NotConfigured();
+        if (msg.sender != genesisEscrow) revert OnlyGenesis();
+        if (bootstrapped) revert AlreadyBootstrapped();
+        if (metf.totalSupply() != 0) revert UnexpectedSupply();
 
-    /// @notice Zahlt den Korb anteilig ein und erhält METF-Anteile.
-    /// @param maxAmounts Obergrenzen, die der Contract je Coin einziehen darf (msg.sender muss
-    ///        sie vorher approven). Gemintet wird nach dem WIRKLICH angekommenen Betrag.
-    /// @param minShares Slippage-Schutz: mindestens so viele Anteile, sonst revert.
-    /// @dev Erster Mint (Bootstrap): zieht maxAmounts als Startkorb ein, sperrt DEAD_SHARES an
-    ///      0xdead und gibt INITIAL_SHARES - DEAD_SHARES an den Einzahler. Danach: Anteile =
-    ///      totalSupply * min_i(deltaEingang_i / freierBestand_i). Der limitierende Coin bindet.
-    function mint(uint256[] calldata maxAmounts, uint256 minShares, address to)
-        external
-        nonReentrant
-        returns (uint256 shares)
-    {
-        if (mintPaused) revert Paused();
-        uint256 n = tokens.length;
-        if (n == 0 || address(metf) == address(0)) revert NotInit();
-        if (maxAmounts.length != n) revert BadArrayLength();
-
-        uint256 supply = metf.totalSupply();
-        uint256[] memory received = new uint256[](n);
-
-        if (supply == 0) {
-            // Bootstrap NUR durch den Owner (Multisig): verhindert, dass ein Angreifer
-            // im Zeitfenster vor dem Launch den Vault mit manipulierten Start-Ratios
-            // seedet (First-Depositor-/Inflation-Angriff). Der Launch-Ablauf bootstrappt
-            // über den Owner, danach minten Router/Escrow ganz normal.
-            require(msg.sender == owner(), "bootstrap: owner only");
-            // Bootstrap: kompletten angebotenen Korb als Startbestand einziehen.
-            for (uint256 i; i < n; ++i) {
-                if (quarantined[tokens[i]]) revert Paused();
-                received[i] = _pull(tokens[i], msg.sender, maxAmounts[i]);
-                require(received[i] > 0, "zero deposit");
+        for (uint256 i; i < 5; ++i) {
+            if (maxAmounts[i] == 0) revert ZeroAmount();
+            MeasuredTransfer.PullResult memory result = MeasuredTransfer.pull(_basket[i], msg.sender, maxAmounts[i]);
+            received[i] = result.received;
+            if (received[i] == 0) revert ZeroAmount();
+            if (IERC20(_basket[i]).balanceOf(address(this)) < MIN_BOOTSTRAP_ASSET) {
+                revert BootstrapAssetTooSmall();
             }
-            metf.mint(address(0xdead), DEAD_SHARES);
-            shares = INITIAL_SHARES - DEAD_SHARES;
-        } else {
-            // Folge-Mint: bindenden (kleinsten) Anteil über alle Coins finden.
-            // Zuerst alles einziehen (Delta-Messung), dann Anteile nach min-Verhältnis.
-            uint256 minRatio = type(uint256).max; // skaliert mit 1e18
-            uint256[] memory freeBefore = new uint256[](n);
-            for (uint256 i; i < n; ++i) {
-                address t = tokens[i];
-                if (quarantined[t]) revert Paused(); // Freeze: kein Mint verlangt Quarantäne-Coins
-                freeBefore[i] = _freeBalance(t);
-                require(freeBefore[i] > 0, "empty leg");
-                received[i] = _pull(t, msg.sender, maxAmounts[i]);
-                uint256 ratio = (received[i] * 1e18) / freeBefore[i];
-                if (ratio < minRatio) minRatio = ratio;
-            }
-            // Überschuss der nicht-bindenden Coins zurückgeben — Einzahler spenden
-            // nichts unbemerkt an den Tresor (Review-Fix "Toleranzband").
-            for (uint256 i; i < n; ++i) {
-                uint256 needed = (freeBefore[i] * minRatio) / 1e18;
-                uint256 excess = received[i] - needed;
-                if (excess > 0) {
-                    received[i] = needed;
-                    IERC20(tokens[i]).safeTransfer(msg.sender, excess);
-                }
-            }
-            shares = (supply * minRatio) / 1e18;
         }
 
-        if (shares == 0) revert ZeroShares();
-        if (shares < minShares) revert SlippageShares();
-        metf.mint(to, shares);
-        emit Minted(to, shares, received);
+        bootstrapped = true;
+        metf.mint(liquidityLock, LOCKED_BOOTSTRAP_SHARES);
+        metf.mint(genesisEscrow, GENESIS_TOTAL_SUPPLY - LOCKED_BOOTSTRAP_SHARES);
+
+        emit Bootstrapped(received, GENESIS_TOTAL_SUPPLY - LOCKED_BOOTSTRAP_SHARES, LOCKED_BOOTSTRAP_SHARES);
     }
 
-    // --- Kernmechanik: Redeem (Anteile → Korb) ---
-
-    /// @notice Brennt Anteile und erhält den Korb anteilig zurück.
-    /// @param minAmounts Slippage-Schutz je Coin.
-    /// @dev try/catch pro Coin: schlägt ein Transfer fehl (eingefroren/blacklisted), wird der
-    ///      Anteil als claimable[user][token] gutgeschrieben und in reserved[] geparkt, statt
-    ///      das ganze Einlösen zu blockieren. Die übrigen Coins gehen normal raus.
-    function redeem(uint256 shares, uint256[] calldata minAmounts, address to)
+    /// @notice Pulls all five legs, refunds every non-binding excess, then mints proportional shares.
+    function mint(uint256[5] calldata maxAmounts, uint256 minShares, address receiver)
         external
         nonReentrant
-        returns (uint256[] memory sent)
+        returns (uint256 shares, uint256[5] memory usedAmounts)
     {
-        if (block.timestamp < redeemPausedUntil) revert Paused();
-        uint256 n = tokens.length;
-        if (minAmounts.length != n) revert BadArrayLength();
-        if (shares == 0) revert ZeroShares();
+        _requireBootstrapped();
+        _requireReceiver(receiver);
+        if (mintPaused()) revert MintPaused();
 
         uint256 supply = metf.totalSupply();
-        // Erst brennen (Reentrancy-sicher), dann auszahlen.
+        uint256[5] memory freeBefore;
+        uint256[5] memory received;
+
+        for (uint256 i; i < 5; ++i) {
+            freeBefore[i] = _solventFreeBalance(_basket[i]);
+        }
+        for (uint256 i; i < 5; ++i) {
+            if (maxAmounts[i] == 0) revert ZeroAmount();
+            received[i] = MeasuredTransfer.pull(_basket[i], msg.sender, maxAmounts[i]).received;
+            if (received[i] == 0) revert ZeroAmount();
+        }
+
+        (shares, usedAmounts) = _quoteMint(received, freeBefore, supply);
+        if (shares < minShares) revert SlippageShares();
+
+        for (uint256 i; i < 5; ++i) {
+            uint256 refund = received[i] - usedAmounts[i];
+            if (refund == 0) continue;
+            MeasuredTransfer.PushResult memory result = MeasuredTransfer.push(_basket[i], msg.sender, refund);
+            if (result.debit != refund || result.credit < result.debit) revert InvalidRefund();
+        }
+
+        metf.mint(receiver, shares);
+        emit Minted(msg.sender, receiver, shares, usedAmounts);
+    }
+
+    /// @notice Quotes a mint from already-measured Vault receipts at current free balances.
+    function previewMint(uint256[5] calldata received)
+        external
+        view
+        returns (uint256 shares, uint256[5] memory usedAmounts)
+    {
+        _requireBootstrapped();
+        uint256[5] memory freeBefore;
+        for (uint256 i; i < 5; ++i) {
+            freeBefore[i] = _solventFreeBalance(_basket[i]);
+        }
+        return _quoteMint(received, freeBefore, metf.totalSupply());
+    }
+
+    /// @notice Burns shares and pays each snapshotted entitlement or reserves its unpaid debit.
+    function redeem(uint256 shares, uint256[5] calldata minAmounts, address assetReceiver, address claimOwner)
+        external
+        nonReentrant
+        returns (uint256[5] memory paid, uint256[5] memory deferred)
+    {
+        _requireBootstrapped();
+        _requireReceiver(assetReceiver);
+        _requireReceiver(claimOwner);
+        if (block.timestamp < redeemPausedUntil) revert RedeemPaused();
+        if (shares == 0) revert ZeroShares();
+
+        uint256 supplyBeforeBurn = metf.totalSupply();
+        uint256[5] memory entitlement;
+        for (uint256 i; i < 5; ++i) {
+            entitlement[i] = Math.mulDiv(freeBalance(_basket[i]), shares, supplyBeforeBurn);
+        }
+
         metf.burn(msg.sender, shares);
 
-        sent = new uint256[](n);
-        for (uint256 i; i < n; ++i) {
-            address t = tokens[i];
-            uint256 amount = (_freeBalance(t) * shares) / supply;
-            if (amount < minAmounts[i]) revert SlippageAmount();
-            if (amount == 0) continue;
+        for (uint256 i; i < 5; ++i) {
+            uint256 debit;
+            uint256 credit;
+            if (entitlement[i] != 0) {
+                MeasuredTransfer.PushResult memory result =
+                    MeasuredTransfer.push(_basket[i], assetReceiver, entitlement[i]);
+                debit = result.debit;
+                credit = result.credit;
+            }
+            if (credit < minAmounts[i]) revert SlippageAmount();
+            if (credit < debit) emit TransferLoss(_basket[i], assetReceiver, debit, credit);
 
-            // Versuch, den Coin auszuzahlen; bei Fehlschlag als Anspruch parken.
-            // Low-Level-Call statt try/catch: fängt sowohl revert (eingefroren) als auch
-            // Token OHNE Rückgabewert (USDT-Style) korrekt — ein try mit `returns (bool)`
-            // würde bei fehlenden Rückgabedaten selbst reverten und NICHT im catch landen.
-            (bool success, bytes memory ret) =
-                t.call(abi.encodeWithSelector(IERC20.transfer.selector, to, amount));
-            if (success && (ret.length == 0 || abi.decode(ret, (bool)))) {
-                sent[i] = amount;
-            } else {
-                _defer(to, t, amount);
+            paid[i] = credit;
+            deferred[i] = entitlement[i] - debit;
+            if (deferred[i] != 0) _defer(claimOwner, _basket[i], deferred[i]);
+        }
+
+        emit Redeemed(msg.sender, assetReceiver, shares, paid, deferred);
+    }
+
+    /// @notice Quotes a redeem from the same pre-burn free-balance formula used by redeem().
+    function previewRedeem(uint256 shares) external view returns (uint256[5] memory amounts) {
+        _requireBootstrapped();
+        if (shares == 0) return amounts;
+        uint256 supply = metf.totalSupply();
+        for (uint256 i; i < 5; ++i) {
+            amounts[i] = Math.mulDiv(freeBalance(_basket[i]), shares, supply);
+        }
+    }
+
+    /// @notice Pays as much of the caller's reserved leg as measurably leaves the Vault.
+    function claim(address token, address receiver, uint256 minNetAmount)
+        external
+        nonReentrant
+        returns (uint256 debit, uint256 credit)
+    {
+        _requireReceiver(receiver);
+        uint256 owed = claimable[msg.sender][token];
+        if (owed == 0) revert NothingToClaim();
+
+        // Checks-effects-interactions. Any later revert restores the original claim atomically.
+        claimable[msg.sender][token] = 0;
+        MeasuredTransfer.PushResult memory result = MeasuredTransfer.push(token, receiver, owed);
+        debit = result.debit;
+        credit = result.credit;
+        if (debit == 0) revert NoClaimProgress();
+        if (credit < minNetAmount) revert SlippageAmount();
+        if (credit < debit) emit TransferLoss(token, receiver, debit, credit);
+
+        uint256 remaining = owed - debit;
+        claimable[msg.sender][token] = remaining;
+        reserved[token] -= debit;
+
+        emit Claimed(msg.sender, receiver, token, debit, credit, remaining);
+    }
+
+    function setMintPaused(bool status) external onlyGuardian {
+        manualMintPaused = status;
+        emit MintPauseSet(status);
+    }
+
+    function setQuarantine(address token, bool status) external onlyGuardian {
+        if (!isConstituent[token]) revert UnknownConstituent();
+        if (quarantined[token] == status) return;
+
+        quarantined[token] = status;
+        if (status) ++_quarantinedCount;
+        else --_quarantinedCount;
+        emit QuarantineSet(token, status);
+    }
+
+    function pauseRedeem(uint64 duration) external onlyGuardian {
+        if (duration == 0 || duration > MAX_REDEEM_PAUSE) revert InvalidPauseDuration();
+        if (block.timestamp < nextRedeemPauseAllowedAt) revert RedeemPauseCooldown();
+
+        uint256 pausedUntilValue = block.timestamp + duration;
+        if (pausedUntilValue > uint256(type(uint64).max) - REDEEM_OPEN_COOLDOWN) {
+            revert InvalidPauseDuration();
+        }
+        uint64 pausedUntil = uint64(pausedUntilValue);
+        redeemPausedUntil = pausedUntil;
+        nextRedeemPauseAllowedAt = pausedUntil + REDEEM_OPEN_COOLDOWN;
+        emit RedeemPauseSet(pausedUntil, nextRedeemPauseAllowedAt);
+    }
+
+    function unpauseRedeem() external onlyGuardian {
+        redeemPausedUntil = 0;
+        emit RedeemPauseSet(0, nextRedeemPauseAllowedAt);
+    }
+
+    /// @notice Clears every restriction before permanently deleting Guardian authority.
+    function renounceGuardian() external onlyGuardian {
+        address formerGuardian = guardian;
+        manualMintPaused = false;
+        for (uint256 i; i < 5; ++i) {
+            if (quarantined[_basket[i]]) {
+                quarantined[_basket[i]] = false;
+                emit QuarantineSet(_basket[i], false);
             }
         }
-        emit Redeemed(msg.sender, shares, sent);
+        _quarantinedCount = 0;
+        redeemPausedUntil = 0;
+        nextRedeemPauseAllowedAt = 0;
+        guardian = address(0);
+
+        emit MintPauseSet(false);
+        emit RedeemPauseSet(0, 0);
+        emit GuardianRenounced(formerGuardian);
     }
 
-    /// @notice Holt einen zuvor gutgeschriebenen (übersprungenen) Coin-Anteil ab.
-    function claim(address token) external nonReentrant {
-        uint256 amount = claimable[msg.sender][token];
-        if (amount == 0) revert NothingToClaim();
-        claimable[msg.sender][token] = 0;
-        reserved[token] -= amount;
-        IERC20(token).safeTransfer(msg.sender, amount);
-        emit Claimed(msg.sender, token, amount);
+    function basket() external view returns (address[5] memory) {
+        return _basket;
     }
 
-    // --- Verwaltung (Phase 0: Owner; später Governance/Timelock) ---
-
-    /// @notice Friert Einzahlungen eines Coins ein (KEIN Verkauf). Redeem liefert ihn weiter aus.
-    function setQuarantine(address token, bool status) external onlyOwner {
-        require(isToken[token], "unknown token");
-        quarantined[token] = status;
-        emit Quarantined(token, status);
+    function mintPaused() public view returns (bool) {
+        return manualMintPaused || _quarantinedCount != 0;
     }
 
-    /// @notice Stoppt neue Einzahlungen (Circuit Breaker). Betrifft NIE den Ausstieg.
-    function setMintPaused(bool status) external onlyOwner {
-        mintPaused = status;
-        emit MintPausedSet(status);
+    function freeBalance(address token) public view returns (uint256) {
+        uint256 balance = IERC20(token).balanceOf(address(this));
+        uint256 reservedAmount = reserved[token];
+        return balance > reservedAmount ? balance - reservedAmount : 0;
     }
 
-    /// @notice Pausiert den Ausstieg für maximal 7 Tage (Notfall bei aktivem Exploit).
-    ///         Nicht verkettbar: eine neue Pause darf erst nach dem garantierten offenen
-    ///         Fenster (REDEEM_OPEN_WINDOW) gesetzt werden, und eine laufende Pause kann
-    ///         nicht verlängert werden. Dadurch ist die maximale zusammenhängende Sperre
-    ///         wirklich 7 Tage — der Betreiber kann Nutzer konstruktiv nie dauerhaft
-    ///         aussperren. `pauseRedeem(0)` hebt sofort auf.
-    function pauseRedeem(uint64 duration) external onlyOwner {
-        require(duration <= MAX_REDEEM_PAUSE, "too long");
-        if (duration > 0) {
-            // Nicht verlängern (aktive Pause) und nicht verketten (offenes Fenster muss durch sein).
-            require(block.timestamp >= redeemPausedUntil, "active");
-            require(block.timestamp >= redeemPauseCooldownEnd, "cooldown");
-            redeemPausedUntil = uint64(block.timestamp) + duration;
-            redeemPauseCooldownEnd = redeemPausedUntil + REDEEM_OPEN_WINDOW;
-        } else {
-            redeemPausedUntil = uint64(block.timestamp); // sofort aufheben
+    function claimDeficit(address token) external view returns (uint256) {
+        uint256 balance = IERC20(token).balanceOf(address(this));
+        uint256 reservedAmount = reserved[token];
+        return reservedAmount > balance ? reservedAmount - balance : 0;
+    }
+
+    function _solventFreeBalance(address token) internal view returns (uint256) {
+        uint256 balance = IERC20(token).balanceOf(address(this));
+        uint256 reservedAmount = reserved[token];
+        if (balance < reservedAmount) revert ActiveClaimDeficit();
+        return balance - reservedAmount;
+    }
+
+    function _quoteMint(uint256[5] memory received, uint256[5] memory freeBefore, uint256 supply)
+        internal
+        pure
+        returns (uint256 shares, uint256[5] memory usedAmounts)
+    {
+        uint256 supplyWithVirtual = supply + VIRTUAL_SHARES;
+        shares = type(uint256).max;
+
+        for (uint256 i; i < 5; ++i) {
+            if (received[i] == 0) revert ZeroAmount();
+            uint256 candidate = Math.mulDiv(received[i], supplyWithVirtual, freeBefore[i] + VIRTUAL_ASSET);
+            shares = Math.min(shares, candidate);
         }
-        emit RedeemPaused(redeemPausedUntil);
-    }
+        if (shares == 0) revert ZeroShares();
 
-    // --- Views ---
-
-    function basket() external view returns (address[] memory) {
-        return tokens;
-    }
-
-    function tokenCount() external view returns (uint256) {
-        return tokens.length;
-    }
-
-    /// @notice Bestand eines Coins, der als Deckung der Halter zählt (ohne reservierte Claims).
-    function _freeBalance(address token) internal view returns (uint256) {
-        return IERC20(token).balanceOf(address(this)) - reserved[token];
-    }
-
-    // --- Intern ---
-
-    /// @dev Zieht bis zu `max` ein und gibt den WIRKLICH angekommenen Betrag zurück
-    ///      (balanceOf-Delta) — schützt vor Fee-on-Transfer-Verfälschung.
-    function _pull(address token, address from, uint256 max) internal returns (uint256 received) {
-        uint256 before = IERC20(token).balanceOf(address(this));
-        IERC20(token).safeTransferFrom(from, address(this), max);
-        received = IERC20(token).balanceOf(address(this)) - before;
+        for (uint256 i; i < 5; ++i) {
+            usedAmounts[i] = Math.mulDiv(shares, freeBefore[i] + VIRTUAL_ASSET, supplyWithVirtual, Math.Rounding.Ceil);
+            if (usedAmounts[i] == 0) revert ZeroAmount();
+        }
     }
 
     function _defer(address user, address token, uint256 amount) internal {
         claimable[user][token] += amount;
         reserved[token] += amount;
         emit RedeemLegDeferred(user, token, amount);
+    }
+
+    function _requireBootstrapped() internal view {
+        if (!bootstrapped) revert NotBootstrapped();
+    }
+
+    function _requireReceiver(address receiver) internal view {
+        if (receiver == address(0) || receiver == address(this)) revert InvalidReceiver();
+    }
+
+    function _readAddress(address target, string memory signature) internal view returns (address value) {
+        (bool ok, bytes memory data) = target.staticcall(abi.encodeWithSignature(signature));
+        if (!ok || data.length != 32) revert InvalidSystemGraph();
+        value = abi.decode(data, (address));
+        if (value == address(0)) revert InvalidSystemGraph();
     }
 }
