@@ -154,12 +154,43 @@ contract BasketVaultTest is Test {
         assertEq(metf.balanceOf(alice), 0, "redeem worked despite quarantine");
     }
 
-    /// Circuit Breaker pausiert Mint und Redeem.
-    function test_CircuitBreaker() public {
-        vault.setPaused(true);
+    /// Circuit Breaker stoppt neue Einzahlungen — der Ausstieg bleibt offen.
+    function test_MintPause_DoesNotBlockRedeem() public {
+        vm.prank(alice);
+        uint256 shares = vault.mint(_amts(100 ether, 100 ether, 100 ether), 0, alice);
+
+        vault.setMintPaused(true);
+
+        vm.prank(bob);
+        vm.expectRevert(BasketVault.Paused.selector);
+        vault.mint(_amts(1 ether, 1 ether, 1 ether), 0, bob);
+
+        // Ausstieg funktioniert trotz Mint-Pause.
+        vm.prank(alice);
+        vault.redeem(shares, _amts(0, 0, 0), alice);
+        assertEq(metf.balanceOf(alice), 0, "redeem open during mint pause");
+    }
+
+    /// Redeem-Pause ist hart auf 7 Tage begrenzt und laeuft automatisch ab —
+    /// der Betreiber kann Nutzer nie dauerhaft einsperren.
+    function test_RedeemPause_ExpiresAutomatically() public {
+        vm.prank(alice);
+        uint256 shares = vault.mint(_amts(100 ether, 100 ether, 100 ether), 0, alice);
+
+        // Laenger als 7 Tage ist unmoeglich.
+        vm.expectRevert("too long");
+        vault.pauseRedeem(8 days);
+
+        vault.pauseRedeem(3 days);
         vm.prank(alice);
         vm.expectRevert(BasketVault.Paused.selector);
-        vault.mint(_amts(1 ether, 1 ether, 1 ether), 0, alice);
+        vault.redeem(shares, _amts(0, 0, 0), alice);
+
+        // Nach Ablauf: Ausstieg frei, ohne dass irgendwer etwas tun muss.
+        vm.warp(block.timestamp + 3 days + 1);
+        vm.prank(alice);
+        vault.redeem(shares, _amts(0, 0, 0), alice);
+        assertEq(metf.balanceOf(alice), 0, "redeem free after auto-expiry");
     }
 
     /// Slippage-Schutz: zu hohe minShares-Erwartung revertet.

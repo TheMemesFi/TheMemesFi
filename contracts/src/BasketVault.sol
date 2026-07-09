@@ -46,8 +46,13 @@ contract BasketVault is ReentrancyGuard, Ownable {
 
     /// @notice Eingefrorene Coins: kein neuer Mint darf sie verlangen. Redeem liefert sie weiter.
     mapping(address => bool) public quarantined;
-    /// @notice Not-Aus für Mint und Redeem.
-    bool public paused;
+    /// @notice Not-Aus für Einzahlungen (unbegrenzt möglich — blockiert nie den Ausstieg).
+    bool public mintPaused;
+    /// @notice Not-Aus für den Ausstieg: NUR zeitlich begrenzt (Exploit-Reaktion) und läuft
+    ///         automatisch ab. Konstruktionsziel: Der Betreiber kann Nutzer nie dauerhaft
+    ///         von ihrem Geld trennen — jede Redeem-Pause endet von selbst.
+    uint64 public redeemPausedUntil;
+    uint64 public constant MAX_REDEEM_PAUSE = 7 days;
 
     /// @notice Für einen fehlgeschlagenen Redeem-Transfer gutgeschriebener Anspruch: user => token => Menge.
     mapping(address => mapping(address => uint256)) public claimable;
@@ -61,7 +66,8 @@ contract BasketVault is ReentrancyGuard, Ownable {
     event RedeemLegDeferred(address indexed user, address indexed token, uint256 amount);
     event Claimed(address indexed user, address indexed token, uint256 amount);
     event Quarantined(address indexed token, bool status);
-    event PausedSet(bool status);
+    event MintPausedSet(bool status);
+    event RedeemPaused(uint64 until);
 
     error AlreadyInit();
     error NotInit();
@@ -109,7 +115,7 @@ contract BasketVault is ReentrancyGuard, Ownable {
         nonReentrant
         returns (uint256 shares)
     {
-        if (paused) revert Paused();
+        if (mintPaused) revert Paused();
         uint256 n = tokens.length;
         if (n == 0 || address(metf) == address(0)) revert NotInit();
         if (maxAmounts.length != n) revert BadArrayLength();
@@ -160,7 +166,7 @@ contract BasketVault is ReentrancyGuard, Ownable {
         nonReentrant
         returns (uint256[] memory sent)
     {
-        if (paused) revert Paused();
+        if (block.timestamp < redeemPausedUntil) revert Paused();
         uint256 n = tokens.length;
         if (minAmounts.length != n) revert BadArrayLength();
         if (shares == 0) revert ZeroShares();
@@ -209,10 +215,19 @@ contract BasketVault is ReentrancyGuard, Ownable {
         emit Quarantined(token, status);
     }
 
-    /// @notice Not-Aus für Mint und Redeem (Circuit Breaker).
-    function setPaused(bool status) external onlyOwner {
-        paused = status;
-        emit PausedSet(status);
+    /// @notice Stoppt neue Einzahlungen (Circuit Breaker). Betrifft NIE den Ausstieg.
+    function setMintPaused(bool status) external onlyOwner {
+        mintPaused = status;
+        emit MintPausedSet(status);
+    }
+
+    /// @notice Pausiert den Ausstieg für maximal 7 Tage (Notfall bei aktivem Exploit).
+    ///         Läuft automatisch ab; `pauseRedeem(0)` hebt sofort auf. Jede Nutzung ist
+    ///         on-chain sichtbar — Dauerblockade ist konstruktiv unmöglich.
+    function pauseRedeem(uint64 duration) external onlyOwner {
+        require(duration <= MAX_REDEEM_PAUSE, "too long");
+        redeemPausedUntil = uint64(block.timestamp) + duration;
+        emit RedeemPaused(redeemPausedUntil);
     }
 
     // --- Views ---
