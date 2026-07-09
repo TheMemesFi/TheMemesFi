@@ -1,0 +1,1554 @@
+{
+ "runs": [
+  {
+   "ts": "2026-07-09T15:43:12Z",
+   "prices": {
+    "0xf2915d1e3c1b0c769d0c756ec43f1c1f6c99cd03": {
+     "symbol": "ARROW",
+     "price_usd": 2.41640097030086
+    },
+    "0x5fc5360d0400a0fd4f2af552add042d716f1d168": {
+     "symbol": "USDG",
+     "price_usd": 0.998519829447343
+    },
+    "0x11ec82fb4f0bcc60915c1ed25390406b7e8a0f07": {
+     "symbol": "ROBINDOG",
+     "price_usd": 8.66577486969278e-05
+    },
+    "0xc72c01aab5f5678dc1d6f5c6d2b417d91d402ba3": {
+     "symbol": "HOODIE",
+     "price_usd": 1.85250481983586e-05
+    },
+    "0x9ffa9bf66d0c3166e53d80e8625d3176cc846b74": {
+     "symbol": "COOPER",
+     "price_usd": 6.91247811238977e-06
+    },
+    "0x63d770e20e468b0ed65111d944ae7d90001cfdd6": {
+     "symbol": "ARENYX",
+     "price_usd": 0.000134600379757212
+    },
+    "0xc6911796042b15d7fa4f6cde69e245ddcd3d9c31": {
+     "symbol": "VIRTUAL",
+     "price_usd": 0.521760319769387
+    },
+    "0x7743d98038d6b4f05072b9eaafb76dbe9eff30ee": {
+     "symbol": "POPCATHOOD",
+     "price_usd": 0.000531167573431378
+    },
+    "0x37474ad97929df3e75bccd871b8526f9e4ddc69c": {
+     "symbol": "Andy",
+     "price_usd": 0.0121810956845615
+    },
+    "0xc91f38daba06664b989f32891888e8ff2c38b0b2": {
+     "symbol": "WISHBONE",
+     "price_usd": 2.13570404623805e-05
+    },
+    "0x5c04c5149303523912bf85681bc68820ec9c46f3": {
+     "symbol": "ZA",
+     "price_usd": 0.00041222135953147
+    },
+    "0x020bfc650a365f8bb26819deaabf3e21291018b4": {
+     "symbol": "CASHCAT",
+     "price_usd": 0.112866152413125
+    },
+    "0x4e6839d0889b1de18a9a036145e2b9739c9f3da0": {
+     "symbol": "VLAD",
+     "price_usd": 0.000584297341917771
+    },
+    "0xd7c303b770ac439e5a397b10127cec64cb17f2c5": {
+     "symbol": "WISHBONE",
+     "price_usd": 1.13330055114252e-07
+    },
+    "0x022572025f94d5631910b35340505c2714db37af": {
+     "symbol": "world",
+     "price_usd": 2.70036178489461e-05
+    },
+    "0x35bb1375bf7b08f83af2b02d61c6b809021be27e": {
+     "symbol": "OPOR",
+     "price_usd": 0.000193731462479275
+    },
+    "0x77581054581b9c525e7dd7a0155de43867532d03": {
+     "symbol": "WISHBONE",
+     "price_usd": 0.00121113423669318
+    },
+    "0x1c15da725111848ec53559e721af823deff86615": {
+     "symbol": "\ud83c\uddfa\ud83c\uddf8",
+     "price_usd": 0.000144496463459367
+    },
+    "0x086d62f3aa9795ff75f650dc512a4669443247e9": {
+     "symbol": "HOODIE",
+     "price_usd": 2.9011127786909e-06
+    },
+    "0x0000000000000000000000000000000000000000": {
+     "symbol": "WETH",
+     "price_usd": 1739.11
+    },
+    "0xd551f3631cb9af80ab67d7f05ae7f7e570e26dfd": {
+     "symbol": "Hoodlings",
+     "price_usd": 1.91464413533483e-05
+    },
+    "0xccb4292d76f7efade6dafcb8be765e58357f857b": {
+     "symbol": "NIGGA",
+     "price_usd": 0.000153329865551535
+    },
+    "0x3e88b1f99f101adf71b9903a142304a0629f2776": {
+     "symbol": "WOLF",
+     "price_usd": 0.000728146669124116
+    },
+    "0x484e2a962a24391ec064335eb86243484f20e0b0": {
+     "symbol": "Analyst",
+     "price_usd": 0.00425407332997601
+    },
+    "0xe555853720737512e3f8ccf64159a087b4da51db": {
+     "symbol": "BIH",
+     "price_usd": 7.00085382395346e-05
+    },
+    "0xf314aedeaadcb02f33a13eae471fe06d13aa7777": {
+     "symbol": "401k",
+     "price_usd": 0.000250023031222725
+    },
+    "0xdf2f0cdf06ed4298e4e4e7c4d35a67039aa4990f": {
+     "symbol": "ARCHER",
+     "price_usd": 0.000214121151372336
+    },
+    "0xa1c38e67b945073aabf66682962b02b7bef46d1c": {
+     "symbol": "Emilio",
+     "price_usd": 0.000692211647885189
+    },
+    "0x1f518acb53b73af29ef1477508636dcade2c7719": {
+     "symbol": "BRIDGE",
+     "price_usd": 0.000134147683663477
+    },
+    "0x6365fd27ddefc42f50895994b67b04fab5f08d5e": {
+     "symbol": "$1",
+     "price_usd": 0.000660569835439964
+    },
+    "0x6639c92077b695f6b4ab46176b9fb5839168e172": {
+     "symbol": "ROBINU",
+     "price_usd": 4.26297636712198e-05
+    },
+    "0xc1678982e37a9656ef569a92503a3515dcd3edcf": {
+     "symbol": "KITTEN",
+     "price_usd": 0.000440498178561502
+    },
+    "0xc6cfae4a0e84a2e773d3757c85b1d6121c9acfc8": {
+     "symbol": "cr33p",
+     "price_usd": 1.30209394365682e-06
+    },
+    "0x281079a7832b15238ed9c6ec1e787f3ed9db6ad1": {
+     "symbol": "HOODIES",
+     "price_usd": 0.000296360501838073
+    },
+    "0x7fe4ed8d8be4e5b5c0eafad0e66a57851861a852": {
+     "symbol": "BULL",
+     "price_usd": 1.4467103176843e-05
+    },
+    "0x5c7b0772f67fd2b5d13efb0a7df2d6c4cf0c3df3": {
+     "symbol": "BRODIE",
+     "price_usd": 2.0576915980603e-05
+    },
+    "0xf110d8b9ee26868a2f6b4ea6f0e267fe76655e9f": {
+     "symbol": "Guy",
+     "price_usd": 11.5079127990657
+    },
+    "0x58b8470effa580ddb99a1561a015bd202652a1a5": {
+     "symbol": "Emilio",
+     "price_usd": 7.34960766501257e-05
+    },
+    "0xe573d943c68e522ca9193ddc295f8872925058ef": {
+     "symbol": "ARENYX",
+     "price_usd": 0.000197638736919908
+    },
+    "0xd7321801caae694090694ff55a9323139f043b88": {
+     "symbol": "JUGGERNAUT",
+     "price_usd": 0.00663557329527318
+    },
+    "0xfbd1bf9d354cd8197ab54f80778c03cc468adaaf": {
+     "symbol": "VENA",
+     "price_usd": 0.000164396928750197
+    },
+    "0x17bb0c898254406b1ea2e8e99b0c263e26c9e4a4": {
+     "symbol": "DIH",
+     "price_usd": 0.00350648568262221
+    },
+    "0x572817b56b428731cdddec37938c05579d516285": {
+     "symbol": "VLAD",
+     "price_usd": 0.00236848825314834
+    },
+    "0x855ed3c88bc565fefb51a264280a7b2f6b946368": {
+     "symbol": "GME",
+     "price_usd": 1.29091900879488e-05
+    },
+    "0x10dc3d3719b507e6bf3fc90c3d327d8590827777": {
+     "symbol": "MEMESTOCK",
+     "price_usd": 6.27941704789736e-05
+    },
+    "0x2ebebb8701141669d3f2f41fedc9f5c246800832": {
+     "symbol": "STOCK",
+     "price_usd": 6.65236625210648e-06
+    },
+    "0x8e62f281f282686fca6dcb39288069a93fc23f1c": {
+     "symbol": "HOODRAT",
+     "price_usd": 0.00383420512379268
+    },
+    "0x700b39808590cb666be8005be79c2afb69af071e": {
+     "symbol": "ZA",
+     "price_usd": 0.000366017867931796
+    },
+    "0x5ba46990d7682f7aad1d69a093422001154a05c7": {
+     "symbol": "RUSH",
+     "price_usd": 6.22801712316342e-05
+    },
+    "0x0e8d779384550de6f5a6a2096e7a4f726c1034fa": {
+     "symbol": "CRYCAT",
+     "price_usd": 3.02549469836453e-12
+    },
+    "0x51b57d1157975756c156ee28e3e167718792b665": {
+     "symbol": "Guy",
+     "price_usd": 0.000392695450731236
+    },
+    "0xf59ddf7c30f1b2f44b7ad63615885d60156c7777": {
+     "symbol": "B",
+     "price_usd": 4.97613579244581e-06
+    },
+    "0x2684722b72fd0113ef7ce4e79349a19678538929": {
+     "symbol": "HOODIE",
+     "price_usd": 1.16023566212595
+    },
+    "0x24a8d1ad562567a46255094c7eef7f5c670a6da9": {
+     "symbol": "Maneki-neko",
+     "price_usd": 0.000201171372302487
+    },
+    "0x5266eeaff092d6136ab63d18b975a60a0cc0c8f7": {
+     "symbol": "REPE",
+     "price_usd": 0.00116920202313272
+    },
+    "0x488faf4ee769efef12ca11a00e976e2aa6044fa6": {
+     "symbol": "OASIS",
+     "price_usd": 6.58094093043742e-06
+    },
+    "0x22406d0e426b6784669f061ecf06e41f66c5c587": {
+     "symbol": "Robinhooders",
+     "price_usd": 0.00011204717819486
+    },
+    "0x572773c18769363903d70d9e03fba5e7bbe4ebf4": {
+     "symbol": "HOODIE",
+     "price_usd": 0.000138597300358389
+    },
+    "0x68cef80ffe6d035b764188481315707b2b7e184e": {
+     "symbol": "\ud83d\udc3a",
+     "price_usd": 1.44126695132594e-05
+    },
+    "0x64ae7505a7b055c8c18aa562f3b83ad369727e97": {
+     "symbol": "Hero",
+     "price_usd": 0.000235923102164252
+    },
+    "0xa32877c7f6559d09fbb96948cdc857a05fbfb1cf": {
+     "symbol": "HoodCoin",
+     "price_usd": 4.38530472537613e-05
+    },
+    "0x044b4dbe1b53c5ea377db103f19c895f38909373": {
+     "symbol": "CATWIFHAT",
+     "price_usd": 0.000282825039394115
+    },
+    "0xac1b6839728a4f90023d36b1d211bd826205d464": {
+     "symbol": "R",
+     "price_usd": 0.000185366852340011
+    },
+    "0x7e86381a763f0ecca2bdf27c54eac403ddd48123": {
+     "symbol": "GME",
+     "price_usd": 0.0017660090003825
+    },
+    "0xe59eccb15ea07a755eb9587eefda7929559e1fa6": {
+     "symbol": "FLOW",
+     "price_usd": 0.000130382059387106
+    },
+    "0xe8506b62f8246c80116cfc0a07dd0ea9619beb9e": {
+     "symbol": "VLAD",
+     "price_usd": 0.000375677106170051
+    },
+    "0xf023c0b69b94b6a6b3d0af097f1a5c94ab7f1b09": {
+     "symbol": "FATCAT",
+     "price_usd": 0.000468986159220887
+    },
+    "0x8e27e7223a91911553dc842fdff2e7d44549a62a": {
+     "symbol": "Maneki-neko",
+     "price_usd": 0.000156698555324106
+    },
+    "0x3338d39a84e965e6aea8eb734248b4e7445de53c": {
+     "symbol": "foreskin",
+     "price_usd": 0.000107287287835318
+    },
+    "0x3ba745f388b692a9addc529127f993ec2f70b0b5": {
+     "symbol": "WOLF",
+     "price_usd": 4.31755347516642e-05
+    },
+    "0xc3ef80e56ba028109184148465f1830f7cee8eef": {
+     "symbol": ".hood",
+     "price_usd": 0.000158926645163372
+    },
+    "0xf8a838f7a1a399a283a79e5815452b7c7b080f3c": {
+     "symbol": "CHILDREN",
+     "price_usd": 2.83722154371123e-05
+    },
+    "0x77ad695ff83246e731095127df185c9ac9d7d5c2": {
+     "symbol": "VENA",
+     "price_usd": 0.000407496717724025
+    },
+    "0x1d4e4fe0ffdc8c9daeb4ed3f8ec1c28e72eadb39": {
+     "symbol": "Scuba",
+     "price_usd": 8.84191356665027e-05
+    },
+    "0xfebe6fb50c4b1203636bd710ad8c8f0a9a90a83a": {
+     "symbol": "HRISE",
+     "price_usd": 5.00357825066099e-05
+    },
+    "0x124c88ec3a07e1c8f9409276c2ddef7e252422e2": {
+     "symbol": "Hoodswap",
+     "price_usd": 4.5576215960024e-05
+    },
+    "0x38bea5c0f7e4ac83280a602801ce17044d717777": {
+     "symbol": "RobinBall",
+     "price_usd": 5.93713397762257e-05
+    },
+    "0x6de7f199d44f446cb245a613fa00d01640266a06": {
+     "symbol": "BANKLESS",
+     "price_usd": 8.6345040991118e-05
+    },
+    "0xccf72360ec38675692306fe92e842024aade2b78": {
+     "symbol": "Buttercoin",
+     "price_usd": 1.58673060462125e-05
+    },
+    "0xf7a3b803e1129c2b4711b39df21e898645c6a03c": {
+     "symbol": "Andy",
+     "price_usd": 4.22131521460161e-05
+    },
+    "0x622e2e39128a52ee10f4734a69bbb0b2daa70303": {
+     "symbol": "PENNY",
+     "price_usd": 0.000181853114490952
+    },
+    "0x45242320dbb855eea8fd36804c6487e10e97fcf9": {
+     "symbol": "TENDIES",
+     "price_usd": 0.00271200150100452
+    },
+    "0x65c8cabde64d97d3688ac58be36570ab4bbaa2a7": {
+     "symbol": "Kairune",
+     "price_usd": 0.000112504757507567
+    },
+    "0x8e0659d40148d364568ca1d3557806af95ac6738": {
+     "symbol": "HYPURR",
+     "price_usd": 0.000113382494971045
+    },
+    "0x79f359f26591b58377d7cddbe673b3960cf4a694": {
+     "symbol": "BANKLESS",
+     "price_usd": 0.000139380302442897
+    },
+    "0xe78d6bed11df7fcb033ed91924f489c70e1e9ba3": {
+     "symbol": "cr33p",
+     "price_usd": 1.06055054148014e-06
+    },
+    "0xf8ddc532695f1ee50c83e2a489caca114173cdaf": {
+     "symbol": "\ud83e\udebd",
+     "price_usd": 0.000373377112221506
+    },
+    "0xe6157b1773c8fff2f62e7c07e5fb6a034ea3eeec": {
+     "symbol": "HOODHUNT",
+     "price_usd": 0.000392930895561789
+    },
+    "0x3faf9233b6f9f9580ea6ab31ce23698bb9b986a0": {
+     "symbol": "NotCat",
+     "price_usd": 0.000133007741202915
+    },
+    "0xa275b9dcbacab0f4d39bdc47548dd0fe8258faed": {
+     "symbol": "ZEROSUM",
+     "price_usd": 0.000204051343577544
+    },
+    "0x51054f58e6c54a206583450f87ec342d50905996": {
+     "symbol": "JUGGERNAUT",
+     "price_usd": 0.000417578055749177
+    },
+    "0x229e521495854fa27cf3b484a101b705be220e49": {
+     "symbol": "3664",
+     "price_usd": 0.000194128397119535
+    },
+    "0x01637b14b7378b99de75a64d50656d98488d9a4d": {
+     "symbol": "MARIAN",
+     "price_usd": 0.00204676756739815
+    },
+    "0xe3735b29f556438bfa6d84b727c1e2ff3332d8bc": {
+     "symbol": "ROB",
+     "price_usd": 0.000606618005668875
+    },
+    "0x658442cf57cc593102613ce72c0469dc568d4f66": {
+     "symbol": "MIM",
+     "price_usd": 6.04116518369187e-05
+    },
+    "0x420393b70a34d6aef855ef56e87d4d4161f27c27": {
+     "symbol": "LIGER",
+     "price_usd": 5.5959385619012e-05
+    },
+    "0xc330a43a6ca6d075afb551ae57c56450c4605f73": {
+     "symbol": "ROI",
+     "price_usd": 1.37549773091284e-06
+    },
+    "0x742efa74b2e1b00fa845053d00043b63392e61f1": {
+     "symbol": "OPOR",
+     "price_usd": 0.000290231441814683
+    },
+    "0x692e087627ac6455cd735de218c1a54e0d670fda": {
+     "symbol": "Analyst",
+     "price_usd": 0.000104191646060825
+    },
+    "0x2299e284a38822060af03ee74916ee966b2d2fab": {
+     "symbol": "Sheriff",
+     "price_usd": 0.000158910483671406
+    },
+    "0xa56605e4c65e702f72830bf6880e821588bab836": {
+     "symbol": "FINANCEBRO",
+     "price_usd": 4.98970516818682e-05
+    },
+    "0xbce104f6363a7cdc4d5567a569c838528baa2d03": {
+     "symbol": "ROBINAGI",
+     "price_usd": 0.000122852428003967
+    },
+    "0x0856f71c65268da154da4413d961cb348dc6119d": {
+     "symbol": "HOODINI",
+     "price_usd": 1.26097060786336e-06
+    },
+    "0x8894b86425e4edd8e048c3c71157ba527ee67df2": {
+     "symbol": "VEIL",
+     "price_usd": 3.43192513936587e-05
+    },
+    "0xe1ea5f02858fec9d6f0b828cdd49486b930315e7": {
+     "symbol": "Punks",
+     "price_usd": 3.92705832864326e-05
+    },
+    "0x986a8c281bae731f4e54b4c201ed2459015d006a": {
+     "symbol": "BANKLESS",
+     "price_usd": 0.0002287224429911
+    },
+    "0x5812bd388aa733ffdde63e0e55a720922bf46eb1": {
+     "symbol": "rabinhod",
+     "price_usd": 0.0001609650973816
+    },
+    "0x8d36d92dec2ed3538848a78a7be37944ab94c00a": {
+     "symbol": "Analyst",
+     "price_usd": 6.82207955656744e-05
+    },
+    "0xff6e2868cb4feff329d3e31ae22ec9a8e97fea99": {
+     "symbol": "WILLOW",
+     "price_usd": 4.28688268872325e-12
+    },
+    "0x23ddc36c8321494206cd4075521442c451451423": {
+     "symbol": "FLAT",
+     "price_usd": 5.27097149617485e-12
+    },
+    "0x7b93a0d1c8aa01aaad90b95349fabf7ec9ac7834": {
+     "symbol": "HOODCAT",
+     "price_usd": 3.619240644067e-06
+    },
+    "0x558f1806cd3154765d97540519dc876b47d35a17": {
+     "symbol": "Emilio",
+     "price_usd": 0.00012475123188725
+    },
+    "0xff1c669e897aedfdc92d0c7b6fbab8b9d643a773": {
+     "symbol": "S&amp;P500",
+     "price_usd": 0.000345879846354021
+    },
+    "0x48774d4b841b6045d02085ed49b30c51b1899b30": {
+     "symbol": "CELERIS",
+     "price_usd": 2.75762234890798e-13
+    },
+    "0x56a98db16cf501b686c14ba00a5dec02e87083fa": {
+     "symbol": "ROBINFUN",
+     "price_usd": 0.000520897646894704
+    },
+    "0x8643e52a17229896a0fddf7f8f80ed8b4bde9fa0": {
+     "symbol": "LOOOOOOOOOOOOOOOOONG",
+     "price_usd": 6.04029175805147e-06
+    },
+    "0xa2906968ea2cf0a20c7de432bcf3c6ce320d018f": {
+     "symbol": "NotCat",
+     "price_usd": 2.99150254654722e-05
+    },
+    "0x911aecbebd27e4978cb42ed67b178257c37e7373": {
+     "symbol": "HDLG",
+     "price_usd": 1.56657037279401e-05
+    },
+    "0x46dc3a45a29bc94f581ddf6d9987168f309d40db": {
+     "symbol": "FINANCEBRO",
+     "price_usd": 2.88622951044388e-05
+    },
+    "0xfa5c372629a816d913e0f8a09852d2eb2942be56": {
+     "symbol": "USER",
+     "price_usd": 4.04830327436041e-06
+    },
+    "0x4ba0584afeb42ab531332bb530cf5e460c7633a6": {
+     "symbol": "ZEROSUM",
+     "price_usd": 0.000128396430188305
+    },
+    "0x7a8a75f487d42a650c13c1b13961835406dd3700": {
+     "symbol": "OASIS",
+     "price_usd": 2.42823544345296e-05
+    },
+    "0x00af23339838240ba3bb42e424936b521d31041f": {
+     "symbol": "Neiro",
+     "price_usd": 4.19473515920372e-06
+    },
+    "0x81ccded7548bbcb452a0a5fc86720161ae72684d": {
+     "symbol": "R",
+     "price_usd": 0.000112232908817301
+    },
+    "0x0f11fdebe0c2e6c0c9e7f3a9ff0de141b3f3eb1d": {
+     "symbol": "R",
+     "price_usd": 1.06982875577821e-05
+    },
+    "0x423aeefccd5783f7a67f7b176ab0780cd853b4c8": {
+     "symbol": "ALFIE",
+     "price_usd": 0.000251093096874351
+    },
+    "0xe5858888123d416f99d010bfdd76937015fdf34b": {
+     "symbol": "RIDE",
+     "price_usd": 3.04019468152101e-05
+    },
+    "0x23bb2d6e04e19d0c74b53a06b00a6b84152be55b": {
+     "symbol": "CRYCAT",
+     "price_usd": 4.56009221558444e-05
+    },
+    "0x7fcc196cd54f139d7da239b07c677188b70d5239": {
+     "symbol": "Analyst",
+     "price_usd": 5.67914214104194e-05
+    },
+    "0xf34d2dcc4e87e8f643f1e1e3d7f032eac2cc79a7": {
+     "symbol": "\ud83e\udebd",
+     "price_usd": 0.000217836975615976
+    },
+    "0x99a34aedab8b5f08eba397a2d247188603b150d6": {
+     "symbol": "GME",
+     "price_usd": 4.56410367065794e-05
+    },
+    "0x225dcac979404d8ef812f62086618f55928c7ba3": {
+     "symbol": "HYPURR",
+     "price_usd": 4.66646483270408e-07
+    },
+    "0x750f3c7537f4db537c4381c650025aa392924e9a": {
+     "symbol": "DEFI",
+     "price_usd": 3.5272056334526e-05
+    },
+    "0xf6124758f586052351ba4a7e53a73d3ba5eab35f": {
+     "symbol": "ChillRobinHoodHouse",
+     "price_usd": 3.76646280089522e-05
+    },
+    "0xf3284d7b09ba86186597eca56a20146ec483b984": {
+     "symbol": "Hoodlums",
+     "price_usd": 1.41152308418109e-05
+    },
+    "0xe8dfea4ce952be956fad851fc042c7bfb4129271": {
+     "symbol": "SHR",
+     "price_usd": 0.000308318669890298
+    },
+    "0xc9c9ccba90d3adbf6b5c6bfbac40bb6a08283f78": {
+     "symbol": "KERMIT",
+     "price_usd": 0.000262081877551996
+    },
+    "0xfeb411a5dd370c64092513bfb12c0b5501603e5a": {
+     "symbol": "CYCLE \ud83e\udeb6",
+     "price_usd": 0.00016361740022193
+    },
+    "0x168dd65dba944340d3cd221c74f9b91affd185e6": {
+     "symbol": "BULLSEYE",
+     "price_usd": 9.49436112677183e-05
+    },
+    "0x6b2d3edf9b89ac0a574b42e0eeb99bd7bc4b4c50": {
+     "symbol": "Emilio",
+     "price_usd": 0.00022138839379724
+    },
+    "0xe5c9039739aeed944efa64b0aa45406b1195ea46": {
+     "symbol": "DOG",
+     "price_usd": 3.2434953003411e-06
+    },
+    "0x1c8283dd80a5e7633d7822ddc8d9eefaedaf89f8": {
+     "symbol": "GUERNICA",
+     "price_usd": 0.000110708194266135
+    },
+    "0xfec7c14303ec447c459fd201ebb1fb33fae80a06": {
+     "symbol": "LOOOOOOOOOOOOOOOOONG",
+     "price_usd": 8.76131648085245e-06
+    },
+    "0x4e152dc37fb41320a478a4daa4468fa4f3f83ff0": {
+     "symbol": "mim",
+     "price_usd": 1.05967492972068e-05
+    },
+    "0x52a8277492472d0f7e50a529aca6601611a4d9f5": {
+     "symbol": "FIGHTCAT",
+     "price_usd": 1.95194184287595e-06
+    },
+    "0xa67417ae82a833ac24e61cf0b5cef073d5be03df": {
+     "symbol": "HOODLIFE",
+     "price_usd": 9.43853780884535e-06
+    },
+    "0x461e173b55522d653d2a1a6109bfd7a306094d86": {
+     "symbol": "ROBSHIB",
+     "price_usd": 0.000173148498341675
+    },
+    "0x97fb14eafa462f8d9eefd601aab287f0f1b84f30": {
+     "symbol": "Asteroid",
+     "price_usd": 1.40567060807794e-05
+    },
+    "0x8ee9e4a4bb75554e1c0e5615e8a216455e25ce7a": {
+     "symbol": "HOODLIFE",
+     "price_usd": 0.00017033574857994
+    },
+    "0x6653b7a74a69c3757ad4125799ef5495d52c7dd5": {
+     "symbol": "$5",
+     "price_usd": 3.35682682704064e-06
+    },
+    "0x215fc7fab263033d9b8b6f43bac7b1c68f01ccc8": {
+     "symbol": "WOLF",
+     "price_usd": 4.08135208557275e-06
+    },
+    "0x7660432dd17c8c7107b182f6abaf1e6dac6cfa57": {
+     "symbol": "ROBINHOODIES",
+     "price_usd": 0.00726335325751464
+    },
+    "0x26676baa739a01a9811133a980fa9ebac874e44f": {
+     "symbol": "BARKLEY",
+     "price_usd": 5.98735462362961e-05
+    },
+    "0x6e47d95928cb39b5e51be425aab2a5190418e943": {
+     "symbol": "530A",
+     "price_usd": 0.000224425543115445
+    },
+    "0xdfd6c5f418fef2de5840cc4b40335cbcb08dfe65": {
+     "symbol": "Punks",
+     "price_usd": 0.000299324178288626
+    },
+    "0xb8c1dd63e4fc053fa4235c83d45a50d703a50550": {
+     "symbol": "Hero",
+     "price_usd": 3.99953484429382e-06
+    },
+    "0xb91664c71c2a10158f4cb58628b7c5617abc703c": {
+     "symbol": "AGI",
+     "price_usd": 2.25101170346774e-05
+    },
+    "0x109bce9621fb81e5c8485c8148cd4e90d8f26823": {
+     "symbol": "feline",
+     "price_usd": 4.58447035738036e-05
+    },
+    "0x51a5a8fe2059509dc65372f0dea3e6592227aab6": {
+     "symbol": "GLORP",
+     "price_usd": 3.72548959764179e-05
+    },
+    "0xf82dbf5ac4c6e93f7e97f28cda8240cb470c367b": {
+     "symbol": "NUTHOUSE",
+     "price_usd": 0.000552544137723589
+    },
+    "0xf65c9450681a131e2ce79f1e5379d7cdfae6b857": {
+     "symbol": "BANKLESS",
+     "price_usd": 4.72952655301117e-06
+    },
+    "0x971c43907c9f5ccf52dc8a560d7240e27153fdef": {
+     "symbol": "HOODIES",
+     "price_usd": 1.42635007092366e-05
+    },
+    "0xb58f4190f32fac6b9edce1b107374fe1be23f727": {
+     "symbol": "NUSTY",
+     "price_usd": 8.88870347005246e-25
+    },
+    "0xfef671d362db8e92dfe110518cfba6acd3b8d7e9": {
+     "symbol": "VLAD",
+     "price_usd": 1.91967309043271e-05
+    },
+    "0xe8fb470e0685437d7739bd2aacba60b228800335": {
+     "symbol": "THROBBIN",
+     "price_usd": 0.000126582994345461
+    },
+    "0x018b3427e9b349f6f44756e80fe752bd93d55f1a": {
+     "symbol": "Hoodlings",
+     "price_usd": 3.69367527234088e-06
+    },
+    "0x0ce65dc2a27adb692b77e0228ae4dbe1553c09d4": {
+     "symbol": "TITS",
+     "price_usd": 7.75185400928744e-06
+    },
+    "0x332e39abf744c9747776065a87b12a880629fc73": {
+     "symbol": "COOPER",
+     "price_usd": 0.00179577397790752
+    },
+    "0xc2ad8e3d5ee3da1a44410f8a8b57a587fa709074": {
+     "symbol": "rabinhod",
+     "price_usd": 1.18909615602745e-05
+    },
+    "0x84dd03f5f4ff8a4c734d6833daca429270657777": {
+     "symbol": "STONKCAT",
+     "price_usd": 6.53894407430808e-05
+    },
+    "0xd4052415613b34af236024b895574c467f65b6dd": {
+     "symbol": "4663",
+     "price_usd": 0.00155051674841018
+    },
+    "0xdca6da2adcebe397c15f348f6ee38ee0ebe6b867": {
+     "symbol": "FIDEL",
+     "price_usd": 0.000357146533969327
+    },
+    "0x87e1ed2ade9db5dea0e805f296b796219a05636b": {
+     "symbol": "SAFEHOOD",
+     "price_usd": 0.000192971440252508
+    },
+    "0x5d35f7c2b99fcf35de8ca47fd1c80e4ffe32ecde": {
+     "symbol": "Hoodbot",
+     "price_usd": 3.34318816208246e-05
+    },
+    "0xf1a7f87749ddeb1a9e53afb0902f392caaa27777": {
+     "symbol": "HOODSTR",
+     "price_usd": 5.39301608019414e-06
+    },
+    "0x3298b7d914a1fbb8cb455efe7e3b6aa35829fd2b": {
+     "symbol": "PEN",
+     "price_usd": 4.71791750563085e-06
+    },
+    "0xadfb6cc3b45ff7f8ef7049cdb4c4c30243ac5792": {
+     "symbol": "STONKS",
+     "price_usd": 0.00057474706860214
+    },
+    "0x384360df396c040fca717b834c3c8035e219e4b8": {
+     "symbol": "DOGESTAR",
+     "price_usd": 8.58639537817259e-05
+    },
+    "0x9ac8f4024ca187171ac0c67c2295c9d5186d1df7": {
+     "symbol": "HDNTR",
+     "price_usd": 8.38914470960263e-05
+    },
+    "0xebe7f7716009dfa06de811a041c02cb3e9ea5ba3": {
+     "symbol": "DIH",
+     "price_usd": 3.39760579933903e-07
+    },
+    "0xdcfd62761f2b56002550e7026327e12644da5dd3": {
+     "symbol": "HBANK",
+     "price_usd": 1.51043598278963e-07
+    },
+    "0xad0f8a68702a2caa7b48a5da0e3e068fb026a821": {
+     "symbol": "COOKERHOOD",
+     "price_usd": 2.52902779781873e-05
+    },
+    "0x0126b87569ec3918e0cfe008554a5e07d5a1751d": {
+     "symbol": "GREENCHIP",
+     "price_usd": 5.20150683657608e-05
+    },
+    "0x207d34a74604afa7f0c20109f664397ec8fa943e": {
+     "symbol": "MODS",
+     "price_usd": 0.000171594444901008
+    },
+    "0x13d687144ac199de3728ae2f8a38cb0da2cf551e": {
+     "symbol": "OPOR",
+     "price_usd": 0.000114890975201975
+    },
+    "0x663eff2c3a9db6476bb5be30524d2fb1cc03c8bb": {
+     "symbol": "CAT",
+     "price_usd": 0.00015570847902327
+    },
+    "0x3c86f582b0463e60b90c29f261fe27b43cfe75bc": {
+     "symbol": "S&amp;P500",
+     "price_usd": 5.42518531601396e-05
+    },
+    "0x60d9048d758d690886da8cdd0d4ab4c1e9896bf5": {
+     "symbol": "LOOOOOOOOOOOOOOOOONG",
+     "price_usd": 6.35507776052977e-10
+    },
+    "0x1a0f95dfb2b30a7dce89f27c261b71e791b7411e": {
+     "symbol": "TISM",
+     "price_usd": 0.000427716505106301
+    },
+    "0xf4c2f230c5c8d5609d0faee34570c851f3d56251": {
+     "symbol": "IRONYMAN",
+     "price_usd": 0.000123780517557699
+    },
+    "0x59bbbe1afb09e9ac5ed59af49f85ba46472968bf": {
+     "symbol": "Maneki-neko",
+     "price_usd": 6.74487225146737e-06
+    },
+    "0x426bb0a71fb3c49d893ca9896b0b45347aa8a004": {
+     "symbol": "NORMIES",
+     "price_usd": 9.68380901183665e-07
+    }
+   }
+  },
+  {
+   "ts": "2026-07-09T15:48:36Z",
+   "prices": {
+    "0xf2915d1e3c1b0c769d0c756ec43f1c1f6c99cd03": {
+     "symbol": "ARROW",
+     "price_usd": 2.35110576329678
+    },
+    "0x5fc5360d0400a0fd4f2af552add042d716f1d168": {
+     "symbol": "USDG",
+     "price_usd": 0.998495159038682
+    },
+    "0x11ec82fb4f0bcc60915c1ed25390406b7e8a0f07": {
+     "symbol": "ROBINDOG",
+     "price_usd": 8.66577486969278e-05
+    },
+    "0xc72c01aab5f5678dc1d6f5c6d2b417d91d402ba3": {
+     "symbol": "HOODIE",
+     "price_usd": 2.14751347406664e-05
+    },
+    "0x9ffa9bf66d0c3166e53d80e8625d3176cc846b74": {
+     "symbol": "COOPER",
+     "price_usd": 6.91247811238977e-06
+    },
+    "0x63d770e20e468b0ed65111d944ae7d90001cfdd6": {
+     "symbol": "ARENYX",
+     "price_usd": 0.000134600379757212
+    },
+    "0xc6911796042b15d7fa4f6cde69e245ddcd3d9c31": {
+     "symbol": "VIRTUAL",
+     "price_usd": 0.521142021740391
+    },
+    "0x7743d98038d6b4f05072b9eaafb76dbe9eff30ee": {
+     "symbol": "POPCATHOOD",
+     "price_usd": 0.000531167573431378
+    },
+    "0x37474ad97929df3e75bccd871b8526f9e4ddc69c": {
+     "symbol": "Andy",
+     "price_usd": 0.0126264372785006
+    },
+    "0xc91f38daba06664b989f32891888e8ff2c38b0b2": {
+     "symbol": "WISHBONE",
+     "price_usd": 2.13570404623805e-05
+    },
+    "0x5c04c5149303523912bf85681bc68820ec9c46f3": {
+     "symbol": "ZA",
+     "price_usd": 0.00041222135953147
+    },
+    "0x020bfc650a365f8bb26819deaabf3e21291018b4": {
+     "symbol": "CASHCAT",
+     "price_usd": 0.113254176385183
+    },
+    "0x4e6839d0889b1de18a9a036145e2b9739c9f3da0": {
+     "symbol": "VLAD",
+     "price_usd": 0.000390340056000201
+    },
+    "0xd7c303b770ac439e5a397b10127cec64cb17f2c5": {
+     "symbol": "WISHBONE",
+     "price_usd": 1.13330055114252e-07
+    },
+    "0x35bb1375bf7b08f83af2b02d61c6b809021be27e": {
+     "symbol": "OPOR",
+     "price_usd": 0.000158275998296934
+    },
+    "0x022572025f94d5631910b35340505c2714db37af": {
+     "symbol": "world",
+     "price_usd": 2.70036178489461e-05
+    },
+    "0x77581054581b9c525e7dd7a0155de43867532d03": {
+     "symbol": "WISHBONE",
+     "price_usd": 0.00114828354177097
+    },
+    "0x1c15da725111848ec53559e721af823deff86615": {
+     "symbol": "\ud83c\uddfa\ud83c\uddf8",
+     "price_usd": 0.000144496463459367
+    },
+    "0x086d62f3aa9795ff75f650dc512a4669443247e9": {
+     "symbol": "HOODIE",
+     "price_usd": 2.84386548558735e-06
+    },
+    "0x0000000000000000000000000000000000000000": {
+     "symbol": "WETH",
+     "price_usd": 1739.24
+    },
+    "0xd551f3631cb9af80ab67d7f05ae7f7e570e26dfd": {
+     "symbol": "Hoodlings",
+     "price_usd": 1.91464413533483e-05
+    },
+    "0xccb4292d76f7efade6dafcb8be765e58357f857b": {
+     "symbol": "NIGGA",
+     "price_usd": 0.000147290735632262
+    },
+    "0x3e88b1f99f101adf71b9903a142304a0629f2776": {
+     "symbol": "WOLF",
+     "price_usd": 0.000728146669124116
+    },
+    "0x484e2a962a24391ec064335eb86243484f20e0b0": {
+     "symbol": "Analyst",
+     "price_usd": 0.00425407332997601
+    },
+    "0xe555853720737512e3f8ccf64159a087b4da51db": {
+     "symbol": "BIH",
+     "price_usd": 6.88262869512471e-05
+    },
+    "0xf314aedeaadcb02f33a13eae471fe06d13aa7777": {
+     "symbol": "401k",
+     "price_usd": 0.000356236531523154
+    },
+    "0xdf2f0cdf06ed4298e4e4e7c4d35a67039aa4990f": {
+     "symbol": "ARCHER",
+     "price_usd": 0.000271772588370536
+    },
+    "0xa1c38e67b945073aabf66682962b02b7bef46d1c": {
+     "symbol": "Emilio",
+     "price_usd": 0.000189330471986327
+    },
+    "0x1f518acb53b73af29ef1477508636dcade2c7719": {
+     "symbol": "BRIDGE",
+     "price_usd": 0.000134147683663477
+    },
+    "0x6365fd27ddefc42f50895994b67b04fab5f08d5e": {
+     "symbol": "$1",
+     "price_usd": 0.000659989989504118
+    },
+    "0x6639c92077b695f6b4ab46176b9fb5839168e172": {
+     "symbol": "ROBINU",
+     "price_usd": 4.26297636712198e-05
+    },
+    "0x281079a7832b15238ed9c6ec1e787f3ed9db6ad1": {
+     "symbol": "HOODIES",
+     "price_usd": 0.000253521052653429
+    },
+    "0xc1678982e37a9656ef569a92503a3515dcd3edcf": {
+     "symbol": "KITTEN",
+     "price_usd": 0.000440498178561502
+    },
+    "0xc6cfae4a0e84a2e773d3757c85b1d6121c9acfc8": {
+     "symbol": "cr33p",
+     "price_usd": 1.30209394365682e-06
+    },
+    "0x5c7b0772f67fd2b5d13efb0a7df2d6c4cf0c3df3": {
+     "symbol": "BRODIE",
+     "price_usd": 2.0576915980603e-05
+    },
+    "0xf110d8b9ee26868a2f6b4ea6f0e267fe76655e9f": {
+     "symbol": "Guy",
+     "price_usd": 11.5079127990657
+    },
+    "0x7fe4ed8d8be4e5b5c0eafad0e66a57851861a852": {
+     "symbol": "BULL",
+     "price_usd": 1.4467103176843e-05
+    },
+    "0x58b8470effa580ddb99a1561a015bd202652a1a5": {
+     "symbol": "Emilio",
+     "price_usd": 7.64063890784493e-05
+    },
+    "0xd7321801caae694090694ff55a9323139f043b88": {
+     "symbol": "JUGGERNAUT",
+     "price_usd": 0.00662061213963479
+    },
+    "0xfbd1bf9d354cd8197ab54f80778c03cc468adaaf": {
+     "symbol": "VENA",
+     "price_usd": 0.000181840645221408
+    },
+    "0xe573d943c68e522ca9193ddc295f8872925058ef": {
+     "symbol": "ARENYX",
+     "price_usd": 0.000197638736919908
+    },
+    "0x572817b56b428731cdddec37938c05579d516285": {
+     "symbol": "VLAD",
+     "price_usd": 0.00337647797391725
+    },
+    "0x17bb0c898254406b1ea2e8e99b0c263e26c9e4a4": {
+     "symbol": "DIH",
+     "price_usd": 0.0034810528987433
+    },
+    "0x855ed3c88bc565fefb51a264280a7b2f6b946368": {
+     "symbol": "GME",
+     "price_usd": 1.29091900879488e-05
+    },
+    "0x10dc3d3719b507e6bf3fc90c3d327d8590827777": {
+     "symbol": "MEMESTOCK",
+     "price_usd": 5.21635788406015e-05
+    },
+    "0x2ebebb8701141669d3f2f41fedc9f5c246800832": {
+     "symbol": "STOCK",
+     "price_usd": 6.65236625210648e-06
+    },
+    "0x8e62f281f282686fca6dcb39288069a93fc23f1c": {
+     "symbol": "HOODRAT",
+     "price_usd": 0.00376290212913338
+    },
+    "0x700b39808590cb666be8005be79c2afb69af071e": {
+     "symbol": "ZA",
+     "price_usd": 0.000367052671860484
+    },
+    "0x5ba46990d7682f7aad1d69a093422001154a05c7": {
+     "symbol": "RUSH",
+     "price_usd": 6.22801712316342e-05
+    },
+    "0x0e8d779384550de6f5a6a2096e7a4f726c1034fa": {
+     "symbol": "CRYCAT",
+     "price_usd": 3.02549469836453e-12
+    },
+    "0x51b57d1157975756c156ee28e3e167718792b665": {
+     "symbol": "Guy",
+     "price_usd": 0.000424133770070265
+    },
+    "0xf59ddf7c30f1b2f44b7ad63615885d60156c7777": {
+     "symbol": "B",
+     "price_usd": 5.13512472727122e-06
+    },
+    "0x2684722b72fd0113ef7ce4e79349a19678538929": {
+     "symbol": "HOODIE",
+     "price_usd": 1.16023566212595
+    },
+    "0x5266eeaff092d6136ab63d18b975a60a0cc0c8f7": {
+     "symbol": "REPE",
+     "price_usd": 0.00139784615912856
+    },
+    "0x24a8d1ad562567a46255094c7eef7f5c670a6da9": {
+     "symbol": "Maneki-neko",
+     "price_usd": 0.000201171372302487
+    },
+    "0x488faf4ee769efef12ca11a00e976e2aa6044fa6": {
+     "symbol": "OASIS",
+     "price_usd": 6.69430507646485e-06
+    },
+    "0x22406d0e426b6784669f061ecf06e41f66c5c587": {
+     "symbol": "Robinhooders",
+     "price_usd": 0.00011204717819486
+    },
+    "0x572773c18769363903d70d9e03fba5e7bbe4ebf4": {
+     "symbol": "HOODIE",
+     "price_usd": 0.000138597300358389
+    },
+    "0x68cef80ffe6d035b764188481315707b2b7e184e": {
+     "symbol": "\ud83d\udc3a",
+     "price_usd": 1.40227931979098e-05
+    },
+    "0x64ae7505a7b055c8c18aa562f3b83ad369727e97": {
+     "symbol": "Hero",
+     "price_usd": 0.000235923102164252
+    },
+    "0xa32877c7f6559d09fbb96948cdc857a05fbfb1cf": {
+     "symbol": "HoodCoin",
+     "price_usd": 4.21117380454362e-05
+    },
+    "0x044b4dbe1b53c5ea377db103f19c895f38909373": {
+     "symbol": "CATWIFHAT",
+     "price_usd": 0.000282825039394115
+    },
+    "0xac1b6839728a4f90023d36b1d211bd826205d464": {
+     "symbol": "R",
+     "price_usd": 0.000185366852340011
+    },
+    "0x7e86381a763f0ecca2bdf27c54eac403ddd48123": {
+     "symbol": "GME",
+     "price_usd": 0.00176596933569386
+    },
+    "0xe59eccb15ea07a755eb9587eefda7929559e1fa6": {
+     "symbol": "FLOW",
+     "price_usd": 0.000131550167458508
+    },
+    "0xe8506b62f8246c80116cfc0a07dd0ea9619beb9e": {
+     "symbol": "VLAD",
+     "price_usd": 0.000375677106170051
+    },
+    "0xf023c0b69b94b6a6b3d0af097f1a5c94ab7f1b09": {
+     "symbol": "FATCAT",
+     "price_usd": 0.000468986159220887
+    },
+    "0x8e27e7223a91911553dc842fdff2e7d44549a62a": {
+     "symbol": "Maneki-neko",
+     "price_usd": 0.000156698555324106
+    },
+    "0x3338d39a84e965e6aea8eb734248b4e7445de53c": {
+     "symbol": "foreskin",
+     "price_usd": 0.000107287287835318
+    },
+    "0x3ba745f388b692a9addc529127f993ec2f70b0b5": {
+     "symbol": "WOLF",
+     "price_usd": 5.29588670406746e-05
+    },
+    "0x77ad695ff83246e731095127df185c9ac9d7d5c2": {
+     "symbol": "VENA",
+     "price_usd": 0.000434082500296468
+    },
+    "0xc3ef80e56ba028109184148465f1830f7cee8eef": {
+     "symbol": ".hood",
+     "price_usd": 0.000158926645163372
+    },
+    "0x1d4e4fe0ffdc8c9daeb4ed3f8ec1c28e72eadb39": {
+     "symbol": "Scuba",
+     "price_usd": 8.84191356665027e-05
+    },
+    "0x6de7f199d44f446cb245a613fa00d01640266a06": {
+     "symbol": "BANKLESS",
+     "price_usd": 6.51571010177507e-05
+    },
+    "0x124c88ec3a07e1c8f9409276c2ddef7e252422e2": {
+     "symbol": "Hoodswap",
+     "price_usd": 4.52785890309564e-05
+    },
+    "0x38bea5c0f7e4ac83280a602801ce17044d717777": {
+     "symbol": "RobinBall",
+     "price_usd": 6.02347802546434e-05
+    },
+    "0xfebe6fb50c4b1203636bd710ad8c8f0a9a90a83a": {
+     "symbol": "HRISE",
+     "price_usd": 5.00357825066099e-05
+    },
+    "0x8e0659d40148d364568ca1d3557806af95ac6738": {
+     "symbol": "HYPURR",
+     "price_usd": 0.000108995025550713
+    },
+    "0xccf72360ec38675692306fe92e842024aade2b78": {
+     "symbol": "Buttercoin",
+     "price_usd": 1.8128516665217e-05
+    },
+    "0xf7a3b803e1129c2b4711b39df21e898645c6a03c": {
+     "symbol": "Andy",
+     "price_usd": 4.22416732668272e-05
+    },
+    "0x622e2e39128a52ee10f4734a69bbb0b2daa70303": {
+     "symbol": "PENNY",
+     "price_usd": 0.000181853114490952
+    },
+    "0x45242320dbb855eea8fd36804c6487e10e97fcf9": {
+     "symbol": "TENDIES",
+     "price_usd": 0.00285057862793216
+    },
+    "0x79f359f26591b58377d7cddbe673b3960cf4a694": {
+     "symbol": "BANKLESS",
+     "price_usd": 0.000148003075655197
+    },
+    "0x65c8cabde64d97d3688ac58be36570ab4bbaa2a7": {
+     "symbol": "Kairune",
+     "price_usd": 0.000112504757507567
+    },
+    "0xe6157b1773c8fff2f62e7c07e5fb6a034ea3eeec": {
+     "symbol": "HOODHUNT",
+     "price_usd": 0.000327089493818109
+    },
+    "0xf8ddc532695f1ee50c83e2a489caca114173cdaf": {
+     "symbol": "\ud83e\udebd",
+     "price_usd": 0.000383429020459903
+    },
+    "0xa275b9dcbacab0f4d39bdc47548dd0fe8258faed": {
+     "symbol": "ZEROSUM",
+     "price_usd": 0.000206015461185264
+    },
+    "0x3faf9233b6f9f9580ea6ab31ce23698bb9b986a0": {
+     "symbol": "NotCat",
+     "price_usd": 0.000133007741202915
+    },
+    "0xf8a838f7a1a399a283a79e5815452b7c7b080f3c": {
+     "symbol": "CHILDREN",
+     "price_usd": 2.83722154371123e-05
+    },
+    "0x01637b14b7378b99de75a64d50656d98488d9a4d": {
+     "symbol": "MARIAN",
+     "price_usd": 0.00216272992776405
+    },
+    "0x51054f58e6c54a206583450f87ec342d50905996": {
+     "symbol": "JUGGERNAUT",
+     "price_usd": 0.000417578055749177
+    },
+    "0x229e521495854fa27cf3b484a101b705be220e49": {
+     "symbol": "3664",
+     "price_usd": 0.000194128397119535
+    },
+    "0xe3735b29f556438bfa6d84b727c1e2ff3332d8bc": {
+     "symbol": "ROB",
+     "price_usd": 0.000606618005668875
+    },
+    "0xa52860e07b5ef8ab4a5cf0dfa16d4dca65b7a0b2": {
+     "symbol": "VENA",
+     "price_usd": 0.00579023418533689
+    },
+    "0x658442cf57cc593102613ce72c0469dc568d4f66": {
+     "symbol": "MIM",
+     "price_usd": 5.44235823255899e-05
+    },
+    "0xc330a43a6ca6d075afb551ae57c56450c4605f73": {
+     "symbol": "ROI",
+     "price_usd": 1.37549773091284e-06
+    },
+    "0x742efa74b2e1b00fa845053d00043b63392e61f1": {
+     "symbol": "OPOR",
+     "price_usd": 0.000303471221103028
+    },
+    "0x692e087627ac6455cd735de218c1a54e0d670fda": {
+     "symbol": "Analyst",
+     "price_usd": 0.000104191646060825
+    },
+    "0xbce104f6363a7cdc4d5567a569c838528baa2d03": {
+     "symbol": "ROBINAGI",
+     "price_usd": 0.000117029771818381
+    },
+    "0xa56605e4c65e702f72830bf6880e821588bab836": {
+     "symbol": "FINANCEBRO",
+     "price_usd": 3.43724896198447e-05
+    },
+    "0x2299e284a38822060af03ee74916ee966b2d2fab": {
+     "symbol": "Sheriff",
+     "price_usd": 0.000158910483671406
+    },
+    "0x420393b70a34d6aef855ef56e87d4d4161f27c27": {
+     "symbol": "LIGER",
+     "price_usd": 5.62951679254743e-05
+    },
+    "0x0856f71c65268da154da4413d961cb348dc6119d": {
+     "symbol": "HOODINI",
+     "price_usd": 1.26097060786336e-06
+    },
+    "0x8894b86425e4edd8e048c3c71157ba527ee67df2": {
+     "symbol": "VEIL",
+     "price_usd": 3.43192513936587e-05
+    },
+    "0xe1ea5f02858fec9d6f0b828cdd49486b930315e7": {
+     "symbol": "Punks",
+     "price_usd": 3.8213356841228e-05
+    },
+    "0x986a8c281bae731f4e54b4c201ed2459015d006a": {
+     "symbol": "BANKLESS",
+     "price_usd": 0.000218334190327039
+    },
+    "0x5812bd388aa733ffdde63e0e55a720922bf46eb1": {
+     "symbol": "rabinhod",
+     "price_usd": 0.0001609650973816
+    },
+    "0xe78d6bed11df7fcb033ed91924f489c70e1e9ba3": {
+     "symbol": "cr33p",
+     "price_usd": 1.06055054148014e-06
+    },
+    "0xff6e2868cb4feff329d3e31ae22ec9a8e97fea99": {
+     "symbol": "WILLOW",
+     "price_usd": 4.28688268872325e-12
+    },
+    "0x23ddc36c8321494206cd4075521442c451451423": {
+     "symbol": "FLAT",
+     "price_usd": 5.27097149617485e-12
+    },
+    "0x7b93a0d1c8aa01aaad90b95349fabf7ec9ac7834": {
+     "symbol": "HOODCAT",
+     "price_usd": 3.619240644067e-06
+    },
+    "0xff1c669e897aedfdc92d0c7b6fbab8b9d643a773": {
+     "symbol": "S&amp;P500",
+     "price_usd": 0.000360039150630879
+    },
+    "0x558f1806cd3154765d97540519dc876b47d35a17": {
+     "symbol": "Emilio",
+     "price_usd": 0.00012475123188725
+    },
+    "0x56a98db16cf501b686c14ba00a5dec02e87083fa": {
+     "symbol": "ROBINFUN",
+     "price_usd": 0.000486870839779337
+    },
+    "0x8643e52a17229896a0fddf7f8f80ed8b4bde9fa0": {
+     "symbol": "LOOOOOOOOOOOOOOOOONG",
+     "price_usd": 6.04029175805147e-06
+    },
+    "0xa2906968ea2cf0a20c7de432bcf3c6ce320d018f": {
+     "symbol": "NotCat",
+     "price_usd": 2.99150254654722e-05
+    },
+    "0x911aecbebd27e4978cb42ed67b178257c37e7373": {
+     "symbol": "HDLG",
+     "price_usd": 1.56657037279401e-05
+    },
+    "0x46dc3a45a29bc94f581ddf6d9987168f309d40db": {
+     "symbol": "FINANCEBRO",
+     "price_usd": 2.88622951044388e-05
+    },
+    "0x4ba0584afeb42ab531332bb530cf5e460c7633a6": {
+     "symbol": "ZEROSUM",
+     "price_usd": 0.000129635242572831
+    },
+    "0xfa5c372629a816d913e0f8a09852d2eb2942be56": {
+     "symbol": "USER",
+     "price_usd": 3.94700832182698e-06
+    },
+    "0x7a8a75f487d42a650c13c1b13961835406dd3700": {
+     "symbol": "OASIS",
+     "price_usd": 2.42823544345296e-05
+    },
+    "0x00af23339838240ba3bb42e424936b521d31041f": {
+     "symbol": "Neiro",
+     "price_usd": 4.19473515920372e-06
+    },
+    "0x81ccded7548bbcb452a0a5fc86720161ae72684d": {
+     "symbol": "R",
+     "price_usd": 0.000112232908817301
+    },
+    "0x0f11fdebe0c2e6c0c9e7f3a9ff0de141b3f3eb1d": {
+     "symbol": "R",
+     "price_usd": 1.04865454271784e-05
+    },
+    "0x423aeefccd5783f7a67f7b176ab0780cd853b4c8": {
+     "symbol": "ALFIE",
+     "price_usd": 0.000304968869355663
+    },
+    "0xe5858888123d416f99d010bfdd76937015fdf34b": {
+     "symbol": "RIDE",
+     "price_usd": 3.04019468152101e-05
+    },
+    "0x23bb2d6e04e19d0c74b53a06b00a6b84152be55b": {
+     "symbol": "CRYCAT",
+     "price_usd": 4.56009221558444e-05
+    },
+    "0x7fcc196cd54f139d7da239b07c677188b70d5239": {
+     "symbol": "Analyst",
+     "price_usd": 5.3454179033298e-05
+    },
+    "0xf34d2dcc4e87e8f643f1e1e3d7f032eac2cc79a7": {
+     "symbol": "\ud83e\udebd",
+     "price_usd": 0.000217836975615976
+    },
+    "0x99a34aedab8b5f08eba397a2d247188603b150d6": {
+     "symbol": "GME",
+     "price_usd": 4.56410367065794e-05
+    },
+    "0x48774d4b841b6045d02085ed49b30c51b1899b30": {
+     "symbol": "CELERIS",
+     "price_usd": 2.75762234890798e-13
+    },
+    "0x225dcac979404d8ef812f62086618f55928c7ba3": {
+     "symbol": "HYPURR",
+     "price_usd": 4.78356934427717e-07
+    },
+    "0x750f3c7537f4db537c4381c650025aa392924e9a": {
+     "symbol": "DEFI",
+     "price_usd": 3.5272056334526e-05
+    },
+    "0xf6124758f586052351ba4a7e53a73d3ba5eab35f": {
+     "symbol": "ChillRobinHoodHouse",
+     "price_usd": 3.76646280089522e-05
+    },
+    "0xe8dfea4ce952be956fad851fc042c7bfb4129271": {
+     "symbol": "SHR",
+     "price_usd": 0.000323283443728047
+    },
+    "0xc9c9ccba90d3adbf6b5c6bfbac40bb6a08283f78": {
+     "symbol": "KERMIT",
+     "price_usd": 0.000262625028414334
+    },
+    "0xfeb411a5dd370c64092513bfb12c0b5501603e5a": {
+     "symbol": "CYCLE \ud83e\udeb6",
+     "price_usd": 0.00016361740022193
+    },
+    "0x168dd65dba944340d3cd221c74f9b91affd185e6": {
+     "symbol": "BULLSEYE",
+     "price_usd": 9.49436112677183e-05
+    },
+    "0x6b2d3edf9b89ac0a574b42e0eeb99bd7bc4b4c50": {
+     "symbol": "Emilio",
+     "price_usd": 0.00022138839379724
+    },
+    "0xe5c9039739aeed944efa64b0aa45406b1195ea46": {
+     "symbol": "DOG",
+     "price_usd": 3.2434953003411e-06
+    },
+    "0x1c8283dd80a5e7633d7822ddc8d9eefaedaf89f8": {
+     "symbol": "GUERNICA",
+     "price_usd": 0.000110708194266135
+    },
+    "0xfec7c14303ec447c459fd201ebb1fb33fae80a06": {
+     "symbol": "LOOOOOOOOOOOOOOOOONG",
+     "price_usd": 8.76131648085245e-06
+    },
+    "0x4e152dc37fb41320a478a4daa4468fa4f3f83ff0": {
+     "symbol": "mim",
+     "price_usd": 1.05967492972068e-05
+    },
+    "0x52a8277492472d0f7e50a529aca6601611a4d9f5": {
+     "symbol": "FIGHTCAT",
+     "price_usd": 1.95194184287595e-06
+    },
+    "0x5d35f7c2b99fcf35de8ca47fd1c80e4ffe32ecde": {
+     "symbol": "Hoodbot",
+     "price_usd": 5.21999644417437e-05
+    },
+    "0x461e173b55522d653d2a1a6109bfd7a306094d86": {
+     "symbol": "ROBSHIB",
+     "price_usd": 0.000173148498341675
+    },
+    "0x97fb14eafa462f8d9eefd601aab287f0f1b84f30": {
+     "symbol": "Asteroid",
+     "price_usd": 1.34631799327981e-05
+    },
+    "0x6653b7a74a69c3757ad4125799ef5495d52c7dd5": {
+     "symbol": "$5",
+     "price_usd": 3.35682682704064e-06
+    },
+    "0x215fc7fab263033d9b8b6f43bac7b1c68f01ccc8": {
+     "symbol": "WOLF",
+     "price_usd": 4.08135208557275e-06
+    },
+    "0x7660432dd17c8c7107b182f6abaf1e6dac6cfa57": {
+     "symbol": "ROBINHOODIES",
+     "price_usd": 0.00726335325751464
+    },
+    "0x6e47d95928cb39b5e51be425aab2a5190418e943": {
+     "symbol": "530A",
+     "price_usd": 0.000229772044987597
+    },
+    "0xdfd6c5f418fef2de5840cc4b40335cbcb08dfe65": {
+     "symbol": "Punks",
+     "price_usd": 0.000299324178288626
+    },
+    "0xb91664c71c2a10158f4cb58628b7c5617abc703c": {
+     "symbol": "AGI",
+     "price_usd": 2.19660176073021e-05
+    },
+    "0xb8c1dd63e4fc053fa4235c83d45a50d703a50550": {
+     "symbol": "Hero",
+     "price_usd": 3.99953484429382e-06
+    },
+    "0x109bce9621fb81e5c8485c8148cd4e90d8f26823": {
+     "symbol": "feline",
+     "price_usd": 4.58447035738036e-05
+    },
+    "0x51a5a8fe2059509dc65372f0dea3e6592227aab6": {
+     "symbol": "GLORP",
+     "price_usd": 3.77462540127623e-05
+    },
+    "0xf82dbf5ac4c6e93f7e97f28cda8240cb470c367b": {
+     "symbol": "NUTHOUSE",
+     "price_usd": 0.000456354317641696
+    },
+    "0xf65c9450681a131e2ce79f1e5379d7cdfae6b857": {
+     "symbol": "BANKLESS",
+     "price_usd": 4.72952655301117e-06
+    },
+    "0x971c43907c9f5ccf52dc8a560d7240e27153fdef": {
+     "symbol": "HOODIES",
+     "price_usd": 1.42635007092366e-05
+    },
+    "0xfef671d362db8e92dfe110518cfba6acd3b8d7e9": {
+     "symbol": "VLAD",
+     "price_usd": 1.89201896656822e-05
+    },
+    "0x0ce65dc2a27adb692b77e0228ae4dbe1553c09d4": {
+     "symbol": "TITS",
+     "price_usd": 8.99510181653517e-06
+    },
+    "0xe8fb470e0685437d7739bd2aacba60b228800335": {
+     "symbol": "THROBBIN",
+     "price_usd": 0.000132243090972337
+    },
+    "0x018b3427e9b349f6f44756e80fe752bd93d55f1a": {
+     "symbol": "Hoodlings",
+     "price_usd": 3.69367527234088e-06
+    },
+    "0x332e39abf744c9747776065a87b12a880629fc73": {
+     "symbol": "COOPER",
+     "price_usd": 0.00179577397790752
+    },
+    "0xc2ad8e3d5ee3da1a44410f8a8b57a587fa709074": {
+     "symbol": "rabinhod",
+     "price_usd": 1.19134760072327e-05
+    },
+    "0xadfb6cc3b45ff7f8ef7049cdb4c4c30243ac5792": {
+     "symbol": "STONKS",
+     "price_usd": 0.000612677951882464
+    },
+    "0x84dd03f5f4ff8a4c734d6833daca429270657777": {
+     "symbol": "STONKCAT",
+     "price_usd": 5.11798207328056e-05
+    },
+    "0x87e1ed2ade9db5dea0e805f296b796219a05636b": {
+     "symbol": "SAFEHOOD",
+     "price_usd": 0.00017056341301834
+    },
+    "0x663eff2c3a9db6476bb5be30524d2fb1cc03c8bb": {
+     "symbol": "CAT",
+     "price_usd": 0.000161791923780504
+    },
+    "0xd4052415613b34af236024b895574c467f65b6dd": {
+     "symbol": "4663",
+     "price_usd": 0.001545179813202
+    },
+    "0xf1a7f87749ddeb1a9e53afb0902f392caaa27777": {
+     "symbol": "HOODSTR",
+     "price_usd": 5.32653698977926e-06
+    },
+    "0xdca6da2adcebe397c15f348f6ee38ee0ebe6b867": {
+     "symbol": "FIDEL",
+     "price_usd": 0.000373818416363951
+    },
+    "0x3298b7d914a1fbb8cb455efe7e3b6aa35829fd2b": {
+     "symbol": "PEN",
+     "price_usd": 4.69999224998429e-06
+    },
+    "0x384360df396c040fca717b834c3c8035e219e4b8": {
+     "symbol": "DOGESTAR",
+     "price_usd": 8.58639537817259e-05
+    },
+    "0x9ac8f4024ca187171ac0c67c2295c9d5186d1df7": {
+     "symbol": "HDNTR",
+     "price_usd": 8.38914470960263e-05
+    },
+    "0xad0f8a68702a2caa7b48a5da0e3e068fb026a821": {
+     "symbol": "COOKERHOOD",
+     "price_usd": 2.48109416307455e-05
+    },
+    "0xf4c2f230c5c8d5609d0faee34570c851f3d56251": {
+     "symbol": "IRONYMAN",
+     "price_usd": 0.00013718555179276
+    },
+    "0xdcfd62761f2b56002550e7026327e12644da5dd3": {
+     "symbol": "HBANK",
+     "price_usd": 155.04003429085
+    },
+    "0x0126b87569ec3918e0cfe008554a5e07d5a1751d": {
+     "symbol": "GREENCHIP",
+     "price_usd": 5.20150683657608e-05
+    },
+    "0x207d34a74604afa7f0c20109f664397ec8fa943e": {
+     "symbol": "MODS",
+     "price_usd": 0.000171594444901008
+    },
+    "0x13d687144ac199de3728ae2f8a38cb0da2cf551e": {
+     "symbol": "OPOR",
+     "price_usd": 0.000114890975201975
+    },
+    "0xebe7f7716009dfa06de811a041c02cb3e9ea5ba3": {
+     "symbol": "DIH",
+     "price_usd": 3.39760579933903e-07
+    },
+    "0xea0f049a89e5237e8c36ea15221a56b0d4eb9f2b": {
+     "symbol": "Loxley",
+     "price_usd": 6.76928003823862e-05
+    },
+    "0x3c86f582b0463e60b90c29f261fe27b43cfe75bc": {
+     "symbol": "S&amp;P500",
+     "price_usd": 5.42518531601396e-05
+    },
+    "0x1a0f95dfb2b30a7dce89f27c261b71e791b7411e": {
+     "symbol": "TISM",
+     "price_usd": 0.000377814150269294
+    },
+    "0x60d9048d758d690886da8cdd0d4ab4c1e9896bf5": {
+     "symbol": "LOOOOOOOOOOOOOOOOONG",
+     "price_usd": 6.35507776052977e-10
+    },
+    "0x59bbbe1afb09e9ac5ed59af49f85ba46472968bf": {
+     "symbol": "Maneki-neko",
+     "price_usd": 6.85475637505683e-06
+    },
+    "0x426bb0a71fb3c49d893ca9896b0b45347aa8a004": {
+     "symbol": "NORMIES",
+     "price_usd": 9.68828137898173e-07
+    },
+    "0xa67417ae82a833ac24e61cf0b5cef073d5be03df": {
+     "symbol": "HOODLIFE",
+     "price_usd": 9.43853780884535e-06
+    },
+    "0x3bda28c793e90a0ef494505f6215d46de914b0f9": {
+     "symbol": "LEMON",
+     "price_usd": 4.64540913407342e-06
+    },
+    "0xf672212a67be805bf9849805dd2fb325d3753c13": {
+     "symbol": "[invalid]",
+     "price_usd": 9.80966314764073e-05
+    },
+    "0x8d4dfaaa4198b6486e0293fec914c2b6a821d4dc": {
+     "symbol": "KITSU",
+     "price_usd": 0.00117042801776165
+    },
+    "0xb9fb8416651fc2075353865524d07abeb484ad82": {
+     "symbol": "HOBBS",
+     "price_usd": 2.31596241637833e-05
+    }
+   }
+  }
+ ]
+}

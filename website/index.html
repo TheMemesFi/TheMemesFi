@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>mETF — The top memecoins of Robinhood Chain. One token.</title>
+  <meta name="description" content="mETF is one token backed 1:1 by a basket of the top memecoins on Robinhood Chain. Don't pick the winner. Own the leaderboard.">
+  <link rel="stylesheet" href="styles.css">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%F0%9F%A7%BA%3C/text%3E%3C/svg%3E">
+</head>
+<body>
+
+  <header class="site-header">
+    <div class="container header-inner">
+      <a class="logo" href="#top" aria-label="mETF home">
+        m<span class="logo-accent">ETF</span><span class="logo-dot"></span>
+      </a>
+      <nav class="site-nav" aria-label="Main">
+        <a href="#demo">Demo</a>
+        <a href="#basket">Basket</a>
+        <a href="#how">How it works</a>
+        <a href="#trust">Trust</a>
+      </nav>
+      <span class="pill pill-testnet" title="Contracts are live on Robinhood Chain testnet (chain 46630). Mainnet after audit.">
+        <span class="dot dot-teal"></span> Testnet live
+      </span>
+    </div>
+  </header>
+
+  <main id="top">
+
+    <!-- ===================== 1. HERO ===================== -->
+    <section class="hero">
+      <div class="container hero-inner">
+        <h1 class="hero-title">
+          The top memecoins of Robinhood&nbsp;Chain.<br>
+          <span class="grad-gold">One token.</span>
+        </h1>
+        <p class="hero-sub">Don't pick the winner. Own the leaderboard.</p>
+
+        <div class="hero-ctas">
+          <span class="tooltip-wrap" data-tip="Mainnet launches after the audit. The contracts are already live on testnet below.">
+            <button class="btn btn-primary" disabled aria-disabled="true">Launch app (soon)</button>
+          </span>
+          <a class="btn btn-ghost" href="https://explorer.testnet.chain.robinhood.com/address/0xd891a93ad59acab24e650ac50b9884308448e9be" target="_blank" rel="noopener noreferrer">
+            View on testnet <span class="ext" aria-hidden="true">&#8599;</span>
+          </a>
+        </div>
+
+        <ul class="hero-pills" aria-label="Key properties">
+          <li class="pill">100% backed by real coins in an on-chain vault</li>
+          <li class="pill">Redeemable 1:1, anytime</li>
+          <li class="pill">Equal weight — 5 &times; 20%</li>
+        </ul>
+      </div>
+    </section>
+
+    <!-- ===================== 2. LIVE SPLIT DEMO ===================== -->
+    <section class="section" id="demo">
+      <div class="container">
+        <h2 class="section-title">One buy. Five coins. <span class="grad-blue">Watch it split.</span></h2>
+        <p class="section-sub">Type any amount — this is what one purchase of mETF would put in the vault for you, at live market prices.</p>
+
+        <div class="card demo-card">
+          <div class="demo-input-row">
+            <label class="demo-label" for="amount-input">If you put in</label>
+            <div class="amount-field">
+              <span class="amount-currency" aria-hidden="true">$</span>
+              <input id="amount-input" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" value="100" aria-label="Amount in US dollars">
+            </div>
+          </div>
+
+          <div class="flow-connector" aria-hidden="true">
+            <span class="flow-stream"></span>
+          </div>
+
+          <div id="split-bars" class="split-bars" aria-label="Split into five coins">
+            <!-- rows injected by app.js; noscript fallback below -->
+            <noscript><p class="muted">Enable JavaScript to see the live split demo. The basket is 5 coins at 20% each.</p></noscript>
+          </div>
+
+          <p id="split-summary" class="split-summary" aria-live="polite"></p>
+          <p class="demo-footnote">Demo uses live spot prices. A real purchase shows slippage + fees as one number before you confirm — nothing hidden.</p>
+        </div>
+
+        <p id="data-status" class="data-status" role="status"></p>
+      </div>
+    </section>
+
+    <!-- ===================== 3. THE BASKET ===================== -->
+    <section class="section" id="basket">
+      <div class="container">
+        <h2 class="section-title">The basket</h2>
+        <p class="section-sub">
+          Rotates automatically by public rules — updated weekly.
+          <span class="note-inline">Launch basket — rotation activates in Phase&nbsp;1.</span>
+        </p>
+
+        <div id="basket-grid" class="basket-grid">
+          <!-- cards injected by app.js -->
+          <noscript><p class="muted">Enable JavaScript for live prices. Basket: CASHCAT, DIH, ARROW, MARIAN, 4663 — 20% each.</p></noscript>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================== 4. HOW IT WORKS ===================== -->
+    <section class="section" id="how">
+      <div class="container">
+        <h2 class="section-title">How it works</h2>
+        <p class="section-sub">Simple in front. Machinery in the back.</p>
+
+        <div class="steps-grid">
+          <div class="card step-card">
+            <div class="step-num" style="color:var(--blue)">1</div>
+            <h3>You buy mETF</h3>
+            <p>Like any other token. One click, one transaction, done. No spreadsheet, no five separate trades.</p>
+          </div>
+          <div class="card step-card">
+            <div class="step-num" style="color:var(--teal)">2</div>
+            <h3>The contract buys the basket</h3>
+            <p>In that same transaction, the contract swaps your money into all five coins and locks them in an on-chain vault. Not our wallet — a vault anyone can inspect.</p>
+          </div>
+          <div class="card step-card">
+            <div class="step-num" style="color:var(--gold)">3</div>
+            <h3>Your token is your share</h3>
+            <p>mETF is your claim check on the vault. Two doors out, always: <strong>sell it</strong> anytime on the open market, or <strong>redeem it</strong> for the actual coins inside.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================== 5. TRUST ===================== -->
+    <section class="section" id="trust">
+      <div class="container">
+        <h2 class="section-title">Two questions everyone should ask</h2>
+
+        <div class="trust-grid">
+          <div class="card trust-card trust-safe">
+            <h3 class="trust-q">"Can you steal or lose my coins?" <span class="trust-a a-teal">No.</span></h3>
+            <ul class="trust-list">
+              <li>The contracts are <strong>immutable</strong> — nobody can upgrade or rewrite them, including us.</li>
+              <li><strong>No owner mint, no blacklist</strong>, no hidden admin switch.</li>
+              <li>Every mETF is <strong>redeemable 1:1</strong> for its share of the actual coins in the vault.</li>
+              <li>Your exit can <strong>never be blocked for more than 7 days</strong> — that limit is hard-coded, not a promise.</li>
+            </ul>
+            <a class="receipt-link" href="https://explorer.testnet.chain.robinhood.com/address/0x9f3b1db7e04f44a2f39688e51bf20e0ce23c5746" target="_blank" rel="noopener noreferrer">
+              Don't take our word for it — the vault, live on the testnet explorer <span class="ext" aria-hidden="true">&#8599;</span>
+            </a>
+          </div>
+
+          <div class="card trust-card trust-risk">
+            <h3 class="trust-q">"Can it lose value?" <span class="trust-a a-gold">Yes — violently.</span></h3>
+            <ul class="trust-list">
+              <li>These are <strong>memecoins</strong>. They regularly crash 50–90% and sometimes never come back.</li>
+              <li>"100% backed" means <strong>we cannot take your coins</strong> — not that they cannot fall.</li>
+              <li>Diversification here spreads <strong>rug risk</strong> across five coins. It does not soften a market-wide crash.</li>
+              <li>Think of it as a <strong>rollercoaster with a seatbelt</strong>: the seatbelt keeps you in your seat — it does not make the ride smooth.</li>
+            </ul>
+          </div>
+        </div>
+
+        <div class="risk-row" aria-label="Honest risk notes">
+          <div class="risk-item">
+            <span class="risk-tag">Smart-contract risk</span>
+            <span>Unaudited pre-launch code. A full audit happens before mainnet — and even audits are not infallibility.</span>
+          </div>
+          <div class="risk-item">
+            <span class="risk-tag">Young chain</span>
+            <span>Robinhood Chain is new and runs on a single sequencer. If it halts, trading and redemptions pause with it.</span>
+          </div>
+          <div class="risk-item">
+            <span class="risk-tag">Not advice</span>
+            <span>Nothing on this page is financial advice. Only spend what you can afford to watch drop 80% without losing sleep.</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- ===================== 6. FOOTER ===================== -->
+  <footer class="site-footer">
+    <div class="container">
+      <div class="footer-top">
+        <span class="logo logo-small">m<span class="logo-accent">ETF</span></span>
+        <div class="footer-links">
+          <span class="footer-link footer-link-disabled" title="Repository goes public before mainnet." tabindex="0">GitHub (soon)</span>
+          <a class="footer-link" href="https://explorer.testnet.chain.robinhood.com/address/0xd891a93ad59acab24e650ac50b9884308448e9be" target="_blank" rel="noopener noreferrer">mETF token (testnet)</a>
+          <a class="footer-link" href="https://explorer.testnet.chain.robinhood.com/address/0x9f3b1db7e04f44a2f39688e51bf20e0ce23c5746" target="_blank" rel="noopener noreferrer">Vault (testnet)</a>
+        </div>
+      </div>
+
+      <p class="footer-legal">
+        mETF is not an ETF, not a fund, and not a collective investment scheme. It has no FINMA authorization
+        and is not supervised by any regulator. Not available to US persons. Cryptoassets are highly volatile;
+        you can lose everything you put in.
+      </p>
+
+      <button id="joke-disclaimer" class="joke-disclaimer" type="button" aria-label="Show another disclaimer">
+        &ldquo;This is not an ETF. This is five dogs in a trenchcoat.&rdquo;
+        <span class="joke-hint">(click for another disclaimer)</span>
+      </button>
+    </div>
+  </footer>
+
+  <script src="app.js"></script>
+</body>
+</html>

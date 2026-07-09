@@ -1,0 +1,763 @@
+#!/usr/bin/env python3
+"""mETF coin scanner — off-chain automation of MASTERPLAN.md §5 ("Etagen"/layers).
+
+Implements the five-layer criteria catalog as far as it is measurable off-chain today:
+
+  Layer 1  Discovery      — all GeckoTerminal pools on Robinhood Chain (chainId 4663)
+                            + top ERC-20s by holder count from Blockscout. Binding.
+  Layer 2  Hard gates     — binary, ALL must pass. Binding.
+                            (honeypot simulation + LP-lock check are TODO stubs, see below)
+  Layer 3  Ranking        — percentile score over expensive-to-fake signals. Binding.
+                            (3-week momentum is a TODO — this script persists per-run
+                             prices to state/ so future runs can compute it)
+  Layer 4  Social signals — DexScreener profile (website/socials). ADVISORY ONLY:
+                            never enters the score, shown as a flag. Cheap signals may
+                            brake, never accelerate (MASTERPLAN §5).
+  Layer 5  Tripwires      — 24/7 monitoring is out of scope for a batch scanner;
+                            documented in README.md.
+
+No external dependencies — Python 3.9+ stdlib only (urllib).
+Usage:  python3 scan.py
+Output: reports/scan-<ISO-date>.json + reports/scan-<ISO-date>.md (also printed to stdout).
+"""
+from __future__ import annotations
+
+import json
+import sys
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Optional
+
+# --------------------------------------------------------------------------- config
+
+CHAIN_ID = 4663
+RPC_URL = "https://rpc.mainnet.chain.robinhood.com"
+GT_POOLS_URL = "https://api.geckoterminal.com/api/v2/networks/robinhood/pools"
+BLOCKSCOUT_TOKENS_URL = "https://robinhoodchain.blockscout.com/api/v2/tokens"
+DEXSCREENER_TOKEN_URL = "https://api.dexscreener.com/latest/dex/tokens/{address}"
+
+USER_AGENT = "mETF-scanner/0.1 (research; contact via github)"
+MIN_CALL_SPACING_S = 1.25   # be gentle: >= 1.2 s between any two HTTP calls
+# GeckoTerminal free tier is ~30 calls/min — needs wider spacing than the default.
+HOST_CALL_SPACING_S = {"api.geckoterminal.com": 2.6}
+HTTP_RETRIES = 5
+
+GT_MAX_PAGES = 10           # GeckoTerminal free tier caps /pools at page 10
+BLOCKSCOUT_MAX_PAGES = 6    # 6 x 50 tokens sorted by holders desc is plenty for 4663
+
+# Layer-2 hard gates — launch-calibrated thresholds (Phase 0, chain is young).
+GATE_MIN_LIQUIDITY_USD = 150_000.0
+GATE_MIN_FDV_USD = 1_000_000.0
+GATE_MIN_POOL_AGE_DAYS = 5.0
+GATE_MAX_VOL_LIQ_RATIO = 25.0    # wash-trading plausibility filter
+GATE_MIN_HOLDERS = 500
+
+# Obvious infra / bridged-stablecoin / tokenized-stock tokens — never basket members.
+INFRA_SYMBOLS = {"WETH", "USDG", "USDE", "USDC", "USDT", "DAI", "WBTC", "CBBTC", "WSTETH", "WEETH"}
+INFRA_NAME_SUBSTRINGS = ["robinhood token"]  # tokenized stocks: "<Company> • Robinhood Token"
+
+# ERC-173 owner() and legacy getOwner() selectors for the ownership check.
+SEL_OWNER = "0x8da5cb5b"
+SEL_GET_OWNER = "0x893d20e8"
+
+# Current Phase-0 basket (MASTERPLAN §5, founder decision 2026-07-09) — the report
+# diffs the scanner's TOP 5 against this snapshot so weekly ops sees drift.
+CURRENT_BASKET: dict[str, str] = {
+    "0x020bfc650a365f8bb26819deaabf3e21291018b4": "CASHCAT",
+    "0x17bb0c898254406b1ea2e8e99b0c263e26c9e4a4": "DIH",
+    "0xf2915d1e3c1b0c769d0c756ec43f1c1f6c99cd03": "ARROW",
+    "0x01637b14b7378b99de75a64d50656d98488d9a4d": "MARIAN",
+    "0xd4052415613b34af236024b895574c467f65b6dd": "4663",
+}
+
+SCANNER_DIR = Path(__file__).resolve().parent
+REPORTS_DIR = SCANNER_DIR / "reports"
+STATE_DIR = SCANNER_DIR / "state"
+PRICE_HISTORY_FILE = STATE_DIR / "price-history.json"
+
+# ---------------------------------------------------------------------- http helpers
+
+_last_http_ts: float = 0.0
+
+
+def log(msg: str) -> None:
+    """Progress goes to stderr so stdout stays clean for the markdown report."""
+    print(msg, file=sys.stderr, flush=True)
+
+
+def _throttle(url: str) -> None:
+    global _last_http_ts
+    host = urllib.parse.urlsplit(url).hostname or ""
+    spacing = HOST_CALL_SPACING_S.get(host, MIN_CALL_SPACING_S)
+    wait = spacing - (time.time() - _last_http_ts)
+    if wait > 0:
+        time.sleep(wait)
+    _last_http_ts = time.time()
+
+
+def http_json(url: str, post_body: Optional[Any] = None, timeout: float = 30.0) -> Any:
+    """GET (or POST if post_body given) a JSON document, rate-limited, with 429/5xx backoff."""
+    for attempt in range(HTTP_RETRIES):
+        _throttle(url)
+        data = json.dumps(post_body).encode() if post_body is not None else None
+        req = urllib.request.Request(
+            url,
+            data=data,
+            headers={
+                "User-Agent": USER_AGENT,
+                "Accept": "application/json",
+                "Content-Type": "application/json",
+            },
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                return json.load(resp)
+        except urllib.error.HTTPError as e:
+            if e.code == 404:
+                return None
+            if e.code == 429 or e.code >= 500:
+                retry_after = e.headers.get("Retry-After") if e.headers else None
+                header_s = float(retry_after) if (retry_after or "").isdigit() else 0.0
+                # Some APIs send Retry-After: 0 while still throttling — enforce a real backoff.
+                backoff = max(header_s, 15.0 * (attempt + 1))
+                log(f"    HTTP {e.code} — backing off {backoff:.0f}s ({url.split('?')[0]})")
+                time.sleep(backoff)
+                continue
+            raise
+        except (urllib.error.URLError, TimeoutError, ConnectionError) as e:
+            backoff = 5.0 * (attempt + 1)
+            log(f"    network error {e} — retrying in {backoff:.0f}s")
+            time.sleep(backoff)
+    raise RuntimeError(f"giving up after {HTTP_RETRIES} attempts: {url}")
+
+
+def rpc_batch(calls: list[dict]) -> list[Any]:
+    """JSON-RPC batch against the Robinhood Chain mainnet RPC. Returns results by id order."""
+    payload = [
+        {"jsonrpc": "2.0", "id": i, "method": c["method"], "params": c["params"]}
+        for i, c in enumerate(calls)
+    ]
+    resp = http_json(RPC_URL, post_body=payload)
+    by_id = {r.get("id"): r for r in resp}
+    return [by_id.get(i) for i in range(len(calls))]
+
+
+# ------------------------------------------------------------------- token registry
+
+def new_token(addr: str) -> dict:
+    return {
+        "address": addr,                 # lowercase 0x...
+        "symbol": None,
+        "name": None,
+        "sources": [],                   # ["geckoterminal", "blockscout"]
+        "pools": [],                     # per-pool dicts (address, dex, created_at, reserve, vol24h, is_base)
+        "price_usd": None,
+        "fdv_usd": None,
+        "market_cap_usd": None,
+        "holders": None,
+        "liquidity_usd": 0.0,            # aggregate over all pools the token sits in
+        "vol24h_usd": 0.0,
+        "oldest_pool_age_days": None,
+        "vol_liq_ratio": None,
+        "gates": {},                     # gate name -> {"pass": bool|None, "detail": str}
+        "gate_fails": [],                # human-readable (German) fail reasons
+        "flags": [],                     # advisory warnings (never binding)
+        "onchain": {},                   # bytecode/owner check results
+        "social": None,                  # layer 4 (advisory)
+        "score": None,
+        "score_parts": None,
+    }
+
+
+def get_token(universe: dict[str, dict], addr: str) -> dict:
+    addr = addr.lower()
+    if addr not in universe:
+        universe[addr] = new_token(addr)
+    return universe[addr]
+
+
+# ----------------------------------------------------------------- layer 1: discovery
+
+def discover_geckoterminal(universe: dict[str, dict]) -> None:
+    """Paginate every pool GeckoTerminal knows on network 'robinhood'; dedupe by token."""
+    log("[Layer 1] GeckoTerminal: scanning all Robinhood-Chain pools ...")
+    now = datetime.now(timezone.utc)
+    seen_pools: set[str] = set()
+    for page in range(1, GT_MAX_PAGES + 1):
+        doc = http_json(f"{GT_POOLS_URL}?page={page}&include=base_token,quote_token")
+        pools = (doc or {}).get("data") or []
+        if not pools:
+            break
+        token_meta: dict[str, dict] = {}
+        for inc in (doc.get("included") or []):
+            if inc.get("type") == "token":
+                token_meta[inc["id"]] = inc.get("attributes") or {}
+        log(f"    page {page}: {len(pools)} pools")
+        for pool in pools:
+            attrs = pool.get("attributes") or {}
+            pool_addr = (attrs.get("address") or "").lower()
+            if not pool_addr or pool_addr in seen_pools:
+                continue
+            seen_pools.add(pool_addr)
+            rel = pool.get("relationships") or {}
+            base_id = (((rel.get("base_token") or {}).get("data")) or {}).get("id")
+            quote_id = (((rel.get("quote_token") or {}).get("data")) or {}).get("id")
+            reserve = _f(attrs.get("reserve_in_usd")) or 0.0
+            vol24 = _f((attrs.get("volume_usd") or {}).get("h24")) or 0.0
+            created = _parse_ts(attrs.get("pool_created_at"))
+            age_days = (now - created).total_seconds() / 86400.0 if created else None
+            dex = (((rel.get("dex") or {}).get("data")) or {}).get("id")
+
+            for role, tok_id in (("base", base_id), ("quote", quote_id)):
+                if not tok_id:
+                    continue
+                meta = token_meta.get(tok_id, {})
+                addr = (meta.get("address") or tok_id.split("_", 1)[-1]).lower()
+                tok = get_token(universe, addr)
+                if "geckoterminal" not in tok["sources"]:
+                    tok["sources"].append("geckoterminal")
+                tok["symbol"] = tok["symbol"] or meta.get("symbol")
+                tok["name"] = tok["name"] or meta.get("name")
+                tok["pools"].append({
+                    "address": pool_addr,
+                    "name": attrs.get("name"),
+                    "dex": dex,
+                    "role": role,
+                    "reserve_usd": reserve,
+                    "vol24h_usd": vol24,
+                    "created_at": attrs.get("pool_created_at"),
+                    "age_days": round(age_days, 2) if age_days is not None else None,
+                })
+                # Price/FDV only make sense from pools where the token is the base.
+                if role == "base":
+                    if tok["price_usd"] is None:
+                        tok["price_usd"] = _f(attrs.get("base_token_price_usd"))
+                    if tok["fdv_usd"] is None:
+                        tok["fdv_usd"] = _f(attrs.get("fdv_usd"))
+                    if tok["market_cap_usd"] is None:
+                        tok["market_cap_usd"] = _f(attrs.get("market_cap_usd"))
+        if len(pools) < 20:  # GT pages hold 20 pools; a short page is the last one
+            break
+    log(f"    -> {len(seen_pools)} pools, {len(universe)} unique tokens so far")
+
+
+def discover_blockscout(universe: dict[str, dict]) -> None:
+    """Top ERC-20s by holder count from Blockscout; fills holder counts, adds tokens
+    that have many holders but (maybe) no indexed DEX pool yet."""
+    log("[Layer 1] Blockscout: top ERC-20s by holders ...")
+    params: dict[str, Any] = {"type": "ERC-20", "sort": "holders_count", "order": "desc"}
+    added = 0
+    for page in range(1, BLOCKSCOUT_MAX_PAGES + 1):
+        url = f"{BLOCKSCOUT_TOKENS_URL}?{urllib.parse.urlencode(params)}"
+        doc = http_json(url)
+        items = (doc or {}).get("items") or []
+        if not items:
+            break
+        min_holders_on_page = None
+        for it in items:
+            addr = (it.get("address_hash") or it.get("address") or "").lower()
+            if not addr:
+                continue
+            holders = _i(it.get("holders_count"))
+            min_holders_on_page = holders
+            tok = get_token(universe, addr)
+            if "blockscout" not in tok["sources"]:
+                tok["sources"].append("blockscout")
+                added += 1
+            tok["symbol"] = tok["symbol"] or it.get("symbol")
+            tok["name"] = tok["name"] or it.get("name")
+            tok["holders"] = holders
+        log(f"    page {page}: {len(items)} tokens (min holders on page: {min_holders_on_page})")
+        # Sorted desc — once we are below the holder gate there is nothing left to find.
+        if min_holders_on_page is not None and min_holders_on_page < GATE_MIN_HOLDERS:
+            break
+        nxt = doc.get("next_page_params") or {}
+        if not nxt:
+            break
+        # Blockscout wants the cursor params verbatim — booleans lowercase and null as the
+        # literal string "null" (dropping null keys silently resets to page 1!) — plus filter.
+        params = {k: ("null" if v is None else str(v).lower() if isinstance(v, bool) else v)
+                  for k, v in nxt.items()}
+        params["type"] = "ERC-20"
+    log(f"    -> universe now {len(universe)} tokens ({added} blockscout entries merged)")
+
+
+def fetch_holders_single(addr: str) -> Optional[int]:
+    """Fallback: per-token holder count for GT-discovered tokens missing from the top list."""
+    doc = http_json(f"{BLOCKSCOUT_TOKENS_URL}/{addr}")
+    if not doc:
+        return None
+    return _i(doc.get("holders_count"))
+
+
+# --------------------------------------------------------------- layer 2: hard gates
+
+def aggregate_metrics(tok: dict) -> None:
+    liq = sum(p["reserve_usd"] for p in tok["pools"])
+    vol = sum(p["vol24h_usd"] for p in tok["pools"])
+    ages = [p["age_days"] for p in tok["pools"] if p["age_days"] is not None]
+    tok["liquidity_usd"] = round(liq, 2)
+    tok["vol24h_usd"] = round(vol, 2)
+    tok["oldest_pool_age_days"] = round(max(ages), 2) if ages else None
+    tok["vol_liq_ratio"] = round(vol / liq, 2) if liq > 0 else None
+
+
+def _gate(tok: dict, name: str, ok: Optional[bool], detail: str) -> bool:
+    """Record a gate result. ok=None means 'not evaluated' (e.g. skipped after earlier fail)."""
+    tok["gates"][name] = {"pass": ok, "detail": detail}
+    if ok is False:
+        tok["gate_fails"].append(detail)
+    return bool(ok)
+
+
+def is_infra_or_stock(tok: dict) -> bool:
+    sym = (tok["symbol"] or "").upper()
+    name = (tok["name"] or "").lower()
+    if sym in INFRA_SYMBOLS:
+        return True
+    return any(s in name for s in INFRA_NAME_SUBSTRINGS)
+
+
+def apply_cheap_gates(tok: dict) -> bool:
+    """Gates that need no extra API call. Returns True if all pass."""
+    ok = True
+    if is_infra_or_stock(tok):
+        ok = _gate(tok, "infra_stock", False,
+                   f"Infra-/Aktien-Token ({tok['symbol']}) — kein Meme, ausgeschlossen") and ok
+    else:
+        _gate(tok, "infra_stock", True, "kein Infra-/Aktien-Token")
+
+    if not tok["pools"]:
+        ok = _gate(tok, "has_pool", False, "kein DEX-Pool auf GeckoTerminal gefunden") and ok
+        # No pool => the liquidity-family gates cannot pass either; skip the noise.
+        for g in ("liquidity", "fdv", "pool_age", "vol_liq_ratio"):
+            _gate(tok, g, None, "nicht bewertet (kein Pool)")
+        return False
+    _gate(tok, "has_pool", True, f"{len(tok['pools'])} Pool(s)")
+
+    liq = tok["liquidity_usd"]
+    ok = _gate(tok, "liquidity", liq >= GATE_MIN_LIQUIDITY_USD,
+               f"Liquidität {_usd(liq)} {'>=' if liq >= GATE_MIN_LIQUIDITY_USD else '<'} {_usd(GATE_MIN_LIQUIDITY_USD)}") and ok
+
+    fdv = tok["fdv_usd"] if tok["fdv_usd"] is not None else tok["market_cap_usd"]
+    if fdv is None:
+        ok = _gate(tok, "fdv", False, "FDV unbekannt (keine Preisdaten)") and ok
+    else:
+        ok = _gate(tok, "fdv", fdv >= GATE_MIN_FDV_USD,
+                   f"FDV {_usd(fdv)} {'>=' if fdv >= GATE_MIN_FDV_USD else '<'} {_usd(GATE_MIN_FDV_USD)}") and ok
+
+    age = tok["oldest_pool_age_days"]
+    if age is None:
+        ok = _gate(tok, "pool_age", False, "Pool-Alter unbekannt") and ok
+    else:
+        ok = _gate(tok, "pool_age", age >= GATE_MIN_POOL_AGE_DAYS,
+                   f"Pool-Alter {age:.1f}d {'>=' if age >= GATE_MIN_POOL_AGE_DAYS else '<'} {GATE_MIN_POOL_AGE_DAYS:.0f}d") and ok
+
+    ratio = tok["vol_liq_ratio"]
+    if ratio is None:
+        ok = _gate(tok, "vol_liq_ratio", False, "Volumen/Liquidität nicht berechenbar") and ok
+    else:
+        ok = _gate(tok, "vol_liq_ratio", ratio <= GATE_MAX_VOL_LIQ_RATIO,
+                   f"Vol24h/Liq {_ratio(ratio)} {'<=' if ratio <= GATE_MAX_VOL_LIQ_RATIO else '>'} {GATE_MAX_VOL_LIQ_RATIO:.0f} (Wash-Trading-Filter)") and ok
+    return ok
+
+
+def apply_holders_gate(tok: dict) -> bool:
+    h = tok["holders"]
+    if h is None:
+        h = fetch_holders_single(tok["address"])
+        tok["holders"] = h
+    if h is None:
+        return _gate(tok, "holders", False, "Holder-Zahl nicht ermittelbar (Blockscout)")
+    return _gate(tok, "holders", h >= GATE_MIN_HOLDERS,
+                 f"{h} Holder {'>=' if h >= GATE_MIN_HOLDERS else '<'} {GATE_MIN_HOLDERS}")
+
+
+def apply_onchain_gates(tok: dict) -> bool:
+    """eth_getCode + owner()/getOwner() via JSON-RPC. Bytecode is binding; an existing
+    owner is a FLAG (warn + manual review), not an automatic rejection — see README."""
+    addr = tok["address"]
+    results = rpc_batch([
+        {"method": "eth_getCode", "params": [addr, "latest"]},
+        {"method": "eth_call", "params": [{"to": addr, "data": SEL_OWNER}, "latest"]},
+        {"method": "eth_call", "params": [{"to": addr, "data": SEL_GET_OWNER}, "latest"]},
+    ])
+    code_res, owner_res, get_owner_res = results
+
+    code = (code_res or {}).get("result") or "0x"
+    bytecode_ok = len(code) > 2
+    tok["onchain"]["bytecode"] = {"exists": bytecode_ok, "size_bytes": max(0, (len(code) - 2) // 2)}
+    ok = _gate(tok, "bytecode", bytecode_ok,
+               "Bytecode vorhanden" if bytecode_ok else "KEIN Bytecode an der Adresse — kein Contract!")
+
+    owner = _decode_owner(owner_res) or _decode_owner(get_owner_res)
+    if owner is None:
+        tok["onchain"]["owner"] = {"status": "ownerless", "address": None,
+                                   "detail": "owner()/getOwner() revertet oder liefert 0x0"}
+        _gate(tok, "owner", True, "ownerless (owner() revertet oder Zero-Address)")
+    else:
+        tok["onchain"]["owner"] = {"status": "OWNED", "address": owner,
+                                   "detail": f"owner() liefert {owner}"}
+        _gate(tok, "owner", True, f"FLAG: Owner vorhanden ({owner[:10]}…) — manueller Review nötig")
+        tok["flags"].append(f"Owner nicht renounced: {owner}")
+
+    todo_honeypot_simulation(tok)
+    todo_lp_lock_check(tok)
+    return ok
+
+
+def _decode_owner(rpc_result: Optional[dict]) -> Optional[str]:
+    """Returns the owner address if the call succeeded with a non-zero address, else None."""
+    if not rpc_result or rpc_result.get("error") is not None:
+        return None  # revert => treated as ownerless
+    res = rpc_result.get("result") or "0x"
+    if len(res) < 42:
+        return None
+    try:
+        val = int(res, 16)
+    except ValueError:
+        return None
+    if val == 0:
+        return None
+    return "0x" + res[-40:]
+
+
+def todo_honeypot_simulation(tok: dict) -> None:
+    """TODO (MASTERPLAN §5 gate 'Honeypot-Sim täglich'): simulate buy -> approve -> sell
+    round-trip via a fork/trace API (debug_traceCall, Tenderly, or a local Anvil fork of
+    the 4663 RPC) and reject if the sell reverts or the effective tax exceeds a bound.
+    Needs trace/simulation infrastructure that plain eth_call cannot provide (state
+    overrides for a funded test wallet + gas/tax accounting). Binding once implemented."""
+    tok["gates"]["honeypot_sim"] = {"pass": None, "detail": "TODO — braucht Trace-/Simulations-API (nicht bewertet)"}
+
+
+def todo_lp_lock_check(tok: dict) -> None:
+    """TODO (MASTERPLAN §5 gate 'LP-Lock mit Mindestwert'): find the LP token holders of
+    each pool (Blockscout token-holders endpoint), classify them (burn address, known
+    locker contracts, EOA = danger) and require a minimum locked/burned share with a
+    minimum dollar value. Needs a curated locker-contract list for chain 4663 (none
+    public yet) + v3/v4 positions are NFTs/singleton-managed, not plain LP ERC-20s.
+    Binding once implemented."""
+    tok["gates"]["lp_lock"] = {"pass": None, "detail": "TODO — braucht LP-Holder-Analyse + Locker-Liste (nicht bewertet)"}
+
+
+# ------------------------------------------------------------------ layer 3: ranking
+
+def percentile(values: list[float], v: float) -> float:
+    """Fraction of the field at or below v (mean rank for ties). Range (0, 1]."""
+    if not values:
+        return 0.0
+    less = sum(1 for x in values if x < v)
+    equal = sum(1 for x in values if x == v)
+    return (less + 0.5 * equal) / len(values)
+
+
+def rank_survivors(survivors: list[dict]) -> None:
+    """score = 0.4*pct(liquidity) + 0.3*pct(holders) + 0.3*pct(volume_consistency)
+    with volume_consistency = min(vol24h, 2*liquidity) — volume beyond 2x the pool
+    depth earns no extra credit (anti wash-trading, MASTERPLAN 'bereinigtes
+    Stetigkeits-Volumen').
+
+    NOTE (MASTERPLAN §5): with a small survivor universe, percentile ranking is noisy
+    ('Mini-Universum macht Perzentil-Ranking zu Rauschen') — scores are only meaningful
+    relative to this run's field.
+
+    TODO momentum: the catalog wants 3-week TWAP momentum (Liu/Tsyvinski/Wu lookback).
+    That needs >= 21 days of stored price history; every run persists prices to
+    state/price-history.json (see persist_price_history) so a future version can add
+    a momentum term once enough history has accumulated. Until then the three weights
+    above deliberately sum to 1.0 without momentum."""
+    if not survivors:
+        return
+    liqs = [t["liquidity_usd"] for t in survivors]
+    holders = [float(t["holders"] or 0) for t in survivors]
+    volcons = [min(t["vol24h_usd"], 2.0 * t["liquidity_usd"]) for t in survivors]
+    for t in survivors:
+        vc = min(t["vol24h_usd"], 2.0 * t["liquidity_usd"])
+        parts = {
+            "pct_liquidity": round(percentile(liqs, t["liquidity_usd"]), 4),
+            "pct_holders": round(percentile(holders, float(t["holders"] or 0)), 4),
+            "pct_volume_consistency": round(percentile(volcons, vc), 4),
+            "volume_consistency_usd": round(vc, 2),
+            "momentum": None,  # TODO — see docstring
+        }
+        t["score_parts"] = parts
+        t["score"] = round(
+            0.4 * parts["pct_liquidity"]
+            + 0.3 * parts["pct_holders"]
+            + 0.3 * parts["pct_volume_consistency"],
+            4,
+        )
+    survivors.sort(key=lambda t: (t["score"], t["liquidity_usd"]), reverse=True)
+
+
+def persist_price_history(universe: dict[str, dict], run_ts: str) -> None:
+    """Append this run's prices so future runs can compute 3-week momentum (Layer 3 TODO)."""
+    STATE_DIR.mkdir(parents=True, exist_ok=True)
+    history: dict[str, Any] = {"runs": []}
+    if PRICE_HISTORY_FILE.exists():
+        try:
+            history = json.loads(PRICE_HISTORY_FILE.read_text())
+        except (json.JSONDecodeError, OSError):
+            log("    warning: price-history.json unreadable, starting fresh")
+    prices = {
+        a: {"symbol": t["symbol"], "price_usd": t["price_usd"]}
+        for a, t in universe.items()
+        if t["price_usd"] is not None
+    }
+    history.setdefault("runs", []).append({"ts": run_ts, "prices": prices})
+    PRICE_HISTORY_FILE.write_text(json.dumps(history, indent=1))
+    log(f"[State] {len(prices)} Preise persistiert -> {PRICE_HISTORY_FILE.name} "
+        f"({len(history['runs'])} Läufe insgesamt; Momentum ab ~21 Tagen Historie berechenbar)")
+
+
+# ------------------------------------------------------- layer 4: social (advisory)
+
+def fetch_social(tok: dict) -> None:
+    """DexScreener token profile: websites/socials. ADVISORY ONLY — never scored.
+    Rationale (MASTERPLAN §5): cheap, purchasable signals may brake, never accelerate."""
+    doc = http_json(DEXSCREENER_TOKEN_URL.format(address=tok["address"]))
+    pairs = (doc or {}).get("pairs") or []
+    websites: list[str] = []
+    socials: list[str] = []
+    for p in pairs:
+        if (p.get("chainId") or "").lower() != "robinhood":
+            continue
+        info = p.get("info") or {}
+        for w in info.get("websites") or []:
+            u = w.get("url")
+            if u and u not in websites:
+                websites.append(u)
+        for s in info.get("socials") or []:
+            u = s.get("url")
+            if u and u not in socials:
+                socials.append(u)
+    tok["social"] = {
+        "has_socials": bool(websites or socials),
+        "websites": websites,
+        "socials": socials,
+        "note": "NUR beratend (Etage 4) — geht NIE in den Score ein",
+    }
+    if not (websites or socials):
+        tok["flags"].append("Kein DexScreener-Profil (Website/Socials) — beratender Hinweis, nicht bindend")
+
+
+# ------------------------------------------------------------------------- reporting
+
+def _f(x: Any) -> Optional[float]:
+    try:
+        return float(x) if x is not None else None
+    except (TypeError, ValueError):
+        return None
+
+
+def _i(x: Any) -> Optional[int]:
+    try:
+        return int(x) if x is not None else None
+    except (TypeError, ValueError):
+        return None
+
+
+def _parse_ts(s: Optional[str]) -> Optional[datetime]:
+    if not s:
+        return None
+    try:
+        return datetime.fromisoformat(s.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+
+
+def _usd(x: Optional[float]) -> str:
+    if x is None:
+        return "n/a"
+    if x >= 1_000_000:
+        return f"${x / 1_000_000:.1f}M"
+    if x >= 1_000:
+        return f"${x / 1_000:.0f}k"
+    return f"${x:.0f}"
+
+
+def _ratio(x: Optional[float]) -> str:
+    """Broken/empty pools (reserve ~ 0) produce astronomically large ratios — cap the display."""
+    if x is None:
+        return "n/a"
+    return f"{x:.1f}" if x <= 999 else ">999"
+
+
+def render_markdown(run_ts: str, universe: dict[str, dict], survivors: list[dict],
+                    rejected: list[dict]) -> str:
+    top5 = survivors[:5]
+    lines: list[str] = []
+    a = lines.append
+    a(f"# mETF Coin-Scanner — Report {run_ts[:10]}")
+    a("")
+    a(f"Chain: Robinhood Chain (4663) · Lauf: {run_ts} · Universum: {len(universe)} Token "
+      f"· Gates bestanden: {len(survivors)} · abgelehnt: {len(rejected)}")
+    a("")
+    a(f"Harte Gates (Etage 2, alle Pflicht): Liquidität ≥ {_usd(GATE_MIN_LIQUIDITY_USD)} · "
+      f"FDV ≥ {_usd(GATE_MIN_FDV_USD)} · Pool-Alter ≥ {GATE_MIN_POOL_AGE_DAYS:.0f}d · "
+      f"Vol24h/Liq ≤ {GATE_MAX_VOL_LIQ_RATIO:.0f} · Holder ≥ {GATE_MIN_HOLDERS} · "
+      f"kein Infra-/Aktien-Token · Bytecode vorhanden. "
+      f"Owner-Check = Flagge (manueller Review), Honeypot-Sim & LP-Lock = TODO (siehe README).")
+    a("")
+    a("## TOP 5 (Etage 3 — Score-Ranking der Überlebenden)")
+    a("")
+    a("| # | Symbol | Score | Liquidität | FDV | Holder | Vol 24h | Vol/Liq | Alter | Owner | Socials | Adresse |")
+    a("|---|--------|-------|-----------|-----|--------|---------|---------|-------|-------|---------|---------|")
+    for i, t in enumerate(top5, 1):
+        owner_s = "renounced" if (t["onchain"].get("owner") or {}).get("status") == "ownerless" else "⚠️ OWNED"
+        soc = "ja" if (t["social"] or {}).get("has_socials") else "nein"
+        age = t["oldest_pool_age_days"]
+        a(f"| {i} | **{t['symbol']}** | {t['score']:.3f} | {_usd(t['liquidity_usd'])} | "
+          f"{_usd(t['fdv_usd'] or t['market_cap_usd'])} | {t['holders']} | {_usd(t['vol24h_usd'])} | "
+          f"{_ratio(t['vol_liq_ratio'])} | {age:.1f}d | {owner_s} | {soc} | `{t['address']}` |")
+    a("")
+    if len(survivors) > 5:
+        a(f"Weitere Überlebende (Rang 6–{len(survivors)}): "
+          + ", ".join(f"{t['symbol']} ({t['score']:.3f})" for t in survivors[5:]))
+        a("")
+
+    # Diff against the current Phase-0 basket
+    a("## Abgleich mit aktuellem Phase-0-Korb")
+    a("")
+    top5_addrs = {t["address"] for t in top5}
+    for addr, sym in CURRENT_BASKET.items():
+        t = universe.get(addr)
+        if addr in top5_addrs:
+            rank = next(i for i, x in enumerate(top5, 1) if x["address"] == addr)
+            a(f"- ✅ **{sym}** — im Scanner-TOP-5 (Rang {rank})")
+        elif t and not t["gate_fails"]:
+            rank = next((i for i, x in enumerate(survivors, 1) if x["address"] == addr), None)
+            a(f"- ⚠️ **{sym}** — besteht alle Gates, aber nur Rang {rank} (nicht TOP 5)")
+        elif t:
+            a(f"- ❌ **{sym}** — scheitert aktuell an Gates: {'; '.join(t['gate_fails'])}")
+        else:
+            a(f"- ❌ **{sym}** — im Scan nicht gefunden!")
+    new_entries = [t for t in top5 if t["address"] not in CURRENT_BASKET]
+    if new_entries:
+        a(f"- 🆕 Neu im TOP 5 (nicht im Korb): " + ", ".join(t["symbol"] for t in new_entries))
+    a("")
+    a("> Phase 0 = fester Korb, KEINE automatische Rotation (MASTERPLAN §5). Dieser Abgleich")
+    a("> ist reine Information für den Wochen-Report; Korb-Änderungen sind Founder-Entscheidungen.")
+    a("")
+
+    # Flags on survivors (advisory)
+    flagged = [t for t in survivors if t["flags"]]
+    if flagged:
+        a("## Flaggen (beratend, NICHT bindend)")
+        a("")
+        for t in flagged:
+            for fl in t["flags"]:
+                a(f"- **{t['symbol']}**: {fl}")
+        a("")
+
+    # Rejected tokens with per-gate reasons
+    a("## Abgelehnte Token (Etage 2 — Grund pro Gate)")
+    a("")
+    a("| Symbol | Holder | Liquidität | Ablehnungsgründe |")
+    a("|--------|--------|-----------|------------------|")
+    rejected_sorted = sorted(rejected, key=lambda t: (t["liquidity_usd"], t["holders"] or 0), reverse=True)
+    for t in rejected_sorted:
+        sym = t["symbol"] or t["address"][:10]
+        reasons = "; ".join(t["gate_fails"]) or "—"
+        a(f"| {sym} | {t['holders'] if t['holders'] is not None else 'n/a'} | "
+          f"{_usd(t['liquidity_usd']) if t['pools'] else '—'} | {reasons} |")
+    a("")
+    a("## Offene Prüfungen (TODO, vor Launch-Entscheidung manuell abdecken)")
+    a("")
+    a("- **Honeypot-Simulation** (bindend, sobald implementiert): Kauf→Verkauf-Roundtrip per Trace-API simulieren.")
+    a("- **LP-Lock-Check** (bindend, sobald implementiert): LP-Holder klassifizieren (Burn/Locker/EOA), Mindest-Lock-Wert.")
+    a("- **Momentum** (Etage 3): 3-Wochen-TWAP — Preishistorie wird ab jetzt in `state/price-history.json` gesammelt.")
+    a("- **Etage 5 Tripwires**: 24/7-Monitoring ist kein Batch-Job — separater Watchdog-Prozess (siehe README).")
+    a("- **Holder-Klumpen-Deckel**: Top-Holder-Konzentration (Contracts/Locker/Pools rausrechnen) — braucht Holder-Listen-Analyse.")
+    a("")
+    a("*Automatisch erzeugt von `scanner/scan.py`. Etage 4 (Socials) ist rein beratend und geht nie in den Score ein.*")
+    return "\n".join(lines)
+
+
+# ------------------------------------------------------------------------------ main
+
+def main() -> int:
+    run_dt = datetime.now(timezone.utc)
+    run_ts = run_dt.strftime("%Y-%m-%dT%H:%M:%SZ")
+    iso_date = run_dt.date().isoformat()
+    log(f"mETF scanner — {run_ts} — chain {CHAIN_ID}")
+
+    # Layer 1 — discovery
+    universe: dict[str, dict] = {}
+    discover_geckoterminal(universe)
+    discover_blockscout(universe)
+
+    # Layer 2 — hard gates (cheap ones first to save API calls)
+    log("[Layer 2] hard gates ...")
+    survivors: list[dict] = []
+    rejected: list[dict] = []
+    cheap_pass: list[dict] = []
+    for tok in universe.values():
+        aggregate_metrics(tok)
+        if apply_cheap_gates(tok):
+            cheap_pass.append(tok)
+        else:
+            # Record holder gate from already-known data (no extra API call for losers).
+            if tok["holders"] is not None:
+                _gate(tok, "holders", tok["holders"] >= GATE_MIN_HOLDERS,
+                      f"{tok['holders']} Holder {'>=' if tok['holders'] >= GATE_MIN_HOLDERS else '<'} {GATE_MIN_HOLDERS}")
+            else:
+                tok["gates"]["holders"] = {"pass": None, "detail": "nicht abgefragt (bereits an billigen Gates gescheitert)"}
+            rejected.append(tok)
+    log(f"    cheap gates: {len(cheap_pass)}/{len(universe)} weiter")
+
+    for tok in cheap_pass:
+        log(f"    deep checks: {tok['symbol']} ({tok['address'][:10]}…)")
+        ok = apply_holders_gate(tok)
+        ok = apply_onchain_gates(tok) and ok
+        (survivors if ok else rejected).append(tok)
+    log(f"    hard gates passed: {len(survivors)}")
+
+    # Layer 3 — ranking
+    log("[Layer 3] ranking ...")
+    rank_survivors(survivors)
+
+    # Layer 4 — social signals (advisory only, survivors only)
+    log("[Layer 4] social signals (advisory) ...")
+    for tok in survivors:
+        fetch_social(tok)
+
+    # State for future momentum computation
+    persist_price_history(universe, run_ts)
+
+    # Output
+    REPORTS_DIR.mkdir(parents=True, exist_ok=True)
+    report = {
+        "run_ts": run_ts,
+        "chain_id": CHAIN_ID,
+        "thresholds": {
+            "min_liquidity_usd": GATE_MIN_LIQUIDITY_USD,
+            "min_fdv_usd": GATE_MIN_FDV_USD,
+            "min_pool_age_days": GATE_MIN_POOL_AGE_DAYS,
+            "max_vol_liq_ratio": GATE_MAX_VOL_LIQ_RATIO,
+            "min_holders": GATE_MIN_HOLDERS,
+        },
+        "universe_size": len(universe),
+        "survivors": [t["address"] for t in survivors],
+        "top5": [t["address"] for t in survivors[:5]],
+        "current_basket": CURRENT_BASKET,
+        "tokens": universe,
+    }
+    json_path = REPORTS_DIR / f"scan-{iso_date}.json"
+    json_path.write_text(json.dumps(report, indent=1, ensure_ascii=False))
+    md = render_markdown(run_ts, universe, survivors, rejected)
+    md_path = REPORTS_DIR / f"scan-{iso_date}.md"
+    md_path.write_text(md)
+    log(f"[Output] {json_path}")
+    log(f"[Output] {md_path}")
+    print(md)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
