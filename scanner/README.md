@@ -86,17 +86,15 @@ the young chain (July 2026) and should be tightened as the chain matures.
    catching transfer-tax logic the quoter path can't reach.
 2. **LP-NFT-lock** — verify the v3/v4 position NFT is held by a burn address or a
    bytecode-verified locker; needs a curated locker-contract registry for chain 4663.
-3. **Layer 5 tripwires** — 24/7 monitoring (liquidity pulls, owner actions, price
-   collapse ⇒ buy-freeze) is not a batch job; it belongs in a separate always-on watchdog
-   process that reuses this file's gate functions.
-4. **"Nativeness" check** — PARTIAL: a curated denylist (`NON_NATIVE_ADDRS` /
+3. **"Nativeness" check** — PARTIAL: a curated denylist (`NON_NATIVE_ADDRS` /
    `NON_NATIVE_SYMBOLS`, e.g. VIRTUAL, PEPE, DOGE) now flags known bridged/multichain
    tokens and removes them from the basket TOP-5 recommendation (Phase 0 = native-only).
    Full bridge-provenance detection (creator = bridge/gateway contract) still needs a
    curated bridge-contract registry for chain 4663 — same gap as LP-NFT-lock.
 
-Note: **momentum (Layer 3)** and **holder concentration (Layer 2)** are now IMPLEMENTED —
-see the "Implemented" section above and the BINDING table.
+Note: **momentum (Layer 3)**, **holder concentration (Layer 2)** and **Layer 5 tripwires**
+(`watch.py`, detection-only 24/7 monitoring) are now IMPLEMENTED — see the "Implemented"
+section, the BINDING table, and `watch.py`.
 
 ## Known limitations (honest notes)
 
