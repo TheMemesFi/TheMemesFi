@@ -127,23 +127,34 @@ def find_embedded_checkouts(repo_root: Path, dependency_root: Path) -> set:
     if not dependency_root.is_dir():
         return checkouts
 
-    for current, directory_names, file_names in os.walk(
-        str(dependency_root), followlinks=False
-    ):
-        current_path = Path(current)
-        if ".git" in directory_names or ".git" in file_names:
-            checkouts.add(current_path.relative_to(repo_root).as_posix())
-            directory_names[:] = []
-            continue
+    def fail_walk(error: OSError) -> None:
+        location = error.filename or str(dependency_root)
+        detail = error.strerror or str(error)
+        raise ValidationError(
+            "cannot traverse dependency root at {}: {}".format(location, detail)
+        )
 
-        retained_directories = []
-        for directory_name in directory_names:
-            child = current_path / directory_name
-            if child.is_symlink() and (child / ".git").exists():
-                checkouts.add(child.relative_to(repo_root).as_posix())
-            else:
-                retained_directories.append(directory_name)
-        directory_names[:] = retained_directories
+    try:
+        for current, directory_names, file_names in os.walk(
+            str(dependency_root), followlinks=False, onerror=fail_walk
+        ):
+            current_path = Path(current)
+            for directory_name in directory_names:
+                child = current_path / directory_name
+                if child.is_symlink():
+                    raise ValidationError(
+                        "symlinked directory under dependency root is forbidden: {}".format(
+                            child.relative_to(repo_root).as_posix()
+                        )
+                    )
+
+            if ".git" in directory_names or ".git" in file_names:
+                checkouts.add(current_path.relative_to(repo_root).as_posix())
+                directory_names[:] = []
+    except ValidationError:
+        raise
+    except OSError as exc:
+        fail_walk(exc)
     return checkouts
 
 

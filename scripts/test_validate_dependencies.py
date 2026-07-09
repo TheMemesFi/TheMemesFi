@@ -8,6 +8,9 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
+
+import validate_dependencies
 
 
 SCRIPT = Path(__file__).with_name("validate_dependencies.py")
@@ -199,6 +202,41 @@ class DependencyValidatorTest(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("checkouts under dependency root are not locked", result.stderr)
         self.assertIn("contracts/lib/hidden/checkout", result.stderr)
+
+    def test_rejects_symlinked_directory_with_nested_git_checkout(self) -> None:
+        external_root = self.base / "external-root"
+        self._init_repository(external_root / "nested/checkout")
+        symlink_path = self.repository / "contracts/lib/linked"
+        symlink_path.symlink_to(external_root, target_is_directory=True)
+
+        result = self._validate()
+
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("symlinked directory", result.stderr)
+        self.assertIn("contracts/lib/linked", result.stderr)
+
+    def test_normalizes_walk_permission_error_as_validation_error(self) -> None:
+        denied_path = self.repository / "contracts/lib/denied"
+        permission_error = PermissionError(13, "permission denied", str(denied_path))
+
+        def walk_with_permission_error(*args, **kwargs):
+            onerror = kwargs.get("onerror")
+            self.assertIsNotNone(onerror, "os.walk must receive an onerror callback")
+            onerror(permission_error)
+            return []
+
+        with mock.patch.object(
+            validate_dependencies.os,
+            "walk",
+            side_effect=walk_with_permission_error,
+        ):
+            with self.assertRaisesRegex(
+                validate_dependencies.ValidationError,
+                r"cannot traverse dependency root.*permission denied",
+            ):
+                validate_dependencies.find_embedded_checkouts(
+                    self.repository, self.repository / "contracts/lib"
+                )
 
 
 if __name__ == "__main__":
