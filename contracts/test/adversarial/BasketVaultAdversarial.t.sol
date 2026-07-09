@@ -349,6 +349,31 @@ contract BasketVaultAdversarialTest is AdversarialVaultBase {
         }
     }
 
+    function test_EveryHostilePushModeIsObservedAndStillPaysFourHealthyLegs() public {
+        uint256 shares = 100_000e18;
+        for (uint256 mode; mode < 12; ++mode) {
+            uint256 badIndex = mode % 5;
+            _giveGenesisShares(alice, shares);
+            uint256[5] memory expected = vault.previewRedeem(shares);
+            _setHostilePush(badIndex, mode, alice);
+            _assertHostileSwitch(badIndex, mode, alice);
+
+            uint256[5] memory minimums;
+            vm.prank(alice);
+            (uint256[5] memory paid, uint256[5] memory deferred) =
+                vault.redeem{gas: 7_000_000}(shares, minimums, alice, alice);
+
+            assertEq(paid[badIndex], 0);
+            assertEq(deferred[badIndex], shares);
+            for (uint256 i; i < 5; ++i) {
+                if (i == badIndex) continue;
+                assertEq(paid[i], expected[i]);
+                assertEq(deferred[i], 0);
+            }
+            _clearHostility(badIndex, alice);
+        }
+    }
+
     function test_OversizedBalanceReturnIsObservableAndDefersExactlyOneLeg() public {
         uint256 shares = _giveGenesisShares(alice, 10_000_000e18);
         uint256[5] memory expected = vault.previewRedeem(shares);
@@ -408,6 +433,73 @@ contract BasketVaultAdversarialTest is AdversarialVaultBase {
         for (uint256 i; i < 5; ++i) {
             assertEq(tokens[i].rawBalanceOf(address(vault)), balancesBefore[i]);
         }
+    }
+
+    function test_InboundPartialZeroSurchargeAndGasBurnUseMeasuredPullRules() public {
+        uint256[5] memory offered = _sameAmounts(2 ether);
+        uint256[5] memory measuredPartial = _sameAmounts(2 ether);
+        measuredPartial[0] = 1 ether;
+        tokens[0].setPullBps(5_000, 5_000);
+        (uint256 expectedShares,) = vault.previewMint(measuredPartial);
+        vm.prank(alice);
+        (uint256 partialMint,) = vault.mint(offered, expectedShares, alice);
+        assertEq(partialMint, expectedShares);
+
+        uint256 supplyBeforeFailures = metf.totalSupply();
+        uint256[5] memory balancesBeforeFailures = _liveBalances();
+
+        tokens[0].setPullBps(0, 0);
+        vm.prank(bob);
+        vm.expectRevert(MeasuredTransfer.InvalidPull.selector);
+        vault.mint(offered, 0, bob);
+
+        tokens[0].setPullBps(11_000, 10_000);
+        vm.prank(bob);
+        vm.expectRevert(MeasuredTransfer.InvalidPull.selector);
+        vault.mint(offered, 0, bob);
+
+        tokens[0].setPullBps(10_000, 10_000);
+        tokens[0].setReturnStyle(AdversarialToken.ReturnStyle.GasBurn);
+        vm.prank(bob);
+        vm.expectRevert(MeasuredTransfer.TokenCallFailed.selector);
+        vault.mint{gas: 2_000_000}(offered, 0, bob);
+
+        assertEq(metf.totalSupply(), supplyBeforeFailures);
+        for (uint256 i; i < 5; ++i) {
+            assertEq(tokens[i].rawBalanceOf(address(vault)), balancesBeforeFailures[i]);
+        }
+    }
+
+    function test_HostileReturnShapesMatchTheirConfiguredABI() public {
+        AdversarialToken token = new AdversarialToken("Return Probe", "RET");
+        token.mint(address(this), 10);
+        address receiver = makeAddr("return-receiver");
+        AdversarialToken.ReturnStyle[4] memory styles = [
+            AdversarialToken.ReturnStyle.False,
+            AdversarialToken.ReturnStyle.Empty,
+            AdversarialToken.ReturnStyle.Malformed,
+            AdversarialToken.ReturnStyle.Huge
+        ];
+        uint256[4] memory expectedLengths = [uint256(32), uint256(0), uint256(1), uint256(0x10000)];
+
+        for (uint256 i; i < styles.length; ++i) {
+            token.setReturnStyle(styles[i]);
+            (bool success, bytes memory data) =
+                address(token).call(abi.encodeCall(token.transfer, (receiver, uint256(1))));
+            assertTrue(success);
+            assertEq(data.length, expectedLengths[i]);
+            if (styles[i] == AdversarialToken.ReturnStyle.False) assertEq(abi.decode(data, (bool)), false);
+            if (styles[i] == AdversarialToken.ReturnStyle.Malformed) assertEq(uint8(data[0]), 1);
+            if (styles[i] == AdversarialToken.ReturnStyle.Huge) assertEq(abi.decode(data, (bool)), true);
+        }
+
+        uint256 senderBefore = token.rawBalanceOf(address(this));
+        uint256 receiverBefore = token.rawBalanceOf(receiver);
+        token.setReturnStyle(AdversarialToken.ReturnStyle.GasBurn);
+        (bool gasSuccess,) = address(token).call{gas: 300_000}(abi.encodeCall(token.transfer, (receiver, uint256(1))));
+        assertFalse(gasSuccess);
+        assertEq(token.rawBalanceOf(address(this)), senderBefore);
+        assertEq(token.rawBalanceOf(receiver), receiverBefore);
     }
 
     function test_FalseEmptyMalformedAndHugeReturnDataCannotFakeOrBlockMeasuredMovement() public {
@@ -579,6 +671,23 @@ contract BasketVaultAdversarialTest is AdversarialVaultBase {
         }
     }
 
+    function test_ClaimCrossTokenCallbackPreservesUnitsAndEverySiblingBalance() public {
+        uint256 units = _createDeferredUnits(alice, 100_000_000e18);
+        uint256[5] memory balancesBefore = _liveBalances();
+        uint256 totalUnitsBefore = vault.totalDeferredUnits(address(tokens[0]));
+        tokens[0].setCallback(address(tokens[1]), abi.encodeCall(tokens[1].burn, (address(vault), uint256(1))));
+
+        vm.prank(alice);
+        vm.expectRevert(BasketVault.NoClaimProgress.selector);
+        vault.claim(address(tokens[0]), units, alice, 0);
+
+        assertEq(vault.deferredUnits(alice, address(tokens[0])), units);
+        assertEq(vault.totalDeferredUnits(address(tokens[0])), totalUnitsBefore);
+        for (uint256 i; i < 5; ++i) {
+            assertEq(tokens[i].rawBalanceOf(address(vault)), balancesBefore[i]);
+        }
+    }
+
     function _claimPair(address first, address second, uint256 units)
         internal
         returns (uint256 firstCredit, uint256 secondCredit)
@@ -614,5 +723,44 @@ contract BasketVaultAdversarialTest is AdversarialVaultBase {
         else if (mode == 9) token.setBalanceStyle(AdversarialToken.BalanceStyle.Huge);
         else if (mode == 10) token.setBalanceStyle(AdversarialToken.BalanceStyle.GasBurn);
         else token.setReturnStyle(AdversarialToken.ReturnStyle.GasBurn);
+    }
+
+    function _assertHostileSwitch(uint256 index, uint256 mode, address receiver) internal view {
+        AdversarialToken token = tokens[index];
+        if (mode == 0) {
+            assertEq(token.pushDebitBps(), 5_000);
+        } else if (mode == 1) {
+            assertEq(token.pushDebitBps(), 0);
+        } else if (mode == 2) {
+            assertEq(token.pushDebitBps(), 11_000);
+        } else if (mode == 3) {
+            assertEq(token.pushCreditBps(), 0);
+        } else if (mode == 4) {
+            assertTrue(token.paused());
+        } else if (mode == 5) {
+            assertTrue(token.senderBlacklisted(address(vault)));
+        } else if (mode == 6) {
+            assertTrue(token.receiverBlacklisted(receiver));
+        } else if (mode == 7) {
+            assertEq(uint256(token.balanceStyle()), uint256(AdversarialToken.BalanceStyle.Revert));
+        } else if (mode == 8) {
+            assertEq(uint256(token.balanceStyle()), uint256(AdversarialToken.BalanceStyle.Malformed));
+        } else if (mode == 9) {
+            assertEq(uint256(token.balanceStyle()), uint256(AdversarialToken.BalanceStyle.Huge));
+        } else if (mode == 10) {
+            assertEq(uint256(token.balanceStyle()), uint256(AdversarialToken.BalanceStyle.GasBurn));
+        } else {
+            assertEq(uint256(token.returnStyle()), uint256(AdversarialToken.ReturnStyle.GasBurn));
+        }
+    }
+
+    function _clearHostility(uint256 index, address receiver) internal {
+        AdversarialToken token = tokens[index];
+        token.setPushBps(10_000, 10_000);
+        token.setPaused(false);
+        token.setSenderBlacklist(address(vault), false);
+        token.setReceiverBlacklist(receiver, false);
+        token.setBalanceStyle(AdversarialToken.BalanceStyle.Normal);
+        token.setReturnStyle(AdversarialToken.ReturnStyle.True);
     }
 }
