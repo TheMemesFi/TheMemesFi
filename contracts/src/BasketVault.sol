@@ -136,14 +136,25 @@ contract BasketVault is ReentrancyGuard, Ownable {
             // Folge-Mint: bindenden (kleinsten) Anteil über alle Coins finden.
             // Zuerst alles einziehen (Delta-Messung), dann Anteile nach min-Verhältnis.
             uint256 minRatio = type(uint256).max; // skaliert mit 1e18
+            uint256[] memory freeBefore = new uint256[](n);
             for (uint256 i; i < n; ++i) {
                 address t = tokens[i];
                 if (quarantined[t]) revert Paused(); // Freeze: kein Mint verlangt Quarantäne-Coins
-                uint256 free = _freeBalance(t);
-                require(free > 0, "empty leg");
+                freeBefore[i] = _freeBalance(t);
+                require(freeBefore[i] > 0, "empty leg");
                 received[i] = _pull(t, msg.sender, maxAmounts[i]);
-                uint256 ratio = (received[i] * 1e18) / free;
+                uint256 ratio = (received[i] * 1e18) / freeBefore[i];
                 if (ratio < minRatio) minRatio = ratio;
+            }
+            // Überschuss der nicht-bindenden Coins zurückgeben — Einzahler spenden
+            // nichts unbemerkt an den Tresor (Review-Fix "Toleranzband").
+            for (uint256 i; i < n; ++i) {
+                uint256 needed = (freeBefore[i] * minRatio) / 1e18;
+                uint256 excess = received[i] - needed;
+                if (excess > 0) {
+                    received[i] = needed;
+                    IERC20(tokens[i]).safeTransfer(msg.sender, excess);
+                }
             }
             shares = (supply * minRatio) / 1e18;
         }

@@ -206,4 +206,18 @@ contract BasketVaultTest is Test {
         vm.expectRevert(METF.OnlyVault.selector);
         metf.mint(alice, 1 ether);
     }
+
+    /// Ungleiche Einzahlung: der Ueberschuss der nicht-bindenden Coins kommt zurueck.
+    function test_Mint_RefundsExcess() public {
+        vm.prank(alice);
+        vault.mint(_amts(100 ether, 100 ether, 100 ether), 0, alice);
+
+        // Bob bietet 50/80/50 an -> bindend ist 50 (Verhaeltnis 0.5), 30 PEPE muessen zurueck.
+        uint256 pepeBefore = pepe.balanceOf(bob);
+        vm.prank(bob);
+        vault.mint(_amts(50 ether, 80 ether, 50 ether), 0, bob);
+
+        assertEq(pepeBefore - pepe.balanceOf(bob), 50 ether, "nur 50 PEPE effektiv eingezogen");
+        assertEq(pepe.balanceOf(address(vault)), 150 ether, "vault haelt exakt 150 PEPE");
+    }
 }
