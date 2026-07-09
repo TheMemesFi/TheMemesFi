@@ -111,6 +111,8 @@ contract BasketVault is ReentrancyGuard {
     error InsufficientRedeemGas();
     error InvalidReceiver();
     error NothingToClaim();
+    error ZeroClaimUnits();
+    error InsufficientClaimUnits();
     error NoClaimProgress();
     error IncompleteDebit();
     error ZeroRecipientCredit();
@@ -395,31 +397,37 @@ contract BasketVault is ReentrancyGuard {
         }
     }
 
-    /// @notice Quotes all of a user's deferred units against current live backing.
-    function previewClaim(address user, address token)
+    /// @notice Quotes an exact number of a user's deferred units against current live backing.
+    function previewClaim(address user, address token, uint256 units)
         external
         view
-        returns (bool queryable, uint256 units, uint256 effectiveSupply, uint256 payout)
+        returns (bool queryable, uint256 quotedUnits, uint256 effectiveSupply, uint256 payout)
     {
         if (!isConstituent[token]) revert UnknownConstituent();
-        units = deferredUnits[user][token];
+        if (units == 0) revert ZeroClaimUnits();
+        uint256 availableUnits = deferredUnits[user][token];
+        if (availableUnits == 0) revert NothingToClaim();
+        if (units > availableUnits) revert InsufficientClaimUnits();
+        quotedUnits = units;
         effectiveSupply = metf.totalSupply() + totalDeferredUnits[token];
         uint256 balance;
         (queryable, balance) = MeasuredTransfer.tryBalanceOf(token, address(this));
-        if (queryable && units != 0) payout = Math.mulDiv(balance, units, effectiveSupply);
+        if (queryable) payout = Math.mulDiv(balance, units, effectiveSupply);
     }
 
-    /// @notice Exchanges all caller units for their current pro-rata live backing.
+    /// @notice Exchanges an exact number of caller units for their current pro-rata live backing.
     /// @dev A partial Vault debit reverts inside the isolated leg and preserves every unit.
-    function claim(address token, address receiver, uint256 minNetAmount)
+    function claim(address token, uint256 units, address receiver, uint256 minNetAmount)
         external
         nonReentrant
         returns (uint256 debit, uint256 credit)
     {
         _requireReceiver(receiver);
         if (!isConstituent[token]) revert UnknownConstituent();
-        uint256 units = deferredUnits[msg.sender][token];
-        if (units == 0) revert NothingToClaim();
+        if (units == 0) revert ZeroClaimUnits();
+        uint256 availableUnits = deferredUnits[msg.sender][token];
+        if (availableUnits == 0) revert NothingToClaim();
+        if (units > availableUnits) revert InsufficientClaimUnits();
 
         (bool queryable, uint256 liveBalance) = MeasuredTransfer.tryBalanceOf(token, address(this));
         if (!queryable) revert NoClaimProgress();
@@ -427,7 +435,7 @@ contract BasketVault is ReentrancyGuard {
         if (payout == 0) revert NoClaimProgress();
 
         // Checks-effects-interactions. Any later revert restores the original units atomically.
-        deferredUnits[msg.sender][token] = 0;
+        deferredUnits[msg.sender][token] = availableUnits - units;
         totalDeferredUnits[token] -= units;
         try this.executeClaimLeg{gas: CLAIM_LEG_GAS}(token, receiver, payout) returns (
             uint256 measuredDebit, uint256 measuredCredit

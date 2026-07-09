@@ -406,7 +406,7 @@ contract BasketVaultMintRedeemTest is BasketVaultTestBase {
 
         coins[0].setPushReverts(false);
         vm.prank(bob);
-        vault.claim(address(coins[0]), bob, entitlement[0]);
+        vault.claim(address(coins[0]), shares, bob, entitlement[0]);
         assertEq(vault.deferredUnits(bob, address(coins[0])), 0);
     }
 
@@ -651,9 +651,9 @@ contract BasketVaultMintRedeemTest is BasketVaultTestBase {
         assertEq(vault.deferredUnits(outsider, address(coins[0])), outsiderClaim);
         assertEq(vault.totalDeferredUnits(address(coins[0])), bobClaim + outsiderClaim);
 
-        (,,, uint256 bobPayout) = vault.previewClaim(bob, address(coins[0]));
+        (,,, uint256 bobPayout) = vault.previewClaim(bob, address(coins[0]), bobClaim);
         vm.prank(bob);
-        vault.claim(address(coins[0]), bob, bobPayout);
+        vault.claim(address(coins[0]), bobClaim, bob, bobPayout);
         assertEq(vault.deferredUnits(bob, address(coins[0])), 0);
         assertEq(vault.deferredUnits(outsider, address(coins[0])), outsiderClaim);
         assertEq(vault.totalDeferredUnits(address(coins[0])), outsiderClaim);
@@ -662,18 +662,18 @@ contract BasketVaultMintRedeemTest is BasketVaultTestBase {
     function test_ClaimRejectsPartialDebitThenPaysAllUnitsExactlyOnce() public {
         _createDeferredClaim(bob);
         uint256 units = vault.deferredUnits(bob, address(coins[0]));
-        (,,, uint256 owed) = vault.previewClaim(bob, address(coins[0]));
+        (,,, uint256 owed) = vault.previewClaim(bob, address(coins[0]), units);
         coins[0].setPushDebitLimit(true, owed / 3);
         uint256 aliceBefore = coins[0].balanceOf(alice);
 
         vm.prank(bob);
         vm.expectRevert(BasketVault.NoClaimProgress.selector);
-        vault.claim(address(coins[0]), alice, 0);
+        vault.claim(address(coins[0]), units, alice, 0);
         assertEq(vault.deferredUnits(bob, address(coins[0])), units);
 
         coins[0].setPushDebitLimit(false, 0);
         vm.prank(bob);
-        (uint256 secondDebit, uint256 secondCredit) = vault.claim(address(coins[0]), alice, owed);
+        (uint256 secondDebit, uint256 secondCredit) = vault.claim(address(coins[0]), units, alice, owed);
 
         assertEq(secondDebit, owed);
         assertEq(secondCredit, secondDebit);
@@ -683,7 +683,7 @@ contract BasketVaultMintRedeemTest is BasketVaultTestBase {
 
         vm.prank(bob);
         vm.expectRevert(BasketVault.NothingToClaim.selector);
-        vault.claim(address(coins[0]), alice, 0);
+        vault.claim(address(coins[0]), units, alice, 0);
     }
 
     function test_ClaimRequiresProgressAndPreservesClaimOnFailure() public {
@@ -694,7 +694,7 @@ contract BasketVaultMintRedeemTest is BasketVaultTestBase {
 
         vm.prank(bob);
         vm.expectRevert(BasketVault.NoClaimProgress.selector);
-        vault.claim(address(coins[0]), alice, 0);
+        vault.claim(address(coins[0]), units, alice, 0);
 
         assertEq(vault.deferredUnits(bob, address(coins[0])), units);
         assertEq(vault.totalDeferredUnits(address(coins[0])), units);
@@ -709,7 +709,7 @@ contract BasketVaultMintRedeemTest is BasketVaultTestBase {
 
         vm.prank(bob);
         vm.expectRevert(BasketVault.NoClaimProgress.selector);
-        vault.claim{gas: 1_000_000}(address(coins[0]), alice, 0);
+        vault.claim{gas: 1_000_000}(address(coins[0]), units, alice, 0);
 
         assertEq(vault.deferredUnits(bob, address(coins[0])), units);
         assertEq(vault.totalDeferredUnits(address(coins[0])), units);
@@ -719,13 +719,13 @@ contract BasketVaultMintRedeemTest is BasketVaultTestBase {
     function test_ClaimMinimumAppliesToNetRecipientCreditAndPreservesUnits() public {
         _createDeferredClaim(bob);
         uint256 units = vault.deferredUnits(bob, address(coins[0]));
-        (,,, uint256 owed) = vault.previewClaim(bob, address(coins[0]));
+        (,,, uint256 owed) = vault.previewClaim(bob, address(coins[0]), units);
         coins[0].setPushFeeBps(100);
         uint256 aliceBefore = coins[0].balanceOf(alice);
 
         vm.prank(bob);
         vm.expectRevert(BasketVault.SlippageAmount.selector);
-        vault.claim(address(coins[0]), alice, owed);
+        vault.claim(address(coins[0]), units, alice, owed);
 
         assertEq(vault.deferredUnits(bob, address(coins[0])), units);
         assertEq(vault.totalDeferredUnits(address(coins[0])), units);
@@ -734,7 +734,8 @@ contract BasketVaultMintRedeemTest is BasketVaultTestBase {
 
     function test_ClaimAllowsDisclosedTransferTaxAndConsumesOnlyVaultDebit() public {
         _createDeferredClaim(bob);
-        (,,, uint256 owed) = vault.previewClaim(bob, address(coins[0]));
+        uint256 units = vault.deferredUnits(bob, address(coins[0]));
+        (,,, uint256 owed) = vault.previewClaim(bob, address(coins[0]), units);
         coins[0].setPushFeeBps(100);
         uint256 expectedCredit = owed - Math.mulDiv(owed, 100, 10_000);
         uint256 aliceBefore = coins[0].balanceOf(alice);
@@ -742,7 +743,7 @@ contract BasketVaultMintRedeemTest is BasketVaultTestBase {
         vm.expectEmit(true, true, false, true, address(vault));
         emit TransferLoss(address(coins[0]), alice, owed, expectedCredit);
         vm.prank(bob);
-        (uint256 debit, uint256 credit) = vault.claim(address(coins[0]), alice, expectedCredit);
+        (uint256 debit, uint256 credit) = vault.claim(address(coins[0]), units, alice, expectedCredit);
 
         assertEq(debit, owed);
         assertEq(credit, expectedCredit);
@@ -759,7 +760,7 @@ contract BasketVaultMintRedeemTest is BasketVaultTestBase {
 
         vm.prank(bob);
         vm.expectRevert();
-        vault.claim(address(coins[0]), alice, 0);
+        vault.claim(address(coins[0]), units, alice, 0);
 
         assertEq(vault.deferredUnits(bob, address(coins[0])), units);
         assertEq(vault.totalDeferredUnits(address(coins[0])), units);
@@ -801,9 +802,9 @@ contract BasketVaultMintRedeemTest is BasketVaultTestBase {
         _createDeferredClaim(bob);
         uint256 units = vault.deferredUnits(bob, address(coins[0]));
         assertGt(units, 0);
-        coins[0].setCallback(address(vault), abi.encodeCall(vault.claim, (address(coins[0]), bob, 0)));
+        coins[0].setCallback(address(vault), abi.encodeCall(vault.claim, (address(coins[0]), units, bob, 0)));
         vm.prank(bob);
-        vault.claim(address(coins[0]), bob, 0);
+        vault.claim(address(coins[0]), units, bob, 0);
         _assertReentrancyCallback(coins[0]);
     }
 
@@ -816,7 +817,7 @@ contract BasketVaultMintRedeemTest is BasketVaultTestBase {
         (uint256 shares,) = vault.mint(offered, 1, alice);
         _assertReentrancyCallback(coins[0]);
 
-        coins[0].setCallback(address(vault), abi.encodeCall(vault.claim, (address(coins[0]), bob, 0)));
+        coins[0].setCallback(address(vault), abi.encodeCall(vault.claim, (address(coins[0]), 1, bob, 0)));
         vm.prank(alice);
         vault.redeem(shares, minimums, bob, bob);
         _assertReentrancyCallback(coins[0]);
@@ -826,7 +827,7 @@ contract BasketVaultMintRedeemTest is BasketVaultTestBase {
         assertGt(units, 0);
         coins[0].setCallback(address(vault), abi.encodeCall(vault.mint, (offered, 0, bob)));
         vm.prank(bob);
-        vault.claim(address(coins[0]), bob, 0);
+        vault.claim(address(coins[0]), units, bob, 0);
         _assertReentrancyCallback(coins[0]);
     }
 
@@ -836,7 +837,8 @@ contract BasketVaultMintRedeemTest is BasketVaultTestBase {
         coins[0].burn(address(vault), actual - 1);
 
         assertEq(vault.freeBalance(address(coins[0])), 1);
-        (,,, uint256 payout) = vault.previewClaim(bob, address(coins[0]));
+        uint256 units = vault.deferredUnits(bob, address(coins[0]));
+        (,,, uint256 payout) = vault.previewClaim(bob, address(coins[0]), units);
         assertLe(payout, 1);
     }
 
@@ -939,11 +941,12 @@ contract BasketVaultMintRedeemTest is BasketVaultTestBase {
 
     function test_HealthyClaimSucceedsWhileUnrelatedConstituentIsUnqueryable() public {
         uint256 owed = _createDeferredClaim(bob);
+        uint256 units = vault.deferredUnits(bob, address(coins[0]));
         uint256 accountedBefore = vault.accountedBalance(address(coins[0]));
         coins[4].setBalanceReverts(true);
 
         vm.prank(bob);
-        (uint256 debit, uint256 credit) = vault.claim(address(coins[0]), alice, owed);
+        (uint256 debit, uint256 credit) = vault.claim(address(coins[0]), units, alice, owed);
 
         assertEq(debit, owed);
         assertEq(credit, owed);
@@ -962,7 +965,7 @@ contract BasketVaultMintRedeemTest is BasketVaultTestBase {
 
         vm.prank(bob);
         vm.expectRevert(BasketVault.NoClaimProgress.selector);
-        vault.claim(address(coins[0]), alice, 0);
+        vault.claim(address(coins[0]), units, alice, 0);
 
         assertEq(vault.deferredUnits(bob, address(coins[0])), units);
         assertEq(vault.totalDeferredUnits(address(coins[0])), units);
@@ -971,14 +974,15 @@ contract BasketVaultMintRedeemTest is BasketVaultTestBase {
 
     function test_QueryabilityRecoveryReconcilesActualBalanceAndPermitsClaim() public {
         _createDeferredClaim(bob);
+        uint256 units = vault.deferredUnits(bob, address(coins[0]));
         coins[0].setBalanceReverts(true);
         coins[0].mint(address(vault), 2 ether);
         coins[0].setBalanceReverts(false);
         uint256 liveBefore = coins[0].balanceOf(address(vault));
-        (,,, uint256 payout) = vault.previewClaim(bob, address(coins[0]));
+        (,,, uint256 payout) = vault.previewClaim(bob, address(coins[0]), units);
 
         vm.prank(bob);
-        (uint256 debit,) = vault.claim(address(coins[0]), alice, payout);
+        (uint256 debit,) = vault.claim(address(coins[0]), units, alice, payout);
 
         assertEq(debit, payout);
         assertEq(vault.accountedBalance(address(coins[0])), liveBefore - payout);
@@ -1049,7 +1053,7 @@ contract BasketVaultMintRedeemTest is BasketVaultTestBase {
         coins[0].setPushDebitLimit(false, 0);
 
         assertEq(vault.deferredUnits(beneficiary, address(coins[0])), shares);
-        (,,, owed) = vault.previewClaim(beneficiary, address(coins[0]));
+        (,,, owed) = vault.previewClaim(beneficiary, address(coins[0]), shares);
     }
 
     function _assertReentrancyCallback(VaultTestToken token) internal view {
