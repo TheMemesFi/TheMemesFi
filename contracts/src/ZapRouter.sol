@@ -231,16 +231,16 @@ contract ZapRouter is ReentrancyGuard, Ownable {
         // Beim ersten Abholen ziehen wir den vollen Aggregat-Betrag in die deferred-Reserve;
         // ausgezahlt wird pro Nutzer aber NUR sein eigener owed-Betrag (Security-Fix gegen
         // Ueber-Bezug + Diebstahl fremder Anteile).
+        // Checks-Effects-Interactions: erst alle Zustandsaenderungen, dann externe Calls.
         uint256 vaultClaim = vault.claimable(address(this), token);
-        if (vaultClaim > 0) {
-            vault.claim(token);
-            deferredInventory[token] += vaultClaim;
-        }
-        require(deferredInventory[token] >= owed, "not claimable yet");
+        uint256 newInventory = deferredInventory[token] + vaultClaim;
+        require(newInventory >= owed, "not claimable yet");
 
-        deferredOwed[msg.sender][token] = 0;
-        deferredInventory[token] -= owed;
-        IERC20(token).safeTransfer(msg.sender, owed);
+        deferredOwed[msg.sender][token] = 0; // effect
+        deferredInventory[token] = newInventory - owed; // effect
+
+        if (vaultClaim > 0) vault.claim(token); // interaction (eigener Vault)
+        IERC20(token).safeTransfer(msg.sender, owed); // interaction
         emit DeferredCollected(msg.sender, token, owed);
     }
 

@@ -251,6 +251,57 @@ contract BasketVaultTest is Test {
         metf.mint(alice, 1 ether);
     }
 
+    /// Branch-Coverage: Fehlerpfade (Array-Laengen, ZeroShares, NotInit, NothingToClaim).
+    function test_Reverts_BadInputs() public {
+        _bootstrap(100 ether, 100 ether, 100 ether);
+        // Falsche Array-Laenge beim Mint
+        uint256[] memory two = new uint256[](2);
+        vm.prank(bob);
+        vm.expectRevert(BasketVault.BadArrayLength.selector);
+        vault.mint(two, 0, bob);
+        // Falsche Array-Laenge beim Redeem
+        vm.expectRevert(BasketVault.BadArrayLength.selector);
+        vault.redeem(1, two, owner);
+        // Redeem mit 0 shares
+        vm.expectRevert(BasketVault.ZeroShares.selector);
+        vault.redeem(0, _amts(0, 0, 0), owner);
+        // Claim ohne Anspruch
+        vm.prank(bob);
+        vm.expectRevert(BasketVault.NothingToClaim.selector);
+        vault.claim(address(cashcat));
+    }
+
+    /// Branch-Coverage: Mint vor Initialisierung revertet (NotInit).
+    function test_Revert_MintBeforeInit() public {
+        BasketVault fresh = new BasketVault(owner);
+        // initBasket fehlt -> NotInit
+        uint256[] memory z = new uint256[](0);
+        vm.expectRevert(BasketVault.NotInit.selector);
+        fresh.mint(z, 0, owner);
+    }
+
+    /// Branch-Coverage: initBasket/setToken sind einmalig (AlreadyInit).
+    function test_Revert_DoubleInit() public {
+        address[] memory t = new address[](1);
+        t[0] = address(cashcat);
+        vm.expectRevert(BasketVault.AlreadyInit.selector);
+        vault.initBasket(t); // schon in setUp initialisiert
+        vm.expectRevert(BasketVault.AlreadyInit.selector);
+        vault.setToken(address(metf)); // schon gesetzt
+    }
+
+    /// Branch-Coverage: Owner-only-Guards (Quarantaene/Pausen durch Fremden).
+    function test_Revert_OnlyOwnerGuards() public {
+        vm.startPrank(bob);
+        vm.expectRevert();
+        vault.setQuarantine(address(cashcat), true);
+        vm.expectRevert();
+        vault.setMintPaused(true);
+        vm.expectRevert();
+        vault.pauseRedeem(1 days);
+        vm.stopPrank();
+    }
+
     /// SECURITY-REGRESSION (MEDIUM): Ein Korb-Coin OHNE Rueckgabewert (USDT-Style) wird beim
     /// Einloesen korrekt AUSGEZAHLT (nicht faelschlich aufgeschoben) — der Low-Level-Call
     /// behandelt fehlende Rueckgabedaten als Erfolg.

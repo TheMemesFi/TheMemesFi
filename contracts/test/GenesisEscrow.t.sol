@@ -163,6 +163,54 @@ contract GenesisEscrowTest is Test {
         vm.stopPrank();
     }
 
+    /// Branch-Coverage: diverse Fehlerpfade.
+    function test_Reverts_Branches() public {
+        // Deckel: > maxRaise (100 ETH) fliegt raus
+        vm.deal(alice, 200 ether);
+        vm.prank(alice);
+        vm.expectRevert(GenesisEscrow.CapExceeded.selector);
+        gen.deposit{value: 3 ether}(); // > perWalletCap (2 ETH)
+
+        // Withdraw nach Fensterschluss revertet
+        vm.prank(alice); gen.deposit{value: 1 ether}();
+        vm.warp(block.timestamp + 72 hours + 1);
+        vm.prank(alice);
+        vm.expectRevert(GenesisEscrow.WindowClosed.selector);
+        gen.withdraw(1 ether);
+
+        // claimShares vor finalize revertet (NothingToDo)
+        vm.prank(alice);
+        vm.expectRevert(GenesisEscrow.NothingToDo.selector);
+        gen.claimShares();
+
+        // refund ausserhalb Refund-Modus revertet (min erreicht, noch nicht ueberfaellig)
+        vm.prank(alice);
+        vm.expectRevert(GenesisEscrow.NotRefundMode.selector);
+        gen.refund();
+
+        // Tranche zu gross (> 20 %) und zu klein (< 2 %, kein Rest)
+        vm.expectRevert("bad tranche");
+        gen.executeTranche(1 ether, _sp(0.5 ether, 0.5 ether), _sp(0, 0), 0);
+        vm.expectRevert("tranche too small");
+        gen.executeTranche(0.001 ether, _sp(0.0005 ether, 0.0005 ether), _sp(0, 0), 0);
+    }
+
+    /// Branch-Coverage: rescueStrayToken nur Operator, mETF gesperrt, erst nach Abschluss.
+    function test_RescueStrayToken_Guards() public {
+        vm.prank(alice); gen.deposit{value: 1 ether}();
+        // waehrend aktiv (vor Fensterschluss): revert "noch aktiv"
+        vm.expectRevert("noch aktiv");
+        gen.rescueStrayToken(address(cashcat), address(this));
+        // Fremder: OnlyOperator
+        vm.prank(bob);
+        vm.expectRevert(GenesisEscrow.OnlyOperator.selector);
+        gen.rescueStrayToken(address(cashcat), bob);
+        // mETF ist gesperrt
+        vm.warp(block.timestamp + 72 hours + 7 days + 1); // Refund-Modus (min verfehlt? 1<1 nein -> ueberfaellig)
+        vm.expectRevert("metf gesperrt");
+        gen.rescueStrayToken(address(metf), address(this));
+    }
+
     /// SECURITY-REGRESSION (HIGH): executeTranche ist NUR fuer den Operator — ein Fremder
     /// kann keine Tranche mit Null-Slippage self-sandwichen.
     function test_ExecuteTranche_OnlyOperator() public {
