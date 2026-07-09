@@ -687,3 +687,15 @@ a:hover { text-decoration: underline; }
   .split-amount.pulse { animation: none; }
   .btn, .coin-card { transition: none; }
 }
+
+/* Proof-of-backing panel (live testnet read) */
+.backing-card { margin-top: 1.5rem; }
+.backing-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.backing-title { font-size: 1.05rem; margin: 0; }
+.backing-badge { font-size: 0.72rem; letter-spacing: 0.03em; text-transform: uppercase;
+  padding: 3px 10px; border-radius: 999px; border: 1px solid var(--border, #26324e);
+  color: var(--muted, #96a5c3); white-space: nowrap; }
+.backing-badge.ok { color: #2bb596; border-color: #23624f; background: rgba(43,181,150,0.08); }
+.backing-sub { color: var(--muted, #96a5c3); font-size: 0.9rem; line-height: 1.55; margin: 0.6rem 0 0.9rem; }
+.backing-line { font-size: 1.05rem; font-weight: 600; margin: 0; line-height: 1.5; }
+.backing-note { color: var(--muted, #96a5c3); font-size: 0.8rem; margin: 0.5rem 0 0; }

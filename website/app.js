@@ -388,6 +388,65 @@
     });
   }
 
+  // ---------- proof of backing (live from the testnet vault) ----------
+
+  var TESTNET_RPC = "https://rpc.testnet.chain.robinhood.com";
+  var TESTNET_VAULT = "0x9f3b1db7e04f44a2f39688e51bf20e0ce23c5746";
+  var TESTNET_METF = "0xd891a93ad59acab24e650ac50b9884308448e9be";
+  // Testnet basket coins (all 18 decimals). Mainnet addresses replace these at launch.
+  var TESTNET_COINS = [
+    { sym: "CASHCAT", addr: "0xdcdcce13055783dfe98c988af069b7899912102d" },
+    { sym: "DIH", addr: "0xbaa08c22dfa0ab688a7cc249c5f0f7bdc05fbf10" },
+    { sym: "ARROW", addr: "0x50176d7eea998cbe4a6076bd7481afbca8639f64" },
+    { sym: "MARIAN", addr: "0x4bdf717324de53debf318208eeba2a528aa63d4f" },
+    { sym: "4663", addr: "0x95da84227ef8e08715095a4a38cb44bf115a3d15" }
+  ];
+
+  function rpcCall(to, data) {
+    return fetch(TESTNET_RPC, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "eth_call", params: [{ to: to, data: data }, "latest"] })
+    }).then(function (r) { return r.json(); }).then(function (j) {
+      if (!j || j.error || !j.result) throw new Error("rpc");
+      return BigInt(j.result);
+    });
+  }
+
+  function fmtUnits(bi) {
+    // 18-decimal -> human number with thousands separators, no fake precision
+    var whole = bi / 1000000000000000000n;
+    return Number(whole).toLocaleString("en-US");
+  }
+
+  function loadBacking() {
+    var badge = document.getElementById("backing-badge");
+    var line = document.getElementById("backing-line");
+    var note = document.getElementById("backing-note");
+    if (!line) return Promise.resolve();
+
+    var balSel = "0x70a08231000000000000000000000000" + TESTNET_VAULT.slice(2).toLowerCase();
+    var supplyP = rpcCall(TESTNET_METF, "0x18160ddd"); // totalSupply()
+    var balPs = TESTNET_COINS.map(function (c) { return rpcCall(c.addr, balSel); });
+
+    return Promise.all([supplyP, Promise.all(balPs)]).then(function (res) {
+      var supply = res[0];
+      var bals = res[1];
+      if (supply === 0n) throw new Error("no supply");
+      var parts = TESTNET_COINS.map(function (c, i) {
+        var perToken = (bals[i] * 1000000000000000000n) / supply; // coins per 1 mETF, 18dp
+        return fmtUnits(perToken) + " " + c.sym;
+      });
+      line.textContent = "1 mETF is backed by " + parts.join(" + ");
+      if (note) note.textContent = "Computed from the vault's real balances ÷ mETF total supply, this second. Testnet figures.";
+      if (badge) { badge.textContent = "live · testnet"; badge.className = "backing-badge ok"; }
+    }).catch(function () {
+      line.textContent = "1 mETF is backed by an equal-weight basket of five coins, held in the vault.";
+      if (note) note.textContent = "Live testnet read unavailable right now — verify directly on the explorer.";
+      if (badge) { badge.textContent = "explorer"; badge.className = "backing-badge"; }
+    });
+  }
+
   // ---------- init ----------
 
   function init() {
@@ -398,6 +457,7 @@
       renderStatus();
       initInput();
       initJokes();
+      if (typeof fetch === "function") { loadBacking().catch(function () {}); }
     } catch (e) {
       // never let a render bug take down the whole page
       if (window.console && console.error) console.error("init error:", e);
