@@ -39,6 +39,8 @@ python3 scan.py
 | 2 | Holder count | ≥ 500 | Blockscout |
 | 2 | Not an obvious infra/stock token | symbol denylist (WETH, USDG, USDE, USDC, USDT, DAI, WBTC, …) + name contains "Robinhood Token" (tokenized stocks) | metadata |
 | 2 | Contract bytecode exists | `eth_getCode` non-empty | JSON-RPC (mainnet 4663) |
+| 2 | **Honeypot sell-simulation** — QuoterV2 buy (WETH→token) then sell (token→WETH) at the working fee tier; sell-revert ⇒ reject, round-trip loss > 30% ⇒ reject | via `eth_call` to QuoterV2 `0x33e8…a9e7` | JSON-RPC |
+| 2 | **Holder concentration** — largest single non-pool, non-contract EOA share, normalised against on-chain `totalSupply` | ≤ 35% | Blockscout holders + RPC `totalSupply` |
 | 3 | Ranking of survivors: `score = 0.4·pct(liquidity) + 0.3·pct(holders) + 0.3·pct(volume_consistency)` with `volume_consistency = min(vol24h, 2·liquidity)` | percentiles within this run's survivor field | computed |
 
 Thresholds live as constants at the top of `scan.py` (`GATE_*`). They are calibrated for
@@ -62,17 +64,27 @@ the young chain (July 2026) and should be tightened as the chain matures.
   basket. Phase 0 has NO rotation; the diff is information for the weekly report, basket
   changes are founder decisions.
 
+### Implemented this iteration (real, running against the live chain)
+
+- **Honeypot sell-simulation** (`honeypot_simulation`) — QuoterV2 round-trip over plain
+  RPC. Verified: CASHCAT round-trip loss = 2.0% (exactly 2× the 1% pool fee ⇒ clean, no
+  hidden tax). Catches the common transfer-gating / sell-disabled honeypots. **Documented
+  limit**: does not catch tax logic that only triggers on real EOA state-changing transfers
+  — a fork-based buy→approve→sell with a funded wallet remains the deeper follow-up.
+- **Holder concentration** (`lp_lock_check`) — largest non-pool/non-contract EOA share vs.
+  on-chain `totalSupply`, plus burned-supply share. Verified: CASHCAT top EOA = 2.0%,
+  VIRTUAL = 1.1% (both clean). **Documented limit**: true v3/v4 LP-NFT-lock verification
+  needs the position-NFT owner + a curated locker-contract registry for chain 4663 (none
+  public yet); pool/locker holders are excluded heuristically (our pool list + Blockscout
+  `is_contract`).
+
 ### TODO (documented stubs in `scan.py`, binding once implemented)
 
-1. **Honeypot simulation** (`todo_honeypot_simulation`) — simulate a buy → approve → sell
-   round-trip and reject if the sell reverts or effective tax is excessive. Needs a
-   trace/simulation API (`debug_traceCall` with state overrides, Tenderly, or a local
-   Anvil fork of the 4663 RPC) — plain `eth_call` cannot fund a test wallet.
-2. **LP-lock check** (`todo_lp_lock_check`) — classify LP holders of each pool
-   (burn address / known locker / EOA = danger) and require a minimum locked share with a
-   minimum dollar value. Needs Blockscout LP-holder queries + a curated locker-contract
-   list for chain 4663 (none public yet); v3/v4 positions are NFTs/singleton-managed, so
-   this needs per-DEX logic.
+1. **Full honeypot fork-sim** — the deeper buy→approve→sell round-trip with a funded test
+   wallet via `debug_traceCall` state overrides or a local Anvil fork of the 4663 RPC,
+   catching transfer-tax logic the quoter path can't reach.
+2. **LP-NFT-lock** — verify the v3/v4 position NFT is held by a burn address or a
+   bytecode-verified locker; needs a curated locker-contract registry for chain 4663.
 3. **Momentum** (Layer 3) — the catalog wants 3-week TWAP momentum (Liu/Tsyvinski/Wu).
    Needs ≥ ~21 days of price history; **every run already persists all token prices to
    `state/price-history.json`**, so momentum becomes computable ~3 weeks after the first

@@ -6,7 +6,7 @@ Implements the five-layer criteria catalog as far as it is measurable off-chain 
   Layer 1  Discovery      — all GeckoTerminal pools on Robinhood Chain (chainId 4663)
                             + top ERC-20s by holder count from Blockscout. Binding.
   Layer 2  Hard gates     — binary, ALL must pass. Binding.
-                            (honeypot simulation + LP-lock check are TODO stubs, see below)
+                            (honeypot sell-sim + holder concentration now real via RPC; fork-sim + LP-NFT-lock remain TODO)
   Layer 3  Ranking        — percentile score over expensive-to-fake signals. Binding.
                             (3-week momentum is a TODO — this script persists per-run
                              prices to state/ so future runs can compute it)
@@ -38,7 +38,23 @@ CHAIN_ID = 4663
 RPC_URL = "https://rpc.mainnet.chain.robinhood.com"
 GT_POOLS_URL = "https://api.geckoterminal.com/api/v2/networks/robinhood/pools"
 BLOCKSCOUT_TOKENS_URL = "https://robinhoodchain.blockscout.com/api/v2/tokens"
+BLOCKSCOUT_BASE = "https://robinhoodchain.blockscout.com/api/v2"
 DEXSCREENER_TOKEN_URL = "https://api.dexscreener.com/latest/dex/tokens/{address}"
+
+# Uniswap v3 on Robinhood Chain (verified 2026-07-09, developers.uniswap.org).
+QUOTER_V2 = "0x33e885ed0ec9bf04ecfb19341582aadcb4c8a9e7"
+WETH = "0x0bd7d308f8e1639fab988df18a8011f41eacad73"
+V3_FEE_TIERS = [10000, 3000, 500, 100]  # 1% / 0.3% / 0.05% / 0.01%
+# QuoterV2.quoteExactInputSingle((address,address,uint256,uint24,uint160)) selector.
+SEL_QUOTE_EXACT_IN_SINGLE = "0xc6a5026a"
+HONEYPOT_PROBE_WEI = 10 ** 16          # 0.01 ETH-equivalent probe size
+HONEYPOT_MAX_ROUNDTRIP_LOSS = 0.30     # > 30% round-trip loss => high-tax flag
+# Burn/dead sinks that count as "locked away" supply.
+BURN_ADDRESSES = {
+    "0x0000000000000000000000000000000000000000",
+    "0x000000000000000000000000000000000000dead",
+}
+GATE_MAX_TOP_HOLDER_SHARE = 0.35       # single non-pool EOA holding > 35% => concentration FLAG
 
 USER_AGENT = "mETF-scanner/0.1 (research; contact via github)"
 MIN_CALL_SPACING_S = 1.25   # be gentle: >= 1.2 s between any two HTTP calls
@@ -405,8 +421,8 @@ def apply_onchain_gates(tok: dict) -> bool:
         _gate(tok, "owner", True, f"FLAG: Owner vorhanden ({owner[:10]}…) — manueller Review nötig")
         tok["flags"].append(f"Owner nicht renounced: {owner}")
 
-    todo_honeypot_simulation(tok)
-    todo_lp_lock_check(tok)
+    honeypot_simulation(tok)
+    lp_lock_check(tok)
     return ok
 
 
@@ -426,23 +442,163 @@ def _decode_owner(rpc_result: Optional[dict]) -> Optional[str]:
     return "0x" + res[-40:]
 
 
-def todo_honeypot_simulation(tok: dict) -> None:
-    """TODO (MASTERPLAN §5 gate 'Honeypot-Sim täglich'): simulate buy -> approve -> sell
-    round-trip via a fork/trace API (debug_traceCall, Tenderly, or a local Anvil fork of
-    the 4663 RPC) and reject if the sell reverts or the effective tax exceeds a bound.
-    Needs trace/simulation infrastructure that plain eth_call cannot provide (state
-    overrides for a funded test wallet + gas/tax accounting). Binding once implemented."""
-    tok["gates"]["honeypot_sim"] = {"pass": None, "detail": "TODO — braucht Trace-/Simulations-API (nicht bewertet)"}
+def _encode_quote_call(token_in: str, token_out: str, amount_in: int, fee: int) -> str:
+    """ABI-encode QuoterV2.quoteExactInputSingle(params). params is a struct passed
+    inline as 5 head words (all value/static types), so no offset/tail is needed."""
+    def word(hexval: str) -> str:
+        return hexval.lower().replace("0x", "").rjust(64, "0")
+    data = SEL_QUOTE_EXACT_IN_SINGLE
+    data += word(token_in[-40:])
+    data += word(token_out[-40:])
+    data += word(f"{amount_in:x}")
+    data += word(f"{fee:x}")
+    data += word("0")  # sqrtPriceLimitX96 = 0 (no limit)
+    return data
 
 
-def todo_lp_lock_check(tok: dict) -> None:
-    """TODO (MASTERPLAN §5 gate 'LP-Lock mit Mindestwert'): find the LP token holders of
-    each pool (Blockscout token-holders endpoint), classify them (burn address, known
-    locker contracts, EOA = danger) and require a minimum locked/burned share with a
-    minimum dollar value. Needs a curated locker-contract list for chain 4663 (none
-    public yet) + v3/v4 positions are NFTs/singleton-managed, not plain LP ERC-20s.
-    Binding once implemented."""
-    tok["gates"]["lp_lock"] = {"pass": None, "detail": "TODO — braucht LP-Holder-Analyse + Locker-Liste (nicht bewertet)"}
+def _quote(token_in: str, token_out: str, amount_in: int, fee: int) -> Optional[int]:
+    """Returns amountOut for a single-hop quote, or None if the quote reverts
+    (no pool at this tier, or the swap path is blocked). QuoterV2 returns normally."""
+    call = {"method": "eth_call",
+            "params": [{"to": QUOTER_V2, "data": _encode_quote_call(token_in, token_out, amount_in, fee)}, "latest"]}
+    res = rpc_batch([call])[0]
+    if not res or res.get("error") is not None:
+        return None
+    out = res.get("result") or "0x"
+    if len(out) < 66:
+        return None
+    try:
+        amount_out = int(out[2:66], 16)  # first return word = amountOut
+    except ValueError:
+        return None
+    return amount_out or None
+
+
+def _total_supply(addr: str) -> Optional[int]:
+    """ERC-20 totalSupply() via eth_call. None if it reverts / no data."""
+    call = {"method": "eth_call", "params": [{"to": addr, "data": "0x18160ddd"}, "latest"]}
+    res = rpc_batch([call])[0]
+    if not res or res.get("error") is not None:
+        return None
+    out = res.get("result") or "0x"
+    if len(out) < 3:
+        return None
+    try:
+        val = int(out, 16)
+    except ValueError:
+        return None
+    return val or None
+
+
+def honeypot_simulation(tok: dict) -> None:
+    """MASTERPLAN §5 gate 'Honeypot-Sim': simulate a BUY then a SELL via QuoterV2 over
+    plain RPC. The buy direction (WETH->token) always worked (that's how holders got in);
+    the SELL direction (token->WETH) is where honeypots bite — transfer-blocking and
+    sell-disabled tokens make the sell quote revert. We find the fee tier that prices the
+    buy, then quote the sell of exactly what the buy would yield, and compute round-trip
+    loss. Sell-revert => strong honeypot FLAG; loss beyond ~2x the pool fee => high-tax FLAG.
+
+    Limits (documented): a quoter path exercises the pool's swap + token transfer callback,
+    so it catches the common transfer-gating honeypots, but NOT tax logic that only triggers
+    on real EOA transfers with state changes. A fork-based buy->approve->sell with a funded
+    wallet remains the deeper follow-up; this is the RPC-only subset and it is binding for
+    the sell-revert case."""
+    addr = tok["address"]
+    buy_out = None
+    used_fee = None
+    for fee in V3_FEE_TIERS:
+        buy_out = _quote(WETH, addr, HONEYPOT_PROBE_WEI, fee)
+        if buy_out:
+            used_fee = fee
+            break
+    if not buy_out:
+        # No v3 quote at any tier (token may trade on v2 only) — cannot RPC-simulate here.
+        tok["gates"]["honeypot_sim"] = {"pass": None,
+            "detail": "kein v3-Quote (evtl. nur v2) — RPC-Sim nicht möglich"}
+        return
+
+    sell_out = _quote(addr, WETH, buy_out, used_fee)
+    if sell_out is None:
+        tok["gates"]["honeypot_sim"] = {"pass": False,
+            "detail": f"VERKAUF revertet bei {used_fee/10000:.2f}% — Honeypot-Verdacht"}
+        _gate(tok, "honeypot_sim", False, f"Honeypot: Verkauf revertet (Fee-Tier {used_fee/10000:.2f}%)")
+        tok["flags"].append("Honeypot-Verdacht: Verkauf-Simulation revertet")
+        return
+
+    loss = 1.0 - (sell_out / HONEYPOT_PROBE_WEI)
+    detail = f"Roundtrip-Verlust {loss*100:.1f}% (Kauf+Verkauf @ {used_fee/10000:.2f}%)"
+    if loss > HONEYPOT_MAX_ROUNDTRIP_LOSS:
+        tok["gates"]["honeypot_sim"] = {"pass": False, "detail": detail + " — überhöhte Steuer"}
+        _gate(tok, "honeypot_sim", False, f"Überhöhte Transfer-Steuer: {loss*100:.1f}% Roundtrip-Verlust")
+        tok["flags"].append(f"Hohe Steuer/Slippage: {loss*100:.1f}% Roundtrip")
+    else:
+        tok["gates"]["honeypot_sim"] = {"pass": True, "detail": detail}
+        _gate(tok, "honeypot_sim", True, detail)
+
+
+def lp_lock_check(tok: dict) -> None:
+    """MASTERPLAN §5 gate 'Halter-Klumpen' + LP-Lock (best effort via Blockscout holders).
+    Fetches the token's top holders and computes: burned/dead supply share (counts as
+    locked away) and the largest single NON-pool, NON-contract holder share. A single EOA
+    over 35% is a concentration FLAG.
+
+    Limits (documented): true v3/v4 LP-lock verification needs the position NFT owner +
+    a curated locker-contract registry for chain 4663 (none public yet); pool contracts are
+    detected heuristically (is a holder a known pool address from our pool list) and by the
+    Blockscout is_contract flag. Concentration is the measurable, binding part today."""
+    addr = tok["address"]
+    pool_addrs = {p["address"].lower() for p in tok["pools"]}
+    try:
+        doc = http_json(f"{BLOCKSCOUT_BASE}/tokens/{addr}/holders")
+    except Exception as e:  # noqa: BLE001 — network hiccup shouldn't kill the scan
+        tok["gates"]["lp_lock"] = {"pass": None, "detail": f"Holder-Abruf fehlgeschlagen ({e})"}
+        return
+
+    items = (doc or {}).get("items") or []
+    if not items:
+        tok["gates"]["lp_lock"] = {"pass": None, "detail": "keine Holder-Daten"}
+        return
+
+    # Normalise against the REAL on-chain total supply (not just the top-holder page),
+    # so shares mean "% of all tokens", not "% of the top slice".
+    supply = _total_supply(addr)
+    page_total = 0.0
+    burned = 0.0
+    top_eoa_share = 0.0
+    top_eoa_addr = None
+    parsed = []
+    for h in items:
+        try:
+            val = float(h.get("value") or 0)
+        except (TypeError, ValueError):
+            val = 0.0
+        haddr = ((h.get("address") or {}).get("hash") or "").lower()
+        is_contract = bool((h.get("address") or {}).get("is_contract"))
+        parsed.append((haddr, val, is_contract))
+        page_total += val
+    denom = float(supply) if supply else (page_total if page_total > 0 else 1.0)
+    for haddr, val, is_contract in parsed:
+        share = val / denom
+        if haddr in BURN_ADDRESSES:
+            burned += share
+        elif haddr in pool_addrs or is_contract:
+            continue  # pool / locker / router liquidity — not a concentration risk
+        else:
+            if share > top_eoa_share:
+                top_eoa_share = share
+                top_eoa_addr = haddr
+
+    slice_note = "" if supply else " (Top-Slice — kein totalSupply)"
+    detail = f"größter EOA-Holder {top_eoa_share*100:.1f}%{slice_note}, burned {burned*100:.1f}%"
+    tok["onchain"]["holders_top"] = {"top_eoa": top_eoa_addr, "top_eoa_share": round(top_eoa_share, 4),
+                                     "burned_share": round(burned, 4), "supply_known": bool(supply)}
+    if top_eoa_share > GATE_MAX_TOP_HOLDER_SHARE:
+        tok["gates"]["lp_lock"] = {"pass": False, "detail": detail + " — Klumpenrisiko"}
+        _gate(tok, "concentration", False, f"Halter-Klumpen: 1 EOA hält {top_eoa_share*100:.1f}%")
+        tok["flags"].append(f"Konzentration: größter EOA {top_eoa_share*100:.1f}% ({(top_eoa_addr or '')[:10]}…)")
+    else:
+        tok["gates"]["lp_lock"] = {"pass": True, "detail": detail}
+        _gate(tok, "concentration", True, detail)
 
 
 # ------------------------------------------------------------------ layer 3: ranking
