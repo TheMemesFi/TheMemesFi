@@ -86,6 +86,7 @@ contract DeployMainnet is Script {
     function _deployEscrow(address zap) internal returns (GenesisEscrow escrow) {
         escrow = new GenesisEscrow(
             zap,
+            vm.envOr("GENESIS_OPERATOR", msg.sender), // Keeper; verfehlt er -> Refund-Modus
             vm.envOr("GENESIS_WINDOW_HOURS", uint256(72)) * 1 hours,
             vm.envOr("GENESIS_MIN_ETH", uint256(1 ether)),
             vm.envOr("GENESIS_MAX_ETH", uint256(60 ether)),

@@ -22,9 +22,11 @@ import {METF} from "./METF.sol";
 ///      - Verfalls-Schutz: Wird die Ausfuehrung nicht binnen EXECUTION_DEADLINE nach
 ///        Fensterschluss abgeschlossen (z. B. Betreiber verschwunden), schaltet der
 ///        Escrow ebenfalls auf Refund. Niemandes ETH kann im Contract altern.
-///      - Ausfuehrung ist permissionless: Nach Fensterschluss kann JEDER die Tranchen
-///        ausloesen; der Betreiber steuert nur die Split-Parameter pro Tranche
-///        (Slippage-Schutz), nie den Geldfluss.
+///      - Ausfuehrung ist OPERATOR-gated: nur der Operator (Keeper/Multisig) loest Tranchen
+///        aus (Security-Fix — permissionlose Ausfuehrung erlaubte MEV-Self-Sandwich und
+///        Dust-Griefing des Cooldowns). Der Operator steuert NIE den Geldfluss: verfehlt er
+///        die Ausfuehrung, schaltet der Escrow nach EXECUTION_DEADLINE auf Refund und jeder
+///        holt sein ETH zurueck. Der Operator kann eingezahltes ETH nie abheben.
 ///
 /// @dev ⚠️ UNGEPRUEFTER WORK-IN-PROGRESS. Kein Mainnet ohne Audit.
 contract GenesisEscrow is ReentrancyGuard {
@@ -32,6 +34,7 @@ contract GenesisEscrow is ReentrancyGuard {
 
     ZapRouter public immutable zap;
     METF public immutable metf;
+    address public immutable operator; // loest Tranchen aus; kann kein ETH abheben
     uint256 public immutable windowEnd; // Fensterschluss (Einzahlen/Rueckziehen bis hier)
     uint256 public immutable minRaise; // Mindestziel, sonst Refund
     uint256 public immutable maxRaise; // Deckel (Pool-Tiefen-Rechnung, Masterplan §5)
@@ -39,6 +42,7 @@ contract GenesisEscrow is ReentrancyGuard {
     uint256 public constant EXECUTION_DEADLINE = 7 days; // nach windowEnd
     uint256 public constant TRANCHE_COOLDOWN = 10 minutes; // Zeitstueckelung
     uint256 public constant MAX_TRANCHE_BPS = 2000; // max. 20 % des Topfes je Tranche
+    uint256 public constant MIN_TRANCHE_BPS = 200; // min. 2 % des Topfes je Tranche (ausser Rest)
 
     uint256 public totalDeposited;
     uint256 public totalExecuted; // ETH, das bereits in Tranchen verkauft wurde
@@ -63,10 +67,20 @@ contract GenesisEscrow is ReentrancyGuard {
     error RefundMode();
     error NotRefundMode();
     error AlreadyClaimed();
+    error OnlyOperator();
 
-    constructor(address zap_, uint256 windowDuration, uint256 minRaise_, uint256 maxRaise_, uint256 perWalletCap_) {
+    constructor(
+        address zap_,
+        address operator_,
+        uint256 windowDuration,
+        uint256 minRaise_,
+        uint256 maxRaise_,
+        uint256 perWalletCap_
+    ) {
+        require(operator_ != address(0), "operator=0");
         zap = ZapRouter(payable(zap_));
         metf = zap.metf();
+        operator = operator_;
         windowEnd = block.timestamp + windowDuration;
         minRaise = minRaise_;
         maxRaise = maxRaise_;
@@ -100,24 +114,27 @@ contract GenesisEscrow is ReentrancyGuard {
 
     // --- Ausfuehrung: gestueckelt, permissionless ---
 
-    /// @notice Verkauft eine Tranche des Topfes in den Markt (max. 20 %, mit Cooldown).
-    ///         Kann nach Fensterschluss von JEDEM aufgerufen werden. Splits/Minima
-    ///         kommen vom Aufrufer (wie beim ZapRouter) — der globale Schutz ist
-    ///         minShares; eine boese Tranche kann den Topf nicht leeren, nur der
-    ///         Slippage-Schutz einer Tranche versagen (gedeckelt durch MAX_TRANCHE_BPS).
+    /// @notice Verkauft eine Tranche des Topfes in den Markt (2–20 %, mit Cooldown).
+    ///         NUR der Operator (Keeper/Multisig). Splits/Minima liefert der Operator;
+    ///         verfehlt er die Ausfuehrung, greift der Refund-Modus (Depositor-Schutz).
+    ///         Operator-Gating verhindert MEV-Self-Sandwich und Cooldown-Griefing.
     function executeTranche(
         uint256 ethAmount,
         uint256[] calldata ethSplits,
         uint256[] calldata minTokenOut,
         uint256 minShares
     ) external nonReentrant {
+        if (msg.sender != operator) revert OnlyOperator();
         if (block.timestamp < windowEnd) revert WindowOpen();
         if (isRefundMode()) revert RefundMode();
         if (finalized) revert NothingToDo();
         if (block.timestamp < lastTrancheAt + TRANCHE_COOLDOWN) revert WindowOpen();
         uint256 remaining = totalDeposited - totalExecuted;
         uint256 maxTranche = (totalDeposited * MAX_TRANCHE_BPS) / 10_000;
+        uint256 minTranche = (totalDeposited * MIN_TRANCHE_BPS) / 10_000;
+        // Mindestgroesse, ausser es ist der letzte Rest (< minTranche).
         require(ethAmount > 0 && ethAmount <= remaining && ethAmount <= maxTranche, "bad tranche");
+        require(ethAmount >= minTranche || ethAmount == remaining, "tranche too small");
 
         lastTrancheAt = block.timestamp;
         totalExecuted += ethAmount;
@@ -134,14 +151,30 @@ contract GenesisEscrow is ReentrancyGuard {
     // --- Abholen ---
 
     /// @notice Nach vollstaendiger Ausfuehrung: mETF anteilig abholen.
+    /// @dev Rundet die Anteile ab; ein Einzahler, dessen Anteil auf 0 rundet (Staubbetrag),
+    ///      wird trotzdem als abgeholt markiert statt fuer immer zu reverten (Security-Fix).
+    ///      Der Rundungsrest verbleibt als winziger mETF-Bestand im Escrow und ist per
+    ///      rescueStrayToken NICHT abhebbar (mETF ist ausgeschlossen) — er bleibt gesperrt.
     function claimShares() external nonReentrant {
         if (!finalized) revert NothingToDo();
         if (claimed[msg.sender]) revert AlreadyClaimed();
+        require(deposits[msg.sender] > 0, "nothing");
         claimed[msg.sender] = true;
         uint256 shares = (sharesBought * deposits[msg.sender]) / totalDeposited;
-        require(shares > 0, "nothing");
-        IERC20(address(metf)).safeTransfer(msg.sender, shares);
+        if (shares > 0) IERC20(address(metf)).safeTransfer(msg.sender, shares);
         emit SharesClaimed(msg.sender, shares);
+    }
+
+    /// @notice Rettet Korb-Coin-Staub, der durch Zap-Refunds (nicht-bindende Beine) im
+    ///         Escrow gelandet ist, an den Operator. Kann NICHT auf mETF oder ETH angewandt
+    ///         werden — Einzahler-ETH und -Anteile bleiben unberuehrbar. Erst nach Abschluss
+    ///         oder im Refund-Modus, damit es laufende Tranchen nicht stoert.
+    function rescueStrayToken(address token, address to) external nonReentrant {
+        if (msg.sender != operator) revert OnlyOperator();
+        require(token != address(metf), "metf gesperrt");
+        require(finalized || isRefundMode(), "noch aktiv");
+        uint256 bal = IERC20(token).balanceOf(address(this));
+        if (bal > 0) IERC20(token).safeTransfer(to, bal);
     }
 
     /// @notice Refund-Modus: Mindestziel verfehlt ODER Ausfuehrung nicht rechtzeitig

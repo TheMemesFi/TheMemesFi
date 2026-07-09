@@ -52,8 +52,8 @@ contract GenesisEscrowTest is Test {
         boot[0] = 100 ether; boot[1] = 100 ether;
         vault.mint(boot, 0, address(this));
 
-        // Fenster: 72h, min 1 ETH, max 100 ETH, 2 ETH pro Wallet
-        gen = new GenesisEscrow(address(zap), 72 hours, 1 ether, 100 ether, 2 ether);
+        // Fenster: 72h, min 1 ETH, max 100 ETH, 2 ETH pro Wallet; Operator = dieser Test.
+        gen = new GenesisEscrow(address(zap), address(this), 72 hours, 1 ether, 100 ether, 2 ether);
 
         vm.deal(alice, 10 ether);
         vm.deal(bob, 10 ether);
