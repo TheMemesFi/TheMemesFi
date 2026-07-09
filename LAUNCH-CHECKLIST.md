@@ -27,7 +27,7 @@
 - ✅ Layer 3 Ranking + Momentum (aktiviert sich automatisch ab ~14 Tagen Preishistorie)
 - ✅ Layer 4 Social (nur beratend)
 - 🟡 Owner-Check als Flag (bindend wäre Founder-Entscheidung pro Coin)
-- ⬜ Layer 5 24/7-Tripwires (Off-Chain-Dienst; bis dahin Health-Check im Runbook)
+- 🟡 Layer 5 24/7-Tripwires: Detection-Watchdog `scanner/watch.py` fertig (Honeypot/Liquidität/Preis → Quarantäne-Empfehlung, keine Schlüssel). Offen: als Dauerdienst deployen (👤).
 - ⬜ Fork-Honeypot (tiefere Sim) + LP-NFT-Lock (braucht Locker-Registry für 4663)
 
 ## Website

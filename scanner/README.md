@@ -5,7 +5,8 @@ Off-chain automation of the five-layer criteria catalog from [`MASTERPLAN.md`](.
 
 ```
 scanner/
-├── scan.py                  # the scanner (all five layers)
+├── scan.py                  # the scanner (layers 1-4, batch)
+├── watch.py                 # Layer-5 watchdog (24/7 tripwire monitoring, detection-only)
 ├── reports/scan-<date>.json # full machine-readable result per run
 ├── reports/scan-<date>.md   # human report (TOP 5 + rejections per gate)
 └── state/price-history.json # per-run price snapshots (for future momentum)
