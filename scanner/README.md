@@ -90,9 +90,11 @@ the young chain (July 2026) and should be tightened as the chain matures.
 4. **Layer 5 tripwires** — 24/7 monitoring (liquidity pulls, owner actions, price
    collapse ⇒ buy-freeze) is not a batch job; it belongs in a separate always-on watchdog
    process that reuses this file's gate functions.
-5. **"Nativeness" check** — the gates are mechanical; bridged non-meme tokens (e.g.
-   Virtuals Protocol) can pass them. Phase 0 is native-memes-only by founder decision;
-   until a bridged-token detector exists, this is a manual review step.
+5. **"Nativeness" check** — PARTIAL: a curated denylist (`NON_NATIVE_ADDRS` /
+   `NON_NATIVE_SYMBOLS`, e.g. VIRTUAL, PEPE, DOGE) now flags known bridged/multichain
+   tokens and removes them from the basket TOP-5 recommendation (Phase 0 = native-only).
+   Full bridge-provenance detection (creator = bridge/gateway contract) still needs a
+   curated bridge-contract registry for chain 4663 — same gap as LP-NFT-lock.
 
 Note: **momentum (Layer 3)** and **holder concentration (Layer 2)** are now IMPLEMENTED —
 see the "Implemented" section above and the BINDING table.

@@ -76,6 +76,17 @@ GATE_MIN_HOLDERS = 500
 INFRA_SYMBOLS = {"WETH", "USDG", "USDE", "USDC", "USDT", "DAI", "WBTC", "CBBTC", "WSTETH", "WEETH"}
 INFRA_NAME_SUBSTRINGS = ["robinhood token"]  # tokenized stocks: "<Company> • Robinhood Token"
 
+# Nativeness (Phase 0 = native Robinhood-Chain memes only, MASTERPLAN §5 founder decision).
+# The gates are mechanical, so bridged platform/L1 tokens can pass them. Full provenance
+# detection needs a bridge-contract registry for chain 4663 (none public yet — TODO), so
+# for now this is a curated denylist of known non-native tokens + well-known multichain
+# project symbols. A hit is a NON-NATIVE flag that removes the token from the basket TOP-5
+# recommendation (but it still appears in the report, clearly marked).
+NON_NATIVE_ADDRS = {
+    "0xc6911796042b15d7fa4f6cde69e245ddcd3d9c31",  # VIRTUAL — Virtuals Protocol (Base/ETH native)
+}
+NON_NATIVE_SYMBOLS = {"VIRTUAL", "AERO", "BRETT", "TOSHI", "DEGEN", "MOG", "SPX", "PEPE", "SHIB", "DOGE", "WIF", "BONK"}
+
 # ERC-173 owner() and legacy getOwner() selectors for the ownership check.
 SEL_OWNER = "0x8da5cb5b"
 SEL_GET_OWNER = "0x893d20e8"
@@ -183,6 +194,7 @@ def new_token(addr: str) -> dict:
         "gate_fails": [],                # human-readable (German) fail reasons
         "flags": [],                     # advisory warnings (never binding)
         "onchain": {},                   # bytecode/owner check results
+        "native": None,                  # True/False/None (None = presumed, unverified)
         "social": None,                  # layer 4 (advisory)
         "score": None,
         "score_parts": None,
@@ -778,6 +790,25 @@ def fetch_social(tok: dict) -> None:
         tok["flags"].append("Kein DexScreener-Profil (Website/Socials) — beratender Hinweis, nicht bindend")
 
 
+def nativeness_check(tok: dict) -> None:
+    """Phase 0 is native-Robinhood-Chain-memes only. Flags known non-native tokens
+    (bridged platform/L1 tokens that pass the mechanical gates). Curated for now —
+    true bridge-provenance detection needs a bridge-contract registry for 4663.
+    A non-native hit removes the token from the basket TOP-5 recommendation."""
+    addr = (tok["address"] or "").lower()
+    sym = (tok["symbol"] or "").upper()
+    if addr in NON_NATIVE_ADDRS or sym in NON_NATIVE_SYMBOLS:
+        tok["native"] = False
+        tok["flags"].append(
+            f"NICHT-NATIV: '{sym}' ist ein bekanntes Multichain-/Bridged-Projekt — "
+            f"Phase-0-Korb ist native-only, daher aus TOP-5-Empfehlung ausgeschlossen"
+        )
+    else:
+        # Not on the denylist. We cannot cryptographically prove nativeness without a
+        # bridge registry, so this is 'presumed native, unverified provenance'.
+        tok["native"] = None
+
+
 # ------------------------------------------------------------------------- reporting
 
 def _f(x: Any) -> Optional[float]:
@@ -822,7 +853,10 @@ def _ratio(x: Optional[float]) -> str:
 
 def render_markdown(run_ts: str, universe: dict[str, dict], survivors: list[dict],
                     rejected: list[dict]) -> str:
-    top5 = survivors[:5]
+    # Basket recommendation excludes known non-native tokens (Phase 0 native-only).
+    native = [t for t in survivors if t.get("native") is not False]
+    non_native = [t for t in survivors if t.get("native") is False]
+    top5 = native[:5]
     lines: list[str] = []
     a = lines.append
     a(f"# mETF Coin-Scanner — Report {run_ts[:10]}")
@@ -833,10 +867,11 @@ def render_markdown(run_ts: str, universe: dict[str, dict], survivors: list[dict
     a(f"Harte Gates (Etage 2, alle Pflicht): Liquidität ≥ {_usd(GATE_MIN_LIQUIDITY_USD)} · "
       f"FDV ≥ {_usd(GATE_MIN_FDV_USD)} · Pool-Alter ≥ {GATE_MIN_POOL_AGE_DAYS:.0f}d · "
       f"Vol24h/Liq ≤ {GATE_MAX_VOL_LIQ_RATIO:.0f} · Holder ≥ {GATE_MIN_HOLDERS} · "
-      f"kein Infra-/Aktien-Token · Bytecode vorhanden. "
-      f"Owner-Check = Flagge (manueller Review), Honeypot-Sim & LP-Lock = TODO (siehe README).")
+      f"kein Infra-/Aktien-Token · Bytecode vorhanden · Honeypot-Verkaufssim · "
+      f"Halter-Konzentration ≤ {GATE_MAX_TOP_HOLDER_SHARE*100:.0f}%. "
+      f"Owner-Check & Nativeness = Flagge; Fork-Honeypot & LP-NFT-Lock = TODO (siehe README).")
     a("")
-    a("## TOP 5 (Etage 3 — Score-Ranking der Überlebenden)")
+    a("## TOP 5 (Etage 3 — Score-Ranking, native-only für den Korb)")
     a("")
     a("| # | Symbol | Score | Liquidität | FDV | Holder | Vol 24h | Vol/Liq | Alter | Owner | Socials | Adresse |")
     a("|---|--------|-------|-----------|-----|--------|---------|---------|-------|-------|---------|---------|")
@@ -848,9 +883,13 @@ def render_markdown(run_ts: str, universe: dict[str, dict], survivors: list[dict
           f"{_usd(t['fdv_usd'] or t['market_cap_usd'])} | {t['holders']} | {_usd(t['vol24h_usd'])} | "
           f"{_ratio(t['vol_liq_ratio'])} | {age:.1f}d | {owner_s} | {soc} | `{t['address']}` |")
     a("")
-    if len(survivors) > 5:
-        a(f"Weitere Überlebende (Rang 6–{len(survivors)}): "
-          + ", ".join(f"{t['symbol']} ({t['score']:.3f})" for t in survivors[5:]))
+    if len(native) > 5:
+        a(f"Weitere native Überlebende (Rang 6–{len(native)}): "
+          + ", ".join(f"{t['symbol']} ({t['score']:.3f})" for t in native[5:]))
+        a("")
+    if non_native:
+        a("**Aus der Korb-Empfehlung ausgeschlossen (nicht-nativ, Phase 0 = native-only):** "
+          + ", ".join(f"{t['symbol']}" for t in non_native))
         a("")
 
     # Diff against the current Phase-0 basket
@@ -954,10 +993,14 @@ def main() -> int:
     log("[Layer 3] ranking ...")
     rank_survivors(survivors)
 
-    # Layer 4 — social signals (advisory only, survivors only)
-    log("[Layer 4] social signals (advisory) ...")
+    # Layer 4 — social signals (advisory) + nativeness (Phase-0 native-only)
+    log("[Layer 4] social signals (advisory) + nativeness ...")
     for tok in survivors:
         fetch_social(tok)
+        nativeness_check(tok)
+
+    # Basket TOP-5 recommendation excludes known non-native tokens (Phase 0 native-only).
+    native_survivors = [t for t in survivors if t.get("native") is not False]
 
     # State for future momentum computation
     persist_price_history(universe, run_ts)
@@ -976,7 +1019,8 @@ def main() -> int:
         },
         "universe_size": len(universe),
         "survivors": [t["address"] for t in survivors],
-        "top5": [t["address"] for t in survivors[:5]],
+        "top5": [t["address"] for t in native_survivors[:5]],
+        "top5_excludes_non_native": [t["address"] for t in survivors if t.get("native") is False],
         "current_basket": CURRENT_BASKET,
         "tokens": universe,
     }
