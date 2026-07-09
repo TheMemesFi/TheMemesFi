@@ -215,6 +215,32 @@ class DependencyValidatorTest(unittest.TestCase):
         self.assertIn("symlinked directory", result.stderr)
         self.assertIn("contracts/lib/linked", result.stderr)
 
+    def test_rejects_nested_tracked_symlink_inside_locked_dependency(self) -> None:
+        nested = self.dependency_source / "nested"
+        nested.mkdir()
+        symlink_path = nested / "DependencyLink.sol"
+        symlink_path.symlink_to("../Dependency.sol")
+        run("git", "add", "nested/DependencyLink.sol", cwd=self.dependency_source)
+        run("git", "commit", "-m", "add tracked nested symlink", cwd=self.dependency_source)
+        updated_commit = run(
+            "git", "rev-parse", "HEAD", cwd=self.dependency_source
+        ).stdout.strip()
+
+        checkout = self.repository / "contracts/lib/example"
+        run("git", "fetch", "origin", cwd=checkout)
+        run("git", "checkout", updated_commit, cwd=checkout)
+        run("git", "add", "contracts/lib/example", cwd=self.repository)
+        self.manifest["dependencies"][0]["commit"] = updated_commit
+        self._write_lock()
+
+        result = self._validate()
+
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("symlinked file entry", result.stderr)
+        self.assertIn(
+            "contracts/lib/example/nested/DependencyLink.sol", result.stderr
+        )
+
     def test_rejects_dangling_symlink_classified_as_file_name(self) -> None:
         dependency_root = self.repository / "contracts/lib"
         symlink_path = dependency_root / "dangling"

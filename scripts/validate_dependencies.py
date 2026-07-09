@@ -123,10 +123,15 @@ def read_index_gitlinks(repo_root: Path, dependency_root: Path) -> set:
     return gitlinks
 
 
-def find_embedded_checkouts(repo_root: Path, dependency_root: Path) -> set:
+def find_embedded_checkouts(
+    repo_root: Path, dependency_root: Path, allowed_checkout_roots: Optional[set] = None
+) -> set:
     checkouts = set()
     if not dependency_root.is_dir():
         return checkouts
+    allowed_checkout_paths = {
+        repo_root / relative_path for relative_path in (allowed_checkout_roots or set())
+    }
 
     def fail_walk(error: OSError) -> None:
         location = error.filename or str(dependency_root)
@@ -162,8 +167,15 @@ def find_embedded_checkouts(repo_root: Path, dependency_root: Path) -> set:
                 reject_symlink(current_path / file_name, "file entry")
 
             if ".git" in directory_names or ".git" in file_names:
-                checkouts.add(current_path.relative_to(repo_root).as_posix())
-                directory_names[:] = []
+                nested_in_allowed_checkout = any(
+                    current_path != allowed_path
+                    and is_within(current_path, allowed_path)
+                    for allowed_path in allowed_checkout_paths
+                )
+                if not nested_in_allowed_checkout:
+                    checkouts.add(current_path.relative_to(repo_root).as_posix())
+                if ".git" in directory_names:
+                    directory_names.remove(".git")
     except ValidationError:
         raise
     except OSError as exc:
@@ -310,7 +322,9 @@ def validate(lock_path: Path, dependency_root_arg: Path) -> int:
         if is_within((repo_root / path).resolve(), dependency_root)
     }
     dependency_gitlinks = read_index_gitlinks(repo_root, dependency_root)
-    dependency_checkouts = find_embedded_checkouts(repo_root, dependency_root)
+    dependency_checkouts = find_embedded_checkouts(
+        repo_root, dependency_root, locked_paths
+    )
     require_exact_paths("submodules", dependency_submodules, locked_paths)
     require_exact_paths("gitlinks", dependency_gitlinks, locked_paths)
     require_exact_paths("checkouts", dependency_checkouts, locked_paths)
