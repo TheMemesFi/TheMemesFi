@@ -540,9 +540,17 @@ def honeypot_simulation(tok: dict) -> None:
     loss = 1.0 - (sell_out / HONEYPOT_PROBE_WEI)
     detail = f"Roundtrip-Verlust {loss*100:.1f}% (Kauf+Verkauf @ {used_fee/10000:.2f}%)"
     if loss > HONEYPOT_MAX_ROUNDTRIP_LOSS:
-        tok["gates"]["honeypot_sim"] = {"pass": False, "detail": detail + " — überhöhte Steuer"}
-        _gate(tok, "honeypot_sim", False, f"Überhöhte Transfer-Steuer: {loss*100:.1f}% Roundtrip-Verlust")
-        tok["flags"].append(f"Hohe Steuer/Slippage: {loss*100:.1f}% Roundtrip")
+        # High round-trip LOSS is NOT auto-reject: on thin/fragmented v3 liquidity the
+        # quoter overstates loss (verified false positive: ARROW read 38.9% here but is
+        # clean under the fork probe). So flag + require confirmation via the fork test
+        # (contracts/test/HoneypotProbe.t.sol) before any basket decision. Only a SELL
+        # REVERT (above) is a hard reject.
+        tok["gates"]["honeypot_sim"] = {"pass": None,
+            "detail": detail + " — FLAG: Fork-Probe zur Bestätigung nötig (kann Fehlalarm bei dünner v3-Liquidität sein)"}
+        _gate(tok, "honeypot_sim", None, f"Hoher Roundtrip-Verlust {loss*100:.1f}% — Fork-Probe nötig (kein Auto-Reject)")
+        tok["flags"].append(
+            f"Hoher Roundtrip-Verlust {loss*100:.1f}% (Quoter) — mit HoneypotProbe.t.sol bestätigen; "
+            f"kann Fehlalarm bei dünner/fragmentierter v3-Liquidität sein")
     else:
         tok["gates"]["honeypot_sim"] = {"pass": True, "detail": detail}
         _gate(tok, "honeypot_sim", True, detail)

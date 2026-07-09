@@ -28,7 +28,8 @@
 - ✅ Layer 4 Social (nur beratend)
 - 🟡 Owner-Check als Flag (bindend wäre Founder-Entscheidung pro Coin)
 - 🟡 Layer 5 24/7-Tripwires: Detection-Watchdog `scanner/watch.py` fertig (Honeypot/Liquidität/Preis → Quarantäne-Empfehlung, keine Schlüssel). Offen: als Dauerdienst deployen (👤).
-- ⬜ Fork-Honeypot (tiefere Sim) + LP-NFT-Lock (braucht Locker-Registry für 4663)
+- ✅ Fork-Honeypot: `contracts/test/HoneypotProbe.t.sol` (echter Kauf→Transfer→Verkauf auf Chain-Fork; entlastete ARROW als Quoter-Fehlalarm)
+- ⬜ LP-NFT-Lock (braucht Locker-Registry für 4663 — noch nicht existent)
 
 ## Website
 

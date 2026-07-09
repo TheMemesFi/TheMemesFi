@@ -40,7 +40,7 @@ python3 scan.py
 | 2 | Holder count | ≥ 500 | Blockscout |
 | 2 | Not an obvious infra/stock token | symbol denylist (WETH, USDG, USDE, USDC, USDT, DAI, WBTC, …) + name contains "Robinhood Token" (tokenized stocks) | metadata |
 | 2 | Contract bytecode exists | `eth_getCode` non-empty | JSON-RPC (mainnet 4663) |
-| 2 | **Honeypot sell-simulation** — QuoterV2 buy (WETH→token) then sell (token→WETH) at the working fee tier; sell-revert ⇒ reject, round-trip loss > 30% ⇒ reject | via `eth_call` to QuoterV2 `0x33e8…a9e7` | JSON-RPC |
+| 2 | **Honeypot sell-simulation** — QuoterV2 buy then sell at the working fee tier; **sell-revert ⇒ hard reject**. High round-trip loss ⇒ **FLAG only** (confirm with the fork probe — the quoter overstates loss on thin/fragmented v3 liquidity; verified false positive: ARROW read 38.9% but is clean under the fork test) | `eth_call` to QuoterV2 + `contracts/test/HoneypotProbe.t.sol` | JSON-RPC / fork |
 | 2 | **Holder concentration** — largest single non-pool, non-contract EOA share, normalised against on-chain `totalSupply` | ≤ 35% | Blockscout holders + RPC `totalSupply` |
 | 3 | Ranking of survivors: `score = 0.4·pct(liquidity) + 0.3·pct(holders) + 0.3·pct(volume_consistency)` with `volume_consistency = min(vol24h, 2·liquidity)` | percentiles within this run's survivor field | computed |
 
