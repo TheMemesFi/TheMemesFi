@@ -26,8 +26,7 @@ library MeasuredTransfer {
     error BalanceQueryFailed();
     error TokenCallFailed();
 
-    function balanceOf(address token, address account) internal view returns (uint256 value) {
-        bool success;
+    function tryBalanceOf(address token, address account) internal view returns (bool queryable, uint256 value) {
         uint256 returnSize;
         assembly ("memory-safe") {
             let ptr := mload(0x40)
@@ -35,12 +34,18 @@ library MeasuredTransfer {
             mstore(add(ptr, 0x04), account)
             let out := add(ptr, 0x40)
             mstore(out, 0)
-            success := staticcall(BALANCE_OF_GAS, token, ptr, 0x24, out, 0x20)
+            queryable := staticcall(BALANCE_OF_GAS, token, ptr, 0x24, out, 0x20)
             returnSize := returndatasize()
             value := mload(out)
             mstore(0x40, add(ptr, 0x80))
         }
-        if (!success || returnSize != 32) revert BalanceQueryFailed();
+        queryable = queryable && returnSize == 32;
+    }
+
+    function balanceOf(address token, address account) internal view returns (uint256 value) {
+        (bool queryable, uint256 measured) = tryBalanceOf(token, account);
+        if (!queryable) revert BalanceQueryFailed();
+        return measured;
     }
 
     function pull(address token, address from, uint256 requested) internal returns (PullResult memory result) {

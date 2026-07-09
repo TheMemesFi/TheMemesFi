@@ -71,9 +71,12 @@ contract VaultTestToken {
     bool public pushReverts;
     bool public transferGasBurn;
     bool public transferFromGasBurn;
+    bool public balanceReverts;
     bool public balanceGasBurn;
     bool public balanceGasBurnAfterTransfer;
+    bool public malformedBalanceReturn;
     bool public hugeBalanceReturn;
+    uint256 public balanceGasWaste;
     bool public customPullEnabled;
     uint256 public customPullDebit;
     uint256 public customPullCredit;
@@ -97,12 +100,24 @@ contract VaultTestToken {
     }
 
     function balanceOf(address account) external view returns (uint256 value) {
+        if (balanceReverts) revert("balance blocked");
         if (balanceGasBurn) {
             assembly {
                 for {} 1 {} {}
             }
         }
+        uint256 gasWaste = balanceGasWaste;
+        if (gasWaste != 0) {
+            uint256 startGas = gasleft();
+            while (startGas - gasleft() < gasWaste) {}
+        }
         value = _balances[account];
+        if (malformedBalanceReturn) {
+            assembly ("memory-safe") {
+                mstore(0, value)
+                return(0, 0x1f)
+            }
+        }
         if (hugeBalanceReturn) {
             assembly ("memory-safe") {
                 mstore(0, value)
@@ -153,12 +168,24 @@ contract VaultTestToken {
         balanceGasBurn = status;
     }
 
+    function setBalanceReverts(bool status) external {
+        balanceReverts = status;
+    }
+
     function setBalanceGasBurnAfterTransfer(bool status) external {
         balanceGasBurnAfterTransfer = status;
     }
 
     function setHugeBalanceReturn(bool status) external {
         hugeBalanceReturn = status;
+    }
+
+    function setMalformedBalanceReturn(bool status) external {
+        malformedBalanceReturn = status;
+    }
+
+    function setBalanceGasWaste(uint256 amount) external {
+        balanceGasWaste = amount;
     }
 
     function setCustomPull(bool enabled, uint256 debit, uint256 credit, uint256 senderIncrease) external {
@@ -622,8 +649,26 @@ contract BasketVaultBootstrapTest is BasketVaultTestBase {
         for (uint256 i; i < 5; ++i) {
             uint256 actual = coins[i].balanceOf(address(vault));
             assertLe(vault.VIRTUAL_ASSET() * 1e12, actual);
+            assertEq(vault.accountedBalance(address(coins[i])), actual);
         }
         assertLe(vault.VIRTUAL_SHARES() * 1e12, metf.totalSupply());
+    }
+
+    function test_BootstrapRemainsFailClosedWhenConstituentIsUnqueryable() public {
+        uint256[5] memory amounts = _amounts(10 ether, 20 ether, 30 ether, 40 ether, 50 ether);
+        coins[2].setBalanceReverts(true);
+
+        vm.prank(address(genesisEndpoint));
+        vm.expectRevert(MeasuredTransfer.BalanceQueryFailed.selector);
+        vault.bootstrap(amounts);
+
+        coins[2].setBalanceReverts(false);
+        assertFalse(vault.bootstrapped());
+        assertEq(metf.totalSupply(), 0);
+        for (uint256 i; i < 5; ++i) {
+            assertEq(coins[i].balanceOf(address(vault)), 0);
+            assertEq(vault.accountedBalance(address(coins[i])), 0);
+        }
     }
 
     function test_BootstrapRejectsVaultCreditAboveGenesisDebit() public {
