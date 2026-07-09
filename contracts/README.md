@@ -10,16 +10,17 @@ Solidity-Code für mETF. Zielchain: Robinhood Chain (Testnet 46630 / Mainnet 466
 |-------|--------|-------|
 | `src/METF.sol` | ✅ + Tests | Der Index-Token. Mint/Burn nur durch den Vault, sonst bewusst leer. |
 | `src/BasketVault.sol` | ✅ + Tests | Der Tresor. Fester Korb, In-Kind Mint/Redeem, Virtual/Dead Shares, balanceOf-Delta, try/catch-Redeem mit Claim-Registry, Quarantäne-Freeze, Circuit Breaker. |
-| `src/ZapRouter.sol` | ⏳ TODO | „Mit ETH in einem Klick" über Uniswap v4 (braucht v4-periphery). |
-| `src/FeeHook.sol` | ⏳ TODO | v4-Hook: Block-Sniper-Decay + fester Fee-Sink + Circuit Breaker. KEINE NAV-Logik in v1. |
-| `src/GenesisEscrow.sol` | ⏳ TODO | 72h-Einzahlfenster mit Rückzieh-/Refund-Pfad. |
+| `src/ZapRouter.sol` | ✅ + Tests + **Fork-Test gegen echte Chain** | Ein-Klick-Kauf/-Verkauf über Uniswap v2/v3 (SwapRouter02 + V2Router). Router verwahrt nie Nutzergelder; eingefrorene Beine → collectDeferred. |
+| `src/FeeHook.sol` | ⏳ TODO (nächster Schritt) | v4-Hook für UNSEREN mETF/ETH-Pool: Block-Sniper-Decay + fester Fee-Sink + Circuit Breaker. KEINE NAV-Logik in v1. |
+| `src/GenesisEscrow.sol` | ✅ + Tests | 72h-Fenster: Rückzieh-Recht, Min-Ziel/Stillstand → Refund-Modus, TWAP-Tranchen (max 20 %, Cooldown), permissionless, gleicher Kurs für alle. |
 
 ## Befehle
 
 ```bash
 export PATH="$HOME/.foundry/bin:$PATH"   # falls forge nicht im PATH ist
 forge build          # kompilieren
-forge test -vv       # Tests (aktuell 8, alle grün)
+forge test -vv       # Unit-Tests (23, alle grün)
+RUN_FORK=true forge test --match-contract ForkTest -vv   # Fork-Test gegen echte Chain (1, grün: Roundtrip 0.1 ETH -> mETF -> 0.098 ETH am echten CASHCAT-Pool)
 ```
 
 ## Setup nach frischem `git clone`
@@ -34,6 +35,16 @@ git clone --depth 1 https://github.com/foundry-rs/forge-std        lib/forge-std
 
 (Wenn du den Ordner nur **kopierst** statt klonst, ist `lib/` schon da — nichts zu tun.)
 
+## Wichtige Adressen (Robinhood Chain, verifiziert 09.07.2026)
+
+- SwapRouter02 (v3): `0xCaf681a66D020601342297493863E78C959E5cb2`
+- V2Router02: `0x89e5DB8B5aA49aA85AC63f691524311AEB649eba`
+- UniversalRouter: `0x8876789976decbfcbbbe364623c63652db8c0904` · QuoterV2: `0x33e885ed0ec9bf04ecfb19341582aadcb4c8a9e7`
+- WETH9: `0x0Bd7D308f8E1639FAb988df18A8011f41EAcAD73` · v4 PoolManager: `0x8366a39cc670b4001a1121b8f6a443a643e40951`
+- CASHCAT: `0x020bfC650A365f8BB26819deAAbF3E21291018b4` (v3, 1%-Pool)
+
+Hinweis: Die Meme-Pools der Chain sind v3/v2 — v4 nutzen wir nur für unseren eigenen mETF/ETH-Pool (FeeHook).
+
 ## Nächster Schritt
 
-`ZapRouter.sol` gegen den v4 PoolManager `0x8366a39cc670b4001a1121b8f6a443a643e40951`, dann Fork-Tests gegen Mainnet-Pools und Deploy aufs Testnet (46630).
+`FeeHook.sol` (v4, Block-Sniper-Decay + Circuit Breaker) für den eigenen Pool, dann Deploy-Skript + Testnet (46630).
