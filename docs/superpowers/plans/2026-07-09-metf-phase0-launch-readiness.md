@@ -256,7 +256,8 @@ feat: enforce proportional five-asset vault accounting
 **Files:**
 - Create: contracts/test/mocks/AdversarialTokens.sol
 - Create: contracts/test/adversarial/BasketVaultAdversarial.t.sol
-- Replace: contracts/test/invariant/SystemInvariant.t.sol
+- Create: contracts/test/invariant/SystemInvariant.t.sol
+- Delete after coverage migration: contracts/test/VaultInvariant.t.sol
 - Modify: contracts/foundry.toml
 
 **Interfaces:**
@@ -265,7 +266,7 @@ feat: enforce proportional five-asset vault accounting
 
 - [ ] **Step 1: Add hostile token models**
 
-Include fee-on-transfer, false-return, no-return, malformed-return, sender blacklist, recipient blacklist, positive rebase, negative rebase, paused token and callback/reentrancy token.
+Include inbound/outbound fee-on-transfer through 100 percent, false-return, no-return, malformed/oversized/gas-burning return and balance data, partial/zero/surcharge debit, permanent transfer maximum, sender/receiver blacklist, positive/negative rebase, donation, pause and callback/reentrancy behavior. Every configured branch needs deterministic observable evidence; probabilistic fuzz selection alone is insufficient.
 
 - [ ] **Step 2: Add adversarial assertions**
 
@@ -273,17 +274,19 @@ Assert no phantom shares, no double claim, no fixed-claim seniority, one failed 
 
 - [ ] **Step 3: Replace the vacant invariant harness**
 
-Bootstrap in setUp as the authorized Genesis actor. Handlers must record successful actions rather than swallowing every revert. Invariants assert supply is positive, each required ghost counter is non-zero, per-token ownership units equal live mETF supply plus total deferred units, successful redeem/claim operations never reduce asset-per-unit through rounding, virtualized mint rates never decrease, and METF supply/accounting remain consistent.
+Bootstrap in setUp as the authorized Genesis actor. Deterministically prime real successful mint, healthy redeem, one-leg deferred redeem with four healthy payments and selected-unit claim paths before randomized calls. Handlers record counters only after exact postconditions; expected Vault reverts may be contained, but the handler itself runs with `fail_on_revert = true`. Independent ghost supply and per-token `Q_i` transitions, complete Genesis/Lock/actor balance sums, and complete per-owner Deferred-Unit sums must match chain state. Exact mulDiv formulas and overflow-safe 512-bit rate comparisons prove that redeem/claim rounding never reduces remaining asset-per-unit and virtualized mint rates never decrease. Donation and slash actions change only assets and are checked as explicit exogenous transitions.
 
 - [ ] **Step 4: Run required depth**
 
 ~~~bash
 cd contracts
-FOUNDRY_FUZZ_RUNS=10000 forge test --match-path 'test/adversarial/*.t.sol' -vv
-FOUNDRY_INVARIANT_RUNS=500 FOUNDRY_INVARIANT_DEPTH=128 forge test --match-path 'test/invariant/*.t.sol' -vv
+FOUNDRY_PROFILE=task4_adversarial \
+  forge test --force --match-path 'test/adversarial/*.t.sol' --summary
+FOUNDRY_PROFILE=task4_invariant \
+  forge test --force --match-path 'test/invariant/*.t.sol' -vv
 ~~~
 
-Expected: all tests pass and the invariant call table contains successful bootstrap, mint, redeem and claim actions.
+The isolated profiles compile the real production Vault without the not-yet-migrated legacy consumers. Expected: both adversarial fuzz functions run 10,000 cases each; all four invariants pass 500 runs at depth 128 with `fail_on_revert = true`; the call table contains only the six explicit handler actions, each with non-zero calls and zero handler reverts.
 
 - [ ] **Step 5: Commit**
 
