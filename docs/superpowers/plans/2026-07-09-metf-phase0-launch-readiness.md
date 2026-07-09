@@ -190,6 +190,7 @@ feat: add terminal fee collector and liquidity lock
 - Modify: contracts/src/METF.sol
 - Replace: contracts/src/BasketVault.sol
 - Create: contracts/src/libraries/MeasuredTransfer.sol
+- Replace or delete after coverage migration: contracts/test/BasketVault.t.sol
 - Create: contracts/test/unit/BasketVaultBootstrap.t.sol
 - Create: contracts/test/unit/BasketVaultMintRedeem.t.sol
 - Create: contracts/test/unit/BasketVaultGuardian.t.sol
