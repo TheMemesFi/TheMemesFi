@@ -173,6 +173,33 @@ class DependencyValidatorTest(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("not locked", result.stderr)
 
+    def test_rejects_unlocked_index_gitlink_without_gitmodules_entry(self) -> None:
+        hidden_path = "contracts/lib/hidden-gitlink"
+        run(
+            "git",
+            "update-index",
+            "--add",
+            "--cacheinfo",
+            "160000,{},{}".format(self.commit, hidden_path),
+            cwd=self.repository,
+        )
+
+        result = self._validate()
+
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("gitlinks under dependency root are not locked", result.stderr)
+        self.assertIn(hidden_path, result.stderr)
+
+    def test_rejects_unlocked_embedded_git_checkout(self) -> None:
+        hidden_checkout = self.repository / "contracts/lib/hidden/checkout"
+        self._init_repository(hidden_checkout)
+
+        result = self._validate()
+
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("checkouts under dependency root are not locked", result.stderr)
+        self.assertIn("contracts/lib/hidden/checkout", result.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()

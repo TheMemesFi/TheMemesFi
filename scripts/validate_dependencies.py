@@ -3,6 +3,7 @@
 
 import argparse
 import json
+import os
 import re
 import subprocess
 import sys
@@ -104,6 +105,61 @@ def is_within(path: Path, root: Path) -> bool:
     except ValueError:
         return False
     return True
+
+
+def read_index_gitlinks(repo_root: Path, dependency_root: Path) -> set:
+    dependency_root_relative = dependency_root.relative_to(repo_root).as_posix()
+    result = run_git(
+        ("ls-files", "--stage", "-z", "--", dependency_root_relative), repo_root
+    )
+    gitlinks = set()
+    for record in result.stdout.split("\0"):
+        if not record:
+            continue
+        metadata, path = record.split("\t", 1)
+        if metadata.split(None, 1)[0] == "160000":
+            gitlinks.add(path)
+    return gitlinks
+
+
+def find_embedded_checkouts(repo_root: Path, dependency_root: Path) -> set:
+    checkouts = set()
+    if not dependency_root.is_dir():
+        return checkouts
+
+    for current, directory_names, file_names in os.walk(
+        str(dependency_root), followlinks=False
+    ):
+        current_path = Path(current)
+        if ".git" in directory_names or ".git" in file_names:
+            checkouts.add(current_path.relative_to(repo_root).as_posix())
+            directory_names[:] = []
+            continue
+
+        retained_directories = []
+        for directory_name in directory_names:
+            child = current_path / directory_name
+            if child.is_symlink() and (child / ".git").exists():
+                checkouts.add(child.relative_to(repo_root).as_posix())
+            else:
+                retained_directories.append(directory_name)
+        directory_names[:] = retained_directories
+    return checkouts
+
+
+def require_exact_paths(kind: str, actual_paths: set, locked_paths: set) -> None:
+    unlocked = sorted(actual_paths - locked_paths)
+    if unlocked:
+        raise ValidationError(
+            "{} under dependency root are not locked: {}".format(
+                kind, ", ".join(unlocked)
+            )
+        )
+    missing = sorted(locked_paths - actual_paths)
+    if missing:
+        raise ValidationError(
+            "locked dependencies are not {}: {}".format(kind, ", ".join(missing))
+        )
 
 
 def validate_license(repo_root: Path) -> None:
@@ -229,16 +285,11 @@ def validate(lock_path: Path, dependency_root_arg: Path) -> int:
         for path in submodules
         if is_within((repo_root / path).resolve(), dependency_root)
     }
-    unlocked = sorted(dependency_submodules - locked_paths)
-    if unlocked:
-        raise ValidationError(
-            "submodules under dependency root are not locked: {}".format(", ".join(unlocked))
-        )
-    missing = sorted(locked_paths - dependency_submodules)
-    if missing:
-        raise ValidationError(
-            "locked dependencies are not submodules: {}".format(", ".join(missing))
-        )
+    dependency_gitlinks = read_index_gitlinks(repo_root, dependency_root)
+    dependency_checkouts = find_embedded_checkouts(repo_root, dependency_root)
+    require_exact_paths("submodules", dependency_submodules, locked_paths)
+    require_exact_paths("gitlinks", dependency_gitlinks, locked_paths)
+    require_exact_paths("checkouts", dependency_checkouts, locked_paths)
 
     print("validated {} pinned dependencies".format(len(dependencies)))
     return 0
