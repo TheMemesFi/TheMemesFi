@@ -137,18 +137,16 @@ contract ZapRouterTest is Test {
         dex.setRate(address(arrow), 500 ether);
         dex.setRate(address(frz), 2000 ether);
 
-        // Vault bootstrappen (Alice direkt, im Kurs-Verhaeltnis 1:1:1 ETH-Wert)
-        cashcat.mint(alice, 1000 ether);
-        arrow.mint(alice, 500 ether);
-        frz.mint(alice, 2000 ether);
-        vm.startPrank(alice);
+        // Vault bootstrappen — nur der Owner (address(this)) darf das (Security-Fix).
+        cashcat.mint(address(this), 1000 ether);
+        arrow.mint(address(this), 500 ether);
+        frz.mint(address(this), 2000 ether);
         cashcat.approve(address(vault), type(uint256).max);
         arrow.approve(address(vault), type(uint256).max);
         frz.approve(address(vault), type(uint256).max);
         uint256[] memory boot = new uint256[](3);
         boot[0] = 1000 ether; boot[1] = 500 ether; boot[2] = 2000 ether;
-        vault.mint(boot, 0, alice);
-        vm.stopPrank();
+        vault.mint(boot, 0, address(this));
 
         vm.deal(bob, 100 ether);
     }

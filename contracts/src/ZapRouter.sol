@@ -93,6 +93,14 @@ contract ZapRouter is ReentrancyGuard, Ownable {
     ///         wieder transferierbar ist.
     mapping(address => mapping(address => uint256)) public deferredOwed;
 
+    /// @notice Coins, die der Router aktuell FUER aufgeschobene Ansprueche verwahrt (via
+    ///         collectDeferred aus dem Vault gezogen, aber noch nicht an alle Nutzer
+    ///         ausgezahlt). Diese Bestaende werden von zapIn/zapOut NIE mitverkauft/verschickt —
+    ///         sonst koennte ein Nutzer den geparkten Anteil eines anderen abgreifen
+    ///         (Security-Fix). Reserve, die vom "der Router verwahrt sonst nichts"-Prinzip
+    ///         ausgenommen ist.
+    mapping(address => uint256) public deferredInventory;
+
     event ZappedIn(address indexed user, uint256 ethIn, uint256 shares);
     event ZappedOut(address indexed user, uint256 shares, uint256 ethOut);
     event RouteSet(address indexed token, Venue venue, uint24 v3Fee);
@@ -150,17 +158,15 @@ contract ZapRouter is ReentrancyGuard, Ownable {
 
         shares = vault.mint(received, minShares, msg.sender);
 
-        // Vault-Refunds (nicht-bindende Beine) und etwaige Reste an den Nutzer durchreichen —
-        // der Router behaelt nichts.
+        // Vault-Refunds (nicht-bindende Beine) an den Nutzer durchreichen — aber NUR das,
+        // was ueber der deferred-Reserve liegt (fremd verwahrte Coins nie mitverschicken).
         for (uint256 i; i < n; ++i) {
-            uint256 bal = IERC20(tokens[i]).balanceOf(address(this));
-            if (bal > 0) IERC20(tokens[i]).safeTransfer(msg.sender, bal);
+            uint256 free = IERC20(tokens[i]).balanceOf(address(this)) - deferredInventory[tokens[i]];
+            if (free > 0) IERC20(tokens[i]).safeTransfer(msg.sender, free);
         }
-        if (address(this).balance > 0) {
-            (bool ok,) = msg.sender.call{value: address(this).balance}("");
-            require(ok, "eth refund failed");
-        }
-
+        // KEIN Voll-Balance-ETH-Refund mehr: die Swaps verbrauchen exakt ethSplits (Summe =
+        // msg.value), es bleibt kein ETH-Rest. Ein Voll-Balance-Push war per 1-Wei-Spende
+        // front-runbar und konnte die Genesis-Ausfuehrung blockieren (Security-Fix).
         emit ZappedIn(msg.sender, msg.value, shares);
     }
 
@@ -177,30 +183,37 @@ contract ZapRouter is ReentrancyGuard, Ownable {
 
         IERC20(address(metf)).safeTransferFrom(msg.sender, address(this), shares);
 
-        // Claim-Stand vor dem Redeem merken, um Aufschub-Deltas dem Nutzer zuzuordnen.
+        // Bestaende VOR dem Redeem merken (Coin-Claims + Token-Balances + WETH), damit wir
+        // ausschliesslich das verarbeiten, was DIESER Aufruf erzeugt — und die deferred-
+        // Reserve anderer Nutzer nie mitverkaufen (Security-Fix).
         uint256[] memory claimBefore = new uint256[](n);
+        uint256[] memory balBefore = new uint256[](n);
         for (uint256 i; i < n; ++i) {
             claimBefore[i] = vault.claimable(address(this), tokens[i]);
+            balBefore[i] = IERC20(tokens[i]).balanceOf(address(this));
         }
+        uint256 wethBefore = weth.balanceOf(address(this));
 
         uint256[] memory zeros = new uint256[](n);
         vault.redeem(shares, zeros, address(this));
 
         for (uint256 i; i < n; ++i) {
-            // Aufgeschobene Beine dem Nutzer gutschreiben.
+            // Aufgeschobene Beine dem Nutzer gutschreiben (bleibt im Vault reserviert).
             uint256 deferredDelta = vault.claimable(address(this), tokens[i]) - claimBefore[i];
             if (deferredDelta > 0) {
                 deferredOwed[msg.sender][tokens[i]] += deferredDelta;
                 emit DeferredRecorded(msg.sender, tokens[i], deferredDelta);
             }
-            // Erhaltene Coins zu WETH verkaufen.
-            uint256 bal = IERC20(tokens[i]).balanceOf(address(this));
-            if (bal > 0) _swapTokenForWeth(tokens[i], bal);
+            // NUR den in diesem Aufruf zugeflossenen Betrag verkaufen (Delta), nicht die
+            // gesamte Balance (die fremde deferred-Reserve enthalten kann).
+            uint256 gained = IERC20(tokens[i]).balanceOf(address(this)) - balBefore[i];
+            if (gained > 0) _swapTokenForWeth(tokens[i], gained);
         }
 
-        uint256 wethBal = weth.balanceOf(address(this));
-        weth.withdraw(wethBal);
-        ethOut = address(this).balance;
+        // Nur das in diesem Aufruf erzeugte WETH auszahlen.
+        uint256 wethGained = weth.balanceOf(address(this)) - wethBefore;
+        weth.withdraw(wethGained);
+        ethOut = wethGained;
         if (ethOut < minEthOut) revert SlippageEthOut();
 
         (bool ok,) = msg.sender.call{value: ethOut}("");
@@ -214,17 +227,21 @@ contract ZapRouter is ReentrancyGuard, Ownable {
         uint256 owed = deferredOwed[msg.sender][token];
         if (owed == 0) revert NothingDeferred();
 
-        // Falls der Vault-Anspruch des Routers noch offen ist: erst einsammeln.
-        if (vault.claimable(address(this), token) > 0) {
+        // Der Vault-Anspruch des Routers aggregiert die aufgeschobenen Anteile ALLER Nutzer.
+        // Beim ersten Abholen ziehen wir den vollen Aggregat-Betrag in die deferred-Reserve;
+        // ausgezahlt wird pro Nutzer aber NUR sein eigener owed-Betrag (Security-Fix gegen
+        // Ueber-Bezug + Diebstahl fremder Anteile).
+        uint256 vaultClaim = vault.claimable(address(this), token);
+        if (vaultClaim > 0) {
             vault.claim(token);
+            deferredInventory[token] += vaultClaim;
         }
-        uint256 bal = IERC20(token).balanceOf(address(this));
-        uint256 amount = owed <= bal ? owed : bal;
-        require(amount > 0, "not claimable yet");
+        require(deferredInventory[token] >= owed, "not claimable yet");
 
-        deferredOwed[msg.sender][token] = owed - amount;
-        IERC20(token).safeTransfer(msg.sender, amount);
-        emit DeferredCollected(msg.sender, token, amount);
+        deferredOwed[msg.sender][token] = 0;
+        deferredInventory[token] -= owed;
+        IERC20(token).safeTransfer(msg.sender, owed);
+        emit DeferredCollected(msg.sender, token, owed);
     }
 
     // --- Intern: Handelsbeine ---
