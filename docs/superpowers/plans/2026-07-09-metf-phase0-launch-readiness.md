@@ -196,17 +196,20 @@ feat: add terminal fee collector and liquidity lock
 - Create: contracts/test/unit/BasketVaultGuardian.t.sol
 
 **Interfaces:**
+- Produces: BasketVault constructor with immutable systemCommitment over chain, five system addresses and runtime codehashes
 - Produces: BasketVault.configureSystem(address metf,address genesisEscrow,address liquidityLock)
 - Produces: BasketVault.bootstrap(uint256[5] maxAmounts)
 - Produces: BasketVault.mint(uint256[5] maxAmounts,uint256 minShares,address receiver)
-- Produces: BasketVault.redeem(uint256 shares,uint256[5] minAmounts,address receiver)
+- Produces: BasketVault.redeem(uint256 shares,uint256[5] minAmounts,address assetReceiver,address claimOwner)
 - Produces: BasketVault.claim(address token,address receiver,uint256 minNetAmount)
+- Produces: BasketVault.claimUnits(address user,address token) returns uint256
+- Produces: BasketVault.totalClaimUnits(address token) returns uint256
 - Produces: BasketVault.previewMint(uint256[5] received)
 - Produces: BasketVault.previewRedeem(uint256 shares)
 
 - [ ] **Step 1: Write bootstrap failures first**
 
-Tests prove exactly five unique immutable constituents, one-shot setup binds METF, GenesisEscrow and LiquidityLock then deletes setup authority, only that finalized Genesis address can bootstrap, a second bootstrap fails, every leg must arrive non-zero, virtualAsset/actualBalance and virtualShares/realSupply are at most 1e-12, real totalSupply equals 1e27 and exactly 1,000,000 base units are minted to LiquidityLock while the rest goes only to GenesisEscrow.
+Tests prove exactly five unique immutable constituents, the constructor commitment pre-binds the complete chain/address/runtime-codehash graph, one-shot setup verifies that commitment plus reciprocal getters and then deletes setup authority, only that finalized Genesis address can bootstrap, a second bootstrap fails, every leg must arrive non-zero, virtualAsset/actualBalance and virtualShares/realSupply are at most 1e-12, real totalSupply equals 1e27 and exactly 1,000,000 base units are minted to LiquidityLock while the rest goes only to GenesisEscrow. Bootstrap rechecks committed codehashes and exact final balances before minting supply.
 
 - [ ] **Step 2: Run and observe failure**
 
@@ -217,15 +220,15 @@ forge test --match-contract BasketVaultBootstrapTest -vv
 
 - [ ] **Step 3: Implement measured transfers and bootstrap**
 
-MeasuredTransfer records vault balance before and after each low-level transfer/transferFrom. It treats empty return data and the exact word 1 as syntactically acceptable, but accounting always follows the observed delta. Bootstrap mints no supply until all five positive deltas are known.
+MeasuredTransfer records sender debit, Vault credit and recipient credit around each low-level transfer/transferFrom. It caps token-call gas, balance-query gas and copied return data to prevent gas/returndata bombs; return data is diagnostic only. Pulls require 0 < Vault credit <= sender debit <= requested; ambiguous balance increases revert. Redeem attempts each push through a gas-bounded only-self subcall so a hostile leg can revert locally and become a full claim. Outbound Vault debit is the fulfilled obligation while recipient credit is the disclosed net amount and must satisfy minNet. Every asset-moving entry point shares one reentrancy guard.
 
 - [ ] **Step 4: Write mint/redeem and claim failures**
 
-Tests use Math.mulDiv rounding explicitly. Mint shares are the minimum over five effective ratios using actual assets plus one virtual base unit and real supply plus one virtual base share. Non-binding excess is returned by measured delta. Redeem snapshots free balances and supply before burn and computes floor(freeBalance * shares / supply). Vault debit and recipient credit are both measured; minAmounts and minNetAmount apply to recipient credit. A failed or zero-delta leg creates one reserved claim; a partial debit reserves only the undebited remainder, and a debit above entitlement reverts atomically.
+Tests use Math.mulDiv rounding explicitly. For token i, define ownership units `Q_i = real mETF supply + totalClaimUnits_i`; every live mETF base unit and every deferred Claim-Unit owns the same fraction of that token's measured Vault balance. Mint shares are the minimum over five effective ratios using `Q_i + virtualShares` and actual assets plus one virtual base unit. Non-binding excess is returned by measured delta. Mint and previewMint remain fail-closed while any live balance is unqueryable, but an abandoned dust claim cannot permanently block mint. Before each multi-asset operation all five queryable real balances are snapshotted; immediately before return/mint every required final balance must equal its snapshot plus measured net input or minus measured debit, preventing cross-token callback/rebase drift. Redeem computes `floor(balance_i * shares / Q_i)`. A leg succeeds only when the isolated call measures the exact requested Vault debit; any failed, zero, partial, sender-surcharge, unqueryable or gas-hostile leg rolls its token call back and converts the burned mETF shares 1:1 into per-token Claim-Units. Asset receiver and claim owner are separate so Zap successes can reach the Router while failed-leg units belong directly to the user.
 
 - [ ] **Step 5: Implement the permanent vault math**
 
-Use fixed-size arrays for every five-leg public method. Reject a mint whenever any required leg rounds to zero. Claims reduce reserved only by the actual vault debit and leave any unpaid remainder claimable.
+Use fixed-size arrays for every five-leg public method. Reject a mint whenever any required leg rounds to zero. A claim quotes `floor(liveBalance_i * userUnits / Q_i)`, requires a non-zero quote and exact measured Vault debit inside the isolated self-call, then destroys all paid units. Failed or partial claims preserve every unit atomically. Positive and negative rebases, donations and cross-callback balance changes therefore accrue proportionally to current holders and deferred claimants; no fixed nominal or senior claim bucket exists.
 
 - [ ] **Step 6: Add bounded Guardian behavior**
 
@@ -262,11 +265,11 @@ Include fee-on-transfer, false-return, no-return, malformed-return, sender black
 
 - [ ] **Step 2: Add adversarial assertions**
 
-Assert no phantom shares, no double claim, reserved never exceeds measured vault balance unless a negative rebase is explicitly surfaced as insolvency, one failed leg never loses the other four and donations cannot increase donor redemption beyond donated value.
+Assert no phantom shares, no double claim, no fixed-claim seniority, one failed leg never loses the other four, and donations cannot increase the donor's redemption beyond donated value. Positive/negative rebases must change mETF holders and deferred Claim-Units pro rata; claim order may differ only by bounded floor dust.
 
 - [ ] **Step 3: Replace the vacant invariant harness**
 
-Bootstrap in setUp as the authorized Genesis actor. Handlers must record successful actions rather than swallowing every revert. Invariants assert supply is positive, each required ghost counter is non-zero, sum(free plus reserved) never exceeds actual balances and METF supply/accounting remain consistent.
+Bootstrap in setUp as the authorized Genesis actor. Handlers must record successful actions rather than swallowing every revert. Invariants assert supply is positive, each required ghost counter is non-zero, per-token ownership units equal live mETF supply plus total deferred units, successful redeem/claim operations never reduce asset-per-unit through rounding, virtualized mint rates never decrease, and METF supply/accounting remain consistent.
 
 - [ ] **Step 4: Run required depth**
 

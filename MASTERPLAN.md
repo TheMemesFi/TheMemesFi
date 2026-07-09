@@ -46,7 +46,7 @@ mETF = Anteilsschein am Vault. Zwei Türen raus: (1) auf Uniswap verkaufen, (2) 
 - Marktpreis und Korbwert sind **zwei Zahlen, die durch Arbitrage in einem Band gekoppelt sind**. Bandbreite = Kosten eines Einlöse-Roundtrips (Gas + Fees + Verkaufs-Slippage in den Meme-Pools).
 - Normalbetrieb: Band eng (unter 1–2 %). **In Panik weitet es sich** — wer eine Cap-große Position auf einmal in dünne Pools drückt, realisiert deutlich unter Spot; zudem drücken Arbitrage-Zyklen den Korbwert selbst (reflexiv).
 - Korrekte Aussage: **„Der Preis kann nicht dauerhaft und deutlich unter den einlösbaren Gegenwert fallen — aber der einlösbare Gegenwert hängt von Pool-Tiefe und Verkaufsdruck ab."** Verboten als Marketing: „nie unter Korbwert", „kein Panik-Abschlag", „eine Zahl, nicht zwei".
-- Ausnahmefälle existieren (Review): Quarantäne-Freeze, eingefrorener Einzel-Coin (try/catch-Redeem), Circuit Breaker, Sequencer-Ausfall. **Partial-Redeem-Semantik muss im Contract definiert werden:** Wird ein Coin übersprungen, erhält der Redeemer für diesen Anteil einen Claim (nachträglich abholbar), keine stillschweigende Enteignung.
+- Ausnahmefälle existieren (Review): Quarantäne-Freeze, eingefrorener Einzel-Coin (try/catch-Redeem), Circuit Breaker, Sequencer-Ausfall. Wird ein Coin übersprungen, erhält der Redeemer **anteilsbasierte Claim-Units** für genau diesen Coin, keine stillschweigende Enteignung und keinen veralteten fixen Coin-Betrag. Pro Coin gilt dauerhaft `Eigentums-Units = umlaufende mETF + offene Claim-Units`; Rebase, Donation, Gewinn und Verlust treffen beide Gruppen proportional, bis Coins den Vault tatsächlich verlassen.
 
 ### Exit-Liquidität
 Kommt aus den Pools der Korb-Coins. Regel (Einheiten-Fix): **Dollar-Bestand des Vaults in Coin i ≤ TWAL_i / 4** (Absolut-Cap, keine „Gewichts"-Regel). Konsequenz: Die Vault-Größe ist durch die Pool-Tiefen gedeckelt — **vor dem Genesis-Ziel prüfen:** ein 500k-$-Vault braucht ≥ 500k $ zeitgewichtete Tiefe in JEDEM Korb-Pool. Vollausstieg einer Cap-großen Position kostet zweistellige Prozent-Slippage — ehrlich kommunizieren.
@@ -91,7 +91,7 @@ Kommt aus den Pools der Korb-Coins. Regel (Einheiten-Fix): **Dollar-Bestand des 
 
 ### Contracts v1 (Review-Anpassungen fett)
 1. **mETF Token** — ERC-20, Mint/Burn nur Vault.
-2. **BasketVault** — In-Kind-Mint/Redeem; Virtual Shares + tote Start-Shares; balanceOf-Delta-Messung; Quarantäne = **nur Kauf-Freeze** (kein Auto-Verkauf); try/catch-Redeem **mit Claim-Registry für übersprungene Coins**.
+2. **BasketVault** — In-Kind-Mint/Redeem; Virtual Shares + tote Start-Shares; balanceOf-Delta-Messung; Quarantäne = **nur Kauf-Freeze** (kein Auto-Verkauf); try/catch-Redeem **mit pro Coin anteilsbasierter Claim-Unit-Registry für übersprungene Coins**. Es gibt keine nominal reservierten Senior-Claims: Ein fehlgeschlagenes Leg wandelt die verbrannten mETF-Units 1:1 in Claim-Units dieses Coins um; Claim-Auszahlung und spätere Mints verwenden denselben per-Coin Nenner.
 3. **ZapRouter** — Toleranzband, globales minSharesOut, Kosten als eine Zahl, Größen-Caps.
 4. **FeeHook v1 — OHNE NAV-Logik (Review-Fix):** Block-Sniper-Decay + fester Fee-Sink (Fees akkumulieren als ETH-Reserve im Vault; Verwendung = spätere, klar kommunizierte Entscheidung). Der NAV-abhängige Fee-Schalter (Buyback unter NAV / Korbkauf über NAV) braucht On-Chain-NAV → **v2 nach Audit** (konsistent mit unserer eigenen Bunni-Warnung). Circuit Breaker ab Tag 1.
 5. **GenesisEscrow** — neu im Scope (s. §3), Teil des Audits.
