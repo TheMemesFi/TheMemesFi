@@ -37,6 +37,62 @@ contract BasketVaultMintRedeemTest is BasketVaultTestBase {
         }
     }
 
+    function test_EachBasketIndexCanUniquelyBindAMint() public {
+        for (uint256 bindingIndex; bindingIndex < 5; ++bindingIndex) {
+            uint256 supplyWithVirtual = metf.totalSupply() + vault.VIRTUAL_SHARES();
+            uint256[5] memory received;
+            uint256 bindingAmount = 1e12;
+            received[bindingIndex] = bindingAmount;
+            uint256 bindingCandidate = Math.mulDiv(
+                bindingAmount,
+                supplyWithVirtual,
+                vault.freeBalance(address(coins[bindingIndex])) + vault.VIRTUAL_ASSET()
+            );
+            assertGt(bindingCandidate, 0);
+
+            for (uint256 i; i < 5; ++i) {
+                if (i == bindingIndex) continue;
+                uint256 assetsWithVirtual = vault.freeBalance(address(coins[i])) + vault.VIRTUAL_ASSET();
+                received[i] =
+                    Math.mulDiv(bindingCandidate + 1, assetsWithVirtual, supplyWithVirtual, Math.Rounding.Ceil);
+                uint256 candidate = Math.mulDiv(received[i], supplyWithVirtual, assetsWithVirtual);
+                assertGt(candidate, bindingCandidate);
+            }
+
+            (uint256 quotedShares,) = vault.previewMint(received);
+            assertEq(quotedShares, bindingCandidate);
+            vm.prank(alice);
+            (uint256 mintedShares,) = vault.mint(received, bindingCandidate, alice);
+            assertEq(mintedShares, bindingCandidate);
+        }
+    }
+
+    function test_NonzeroLegWhoseCandidateRoundsToZeroRevertsPreviewAndMint() public {
+        uint256 supplyWithVirtual = metf.totalSupply() + vault.VIRTUAL_SHARES();
+        coins[2].mint(address(vault), supplyWithVirtual * 2);
+        uint256[5] memory offered = _amounts(1 ether, 2 ether, 1, 4 ether, 5 ether);
+        uint256 supplyBefore = metf.totalSupply();
+        uint256[5] memory vaultBefore;
+        uint256[5] memory aliceBefore;
+        for (uint256 i; i < 5; ++i) {
+            vaultBefore[i] = coins[i].balanceOf(address(vault));
+            aliceBefore[i] = coins[i].balanceOf(alice);
+        }
+
+        vm.expectRevert(BasketVault.ZeroShares.selector);
+        vault.previewMint(offered);
+
+        vm.prank(alice);
+        vm.expectRevert(BasketVault.ZeroShares.selector);
+        vault.mint(offered, 0, alice);
+
+        assertEq(metf.totalSupply(), supplyBefore);
+        for (uint256 i; i < 5; ++i) {
+            assertEq(coins[i].balanceOf(address(vault)), vaultBefore[i]);
+            assertEq(coins[i].balanceOf(alice), aliceBefore[i]);
+        }
+    }
+
     function test_MintUsesMeasuredFeeOnTransferReceiptsAndRefundsEveryExcess() public {
         coins[0].setPullFeeBps(100);
         uint256[5] memory offered = _amounts(1 ether, 3 ether, 6 ether, 10 ether, 15 ether);
@@ -58,6 +114,29 @@ contract BasketVaultMintRedeemTest is BasketVaultTestBase {
         for (uint256 i; i < 5; ++i) {
             assertEq(used[i], expectedUsed[i]);
             assertEq(coins[i].balanceOf(address(vault)) - vaultBefore[i], expectedUsed[i]);
+        }
+    }
+
+    function test_MinSharesOneAboveQuoteRevertsSupplyAndAllBalancesAtomically() public {
+        uint256[5] memory offered = _amounts(1 ether, 2 ether, 3 ether, 4 ether, 5 ether);
+        (uint256 expectedShares,) = vault.previewMint(offered);
+        uint256 supplyBefore = metf.totalSupply();
+        uint256[5] memory vaultBefore;
+        uint256[5] memory aliceBefore;
+        for (uint256 i; i < 5; ++i) {
+            vaultBefore[i] = coins[i].balanceOf(address(vault));
+            aliceBefore[i] = coins[i].balanceOf(alice);
+        }
+
+        vm.prank(alice);
+        vm.expectRevert(BasketVault.SlippageShares.selector);
+        vault.mint(offered, expectedShares + 1, alice);
+
+        assertEq(metf.totalSupply(), supplyBefore);
+        assertEq(metf.balanceOf(alice), 0);
+        for (uint256 i; i < 5; ++i) {
+            assertEq(coins[i].balanceOf(address(vault)), vaultBefore[i]);
+            assertEq(coins[i].balanceOf(alice), aliceBefore[i]);
         }
     }
 
@@ -101,6 +180,110 @@ contract BasketVaultMintRedeemTest is BasketVaultTestBase {
 
         assertEq(metf.totalSupply(), supplyBefore);
         assertEq(metf.balanceOf(alice), 0);
+    }
+
+    function test_MintRejectsNonzeroPullWithZeroVaultCreditAtomically() public {
+        uint256[5] memory offered = _amounts(1 ether, 2 ether, 3 ether, 4 ether, 5 ether);
+        coins[0].setCustomPull(true, offered[0], 0, 0);
+        uint256 supplyBefore = metf.totalSupply();
+        uint256 aliceBefore = coins[0].balanceOf(alice);
+        uint256 vaultBefore = coins[0].balanceOf(address(vault));
+
+        vm.prank(alice);
+        vm.expectRevert(MeasuredTransfer.InvalidPull.selector);
+        vault.mint(offered, 0, alice);
+
+        assertEq(metf.totalSupply(), supplyBefore);
+        assertEq(coins[0].balanceOf(alice), aliceBefore);
+        assertEq(coins[0].balanceOf(address(vault)), vaultBefore);
+    }
+
+    function test_MintRejectsSenderDebitAboveRequestedAtomically() public {
+        uint256[5] memory offered = _amounts(1 ether, 2 ether, 3 ether, 4 ether, 5 ether);
+        coins[0].setCustomPull(true, offered[0] + 1, offered[0], 0);
+        uint256 supplyBefore = metf.totalSupply();
+        uint256 aliceBefore = coins[0].balanceOf(alice);
+        uint256 vaultBefore = coins[0].balanceOf(address(vault));
+
+        vm.prank(alice);
+        vm.expectRevert(MeasuredTransfer.InvalidPull.selector);
+        vault.mint(offered, 0, alice);
+
+        assertEq(metf.totalSupply(), supplyBefore);
+        assertEq(coins[0].balanceOf(alice), aliceBefore);
+        assertEq(coins[0].balanceOf(address(vault)), vaultBefore);
+    }
+
+    function test_MintRejectsPartialRefundDebitAtomically() public {
+        uint256[5] memory offered = _amounts(1 ether, 10 ether, 10 ether, 10 ether, 10 ether);
+        (, uint256[5] memory used) = vault.previewMint(offered);
+        uint256 refund = offered[1] - used[1];
+        assertGt(refund, 1);
+        coins[1].setPushDebitLimit(true, refund - 1);
+        uint256 supplyBefore = metf.totalSupply();
+        uint256 aliceBefore = coins[1].balanceOf(alice);
+        uint256 vaultBefore = coins[1].balanceOf(address(vault));
+
+        vm.prank(alice);
+        vm.expectRevert(BasketVault.InvalidRefund.selector);
+        vault.mint(offered, 0, alice);
+
+        assertEq(metf.totalSupply(), supplyBefore);
+        assertEq(coins[1].balanceOf(alice), aliceBefore);
+        assertEq(coins[1].balanceOf(address(vault)), vaultBefore);
+    }
+
+    function test_MintGasBurningPullRevertsAtomically() public {
+        uint256[5] memory offered = _amounts(1 ether, 2 ether, 3 ether, 4 ether, 5 ether);
+        coins[0].setTransferFromGasBurn(true);
+        uint256 supplyBefore = metf.totalSupply();
+        uint256 aliceBefore = coins[0].balanceOf(alice);
+        uint256 vaultBefore = coins[0].balanceOf(address(vault));
+
+        vm.prank(alice);
+        vm.expectRevert(MeasuredTransfer.TokenCallFailed.selector);
+        vault.mint{gas: 2_000_000}(offered, 0, alice);
+
+        assertEq(metf.totalSupply(), supplyBefore);
+        assertEq(coins[0].balanceOf(alice), aliceBefore);
+        assertEq(coins[0].balanceOf(address(vault)), vaultBefore);
+    }
+
+    function test_MintRejectsOversizedBalanceReturnAtomically() public {
+        uint256[5] memory offered = _amounts(1 ether, 2 ether, 3 ether, 4 ether, 5 ether);
+        uint256 supplyBefore = metf.totalSupply();
+        coins[0].setHugeBalanceReturn(true);
+
+        vm.prank(alice);
+        vm.expectRevert(MeasuredTransfer.BalanceQueryFailed.selector);
+        vault.mint{gas: 2_000_000}(offered, 0, alice);
+
+        coins[0].setHugeBalanceReturn(false);
+        assertEq(metf.totalSupply(), supplyBefore);
+        assertEq(metf.balanceOf(alice), 0);
+    }
+
+    function test_MintRevertsWhenLaterLegBurnsEarlierConstituent() public {
+        uint256[5] memory offered = _amounts(1 ether, 2 ether, 3 ether, 4 ether, 5 ether);
+        uint256 supplyBefore = metf.totalSupply();
+        uint256[5] memory vaultBefore;
+        uint256[5] memory aliceBefore;
+        for (uint256 i; i < 5; ++i) {
+            vaultBefore[i] = coins[i].balanceOf(address(vault));
+            aliceBefore[i] = coins[i].balanceOf(alice);
+        }
+        coins[4].setCallback(address(coins[0]), abi.encodeCall(coins[0].burn, (address(vault), 1)));
+
+        vm.prank(alice);
+        vm.expectRevert();
+        vault.mint(offered, 0, alice);
+
+        assertEq(metf.totalSupply(), supplyBefore);
+        assertEq(metf.balanceOf(alice), 0);
+        for (uint256 i; i < 5; ++i) {
+            assertEq(coins[i].balanceOf(address(vault)), vaultBefore[i]);
+            assertEq(coins[i].balanceOf(alice), aliceBefore[i]);
+        }
     }
 
     function test_MintAndPreviewMintRevertWhileAnyClaimDeficitExists() public {
@@ -205,6 +388,70 @@ contract BasketVaultMintRedeemTest is BasketVaultTestBase {
         assertEq(vault.claimable(bob, address(coins[0])), 0);
     }
 
+    function test_RedeemRevertsWhenLaterLegDonatesEarlierConstituent() public {
+        uint256[5] memory offered = _amounts(1 ether, 2 ether, 3 ether, 4 ether, 5 ether);
+        vm.prank(alice);
+        (uint256 shares,) = vault.mint(offered, 1, alice);
+        uint256 supplyBefore = metf.totalSupply();
+        uint256[5] memory vaultBefore;
+        for (uint256 i; i < 5; ++i) {
+            vaultBefore[i] = coins[i].balanceOf(address(vault));
+        }
+        coins[4].setCallback(address(coins[0]), abi.encodeCall(coins[0].mint, (address(vault), 1)));
+        uint256[5] memory minimums;
+
+        vm.prank(alice);
+        vm.expectRevert();
+        vault.redeem(shares, minimums, bob, bob);
+
+        assertEq(metf.totalSupply(), supplyBefore);
+        assertEq(metf.balanceOf(alice), shares);
+        for (uint256 i; i < 5; ++i) {
+            assertEq(coins[i].balanceOf(address(vault)), vaultBefore[i]);
+            assertEq(coins[i].balanceOf(bob), 0);
+        }
+    }
+
+    function test_RedeemDefersGasBurningTransferAndStillPaysOtherLegs() public {
+        uint256[5] memory offered = _amounts(1 ether, 2 ether, 3 ether, 4 ether, 5 ether);
+        vm.prank(alice);
+        (uint256 shares,) = vault.mint(offered, 1, alice);
+        uint256[5] memory entitlement = vault.previewRedeem(shares);
+        coins[0].setTransferGasBurn(true);
+        uint256[5] memory minimums;
+
+        vm.prank(alice);
+        (uint256[5] memory paid, uint256[5] memory deferred) = vault.redeem{gas: 6_000_000}(shares, minimums, bob, bob);
+
+        assertEq(paid[0], 0);
+        assertEq(deferred[0], entitlement[0]);
+        assertEq(vault.claimable(bob, address(coins[0])), entitlement[0]);
+        for (uint256 i = 1; i < 5; ++i) {
+            assertEq(paid[i], entitlement[i]);
+            assertEq(deferred[i], 0);
+        }
+    }
+
+    function test_RedeemDefersLegWhosePostTransferBalanceQueryBurnsGas() public {
+        uint256[5] memory offered = _amounts(1 ether, 2 ether, 3 ether, 4 ether, 5 ether);
+        vm.prank(alice);
+        (uint256 shares,) = vault.mint(offered, 1, alice);
+        uint256[5] memory entitlement = vault.previewRedeem(shares);
+        coins[0].setBalanceGasBurnAfterTransfer(true);
+        uint256[5] memory minimums;
+
+        vm.prank(alice);
+        (uint256[5] memory paid, uint256[5] memory deferred) = vault.redeem{gas: 6_000_000}(shares, minimums, bob, bob);
+
+        assertEq(paid[0], 0);
+        assertEq(deferred[0], entitlement[0]);
+        assertEq(vault.claimable(bob, address(coins[0])), entitlement[0]);
+        for (uint256 i = 1; i < 5; ++i) {
+            assertEq(paid[i], entitlement[i]);
+            assertEq(deferred[i], 0);
+        }
+    }
+
     function test_RedeemRejectsZeroSharesAndInvalidReceivers() public {
         uint256[5] memory minimums;
 
@@ -216,6 +463,27 @@ contract BasketVaultMintRedeemTest is BasketVaultTestBase {
 
         vm.expectRevert(BasketVault.InvalidReceiver.selector);
         vault.redeem(1, minimums, bob, address(0));
+    }
+
+    function test_RedeemRequiresEnoughGasBeforeBurnAndLeavesSharesUntouched() public {
+        uint256[5] memory offered = _amounts(1 ether, 2 ether, 3 ether, 4 ether, 5 ether);
+        vm.prank(alice);
+        (uint256 shares,) = vault.mint(offered, 1, alice);
+        uint256 supplyBefore = metf.totalSupply();
+        uint256[5] memory minimums;
+
+        vm.prank(alice);
+        vm.expectRevert(BasketVault.InsufficientRedeemGas.selector);
+        vault.redeem{gas: 3_500_000}(shares, minimums, bob, bob);
+
+        assertEq(metf.balanceOf(alice), shares);
+        assertEq(metf.totalSupply(), supplyBefore);
+    }
+
+    function test_RedeemLegExecutorRejectsEveryExternalCaller() public {
+        vm.prank(outsider);
+        vm.expectRevert(BasketVault.OnlySelf.selector);
+        vault.executeRedeemLeg(address(coins[0]), outsider, 1);
     }
 
     function test_RedeemMinimumAppliesToRecipientCreditAndRevertsBurnAtomically() public {
@@ -311,6 +579,49 @@ contract BasketVaultMintRedeemTest is BasketVaultTestBase {
         assertGt(coins[1].balanceOf(bob), 0);
     }
 
+    function test_AggregateReservedExcludesTwoOwnersClaimsFromThirdHolderRedeem() public {
+        uint256[5] memory offered = _amounts(3 ether, 6 ether, 9 ether, 12 ether, 15 ether);
+        vm.prank(alice);
+        (uint256 shares,) = vault.mint(offered, 1, alice);
+        uint256 bobShares = shares / 3;
+        uint256 outsiderShares = shares / 3;
+        vm.startPrank(alice);
+        assertTrue(metf.transfer(bob, bobShares));
+        assertTrue(metf.transfer(outsider, outsiderShares));
+        vm.stopPrank();
+
+        coins[0].setPushDebitLimit(true, 0);
+        uint256[5] memory minimums;
+        vm.prank(bob);
+        vault.redeem(bobShares, minimums, bob, bob);
+        uint256 bobClaim = vault.claimable(bob, address(coins[0]));
+        vm.prank(outsider);
+        vault.redeem(outsiderShares, minimums, outsider, outsider);
+        uint256 outsiderClaim = vault.claimable(outsider, address(coins[0]));
+        assertGt(bobClaim, 0);
+        assertGt(outsiderClaim, 0);
+        assertEq(vault.reserved(address(coins[0])), bobClaim + outsiderClaim);
+
+        coins[0].setPushDebitLimit(false, 0);
+        uint256 aliceShares = metf.balanceOf(alice);
+        uint256 expectedThirdPayment =
+            Math.mulDiv(coins[0].balanceOf(address(vault)) - bobClaim - outsiderClaim, aliceShares, metf.totalSupply());
+        uint256[5] memory thirdPreview = vault.previewRedeem(aliceShares);
+        assertEq(thirdPreview[0], expectedThirdPayment);
+        vm.prank(alice);
+        (uint256[5] memory paid,) = vault.redeem(aliceShares, minimums, alice, alice);
+        assertEq(paid[0], expectedThirdPayment);
+        assertEq(vault.claimable(bob, address(coins[0])), bobClaim);
+        assertEq(vault.claimable(outsider, address(coins[0])), outsiderClaim);
+        assertEq(vault.reserved(address(coins[0])), bobClaim + outsiderClaim);
+
+        vm.prank(bob);
+        vault.claim(address(coins[0]), bob, bobClaim);
+        assertEq(vault.claimable(bob, address(coins[0])), 0);
+        assertEq(vault.claimable(outsider, address(coins[0])), outsiderClaim);
+        assertEq(vault.reserved(address(coins[0])), outsiderClaim);
+    }
+
     function test_ClaimPaysPartialProgressThenRemainderExactlyOnce() public {
         uint256 owed = _createDeferredClaim(bob);
         coins[0].setPushDebitLimit(true, owed / 3);
@@ -353,6 +664,20 @@ contract BasketVaultMintRedeemTest is BasketVaultTestBase {
         assertEq(coins[0].balanceOf(alice), aliceBefore);
     }
 
+    function test_ClaimGasBurningTransferPreservesClaimAndReserved() public {
+        uint256 owed = _createDeferredClaim(bob);
+        coins[0].setTransferGasBurn(true);
+        uint256 aliceBefore = coins[0].balanceOf(alice);
+
+        vm.prank(bob);
+        vm.expectRevert(MeasuredTransfer.TokenCallFailed.selector);
+        vault.claim{gas: 1_000_000}(address(coins[0]), alice, 0);
+
+        assertEq(vault.claimable(bob, address(coins[0])), owed);
+        assertEq(vault.reserved(address(coins[0])), owed);
+        assertEq(coins[0].balanceOf(alice), aliceBefore);
+    }
+
     function test_ClaimMinimumAppliesToNetRecipientCreditAndPreservesClaim() public {
         uint256 owed = _createDeferredClaim(bob);
         coins[0].setPushDebitLimit(true, owed / 2);
@@ -385,6 +710,39 @@ contract BasketVaultMintRedeemTest is BasketVaultTestBase {
         assertEq(vault.reserved(address(coins[0])), 0);
     }
 
+    function test_ClaimRevertsWhenClaimedLegMutatesAnotherConstituent() public {
+        uint256 owed = _createDeferredClaim(bob);
+        uint256 tokenOneBefore = coins[1].balanceOf(address(vault));
+        coins[0].setCallback(address(coins[1]), abi.encodeCall(coins[1].burn, (address(vault), 1)));
+
+        vm.prank(bob);
+        vm.expectRevert();
+        vault.claim(address(coins[0]), alice, 0);
+
+        assertEq(vault.claimable(bob, address(coins[0])), owed);
+        assertEq(vault.reserved(address(coins[0])), owed);
+        assertEq(coins[1].balanceOf(address(vault)), tokenOneBefore);
+    }
+
+    function test_LargeReturnDataIsBoundedAndMeasuredMovementStillSucceeds() public {
+        coins[0].setReturnStyle(VaultTestToken.ReturnStyle.Huge);
+        uint256[5] memory offered = _amounts(1 ether, 2 ether, 3 ether, 4 ether, 5 ether);
+
+        vm.prank(alice);
+        (uint256 shares,) = vault.mint{gas: 3_000_000}(offered, 1, alice);
+        assertGt(shares, 0);
+
+        uint256[5] memory entitlement = vault.previewRedeem(shares);
+        uint256[5] memory minimums;
+        vm.prank(alice);
+        (uint256[5] memory paid, uint256[5] memory deferred) = vault.redeem{gas: 6_000_000}(shares, minimums, bob, bob);
+
+        for (uint256 i; i < 5; ++i) {
+            assertEq(paid[i], entitlement[i]);
+            assertEq(deferred[i], 0);
+        }
+    }
+
     function test_MintRedeemAndClaimNestedCallbacksHitSameReentrancyGuard() public {
         uint256[5] memory offered = _amounts(1 ether, 2 ether, 3 ether, 4 ether, 5 ether);
         coins[0].setCallback(address(vault), abi.encodeCall(vault.mint, (offered, 0, alice)));
@@ -403,6 +761,30 @@ contract BasketVaultMintRedeemTest is BasketVaultTestBase {
         assertGt(owed, 0);
         coins[0].setPushDebitLimit(false, 0);
         coins[0].setCallback(address(vault), abi.encodeCall(vault.claim, (address(coins[0]), bob, 0)));
+        vm.prank(bob);
+        vault.claim(address(coins[0]), bob, 0);
+        _assertReentrancyCallback(coins[0]);
+    }
+
+    function test_CrossEntryMintRedeemClaimCallbacksHitOneSharedReentrancyGuard() public {
+        uint256[5] memory offered = _amounts(1 ether, 2 ether, 3 ether, 4 ether, 5 ether);
+        uint256[5] memory minimums;
+
+        coins[0].setCallback(address(vault), abi.encodeCall(vault.redeem, (1, minimums, bob, bob)));
+        vm.prank(alice);
+        (uint256 shares,) = vault.mint(offered, 1, alice);
+        _assertReentrancyCallback(coins[0]);
+
+        coins[0].setPushDebitLimit(true, 0);
+        coins[0].setCallback(address(vault), abi.encodeCall(vault.claim, (address(coins[0]), bob, 0)));
+        vm.prank(alice);
+        vault.redeem(shares, minimums, bob, bob);
+        _assertReentrancyCallback(coins[0]);
+
+        uint256 owed = vault.claimable(bob, address(coins[0]));
+        assertGt(owed, 0);
+        coins[0].setPushDebitLimit(false, 0);
+        coins[0].setCallback(address(vault), abi.encodeCall(vault.mint, (offered, 0, bob)));
         vm.prank(bob);
         vault.claim(address(coins[0]), bob, 0);
         _assertReentrancyCallback(coins[0]);

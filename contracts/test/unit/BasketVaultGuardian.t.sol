@@ -174,6 +174,51 @@ contract BasketVaultGuardianTest is BasketVaultTestBase {
         vault.setMintPaused(true);
     }
 
+    function test_AllQuarantinesAreIdempotentAndRenounceRestoresPermanentOpenOperation() public {
+        vm.startPrank(guardian);
+        for (uint256 i; i < 5; ++i) {
+            vault.setQuarantine(address(coins[i]), true);
+            vault.setQuarantine(address(coins[i]), true);
+            assertTrue(vault.quarantined(address(coins[i])));
+        }
+        assertTrue(vault.mintPaused());
+        vault.setQuarantine(address(coins[2]), false);
+        assertFalse(vault.quarantined(address(coins[2])));
+        assertTrue(vault.mintPaused());
+        vault.pauseRedeem(24 hours);
+        vault.renounceGuardian();
+        vm.stopPrank();
+
+        assertEq(vault.guardian(), address(0));
+        assertFalse(vault.mintPaused());
+        assertEq(vault.redeemPausedUntil(), 0);
+        assertEq(vault.nextRedeemPauseAllowedAt(), 0);
+        for (uint256 i; i < 5; ++i) {
+            assertFalse(vault.quarantined(address(coins[i])));
+        }
+
+        uint256[5] memory amounts = _amounts(1 ether, 2 ether, 3 ether, 4 ether, 5 ether);
+        vm.prank(alice);
+        (uint256 minted,) = vault.mint(amounts, 1, alice);
+        uint256[5] memory minimums;
+        vm.prank(alice);
+        vault.redeem(minted, minimums, alice, alice);
+        assertEq(metf.balanceOf(alice), 0);
+
+        vm.startPrank(guardian);
+        vm.expectRevert(BasketVault.OnlyGuardian.selector);
+        vault.setMintPaused(true);
+        vm.expectRevert(BasketVault.OnlyGuardian.selector);
+        vault.setQuarantine(address(coins[0]), true);
+        vm.expectRevert(BasketVault.OnlyGuardian.selector);
+        vault.pauseRedeem(1 hours);
+        vm.expectRevert(BasketVault.OnlyGuardian.selector);
+        vault.unpauseRedeem();
+        vm.expectRevert(BasketVault.OnlyGuardian.selector);
+        vault.renounceGuardian();
+        vm.stopPrank();
+    }
+
     function test_GuardianHasNoCustodyOrGraphMutationSurface() public {
         vm.startPrank(guardian);
         _assertRejected(abi.encodeWithSignature("setBasket(address[5])", basketTokens));

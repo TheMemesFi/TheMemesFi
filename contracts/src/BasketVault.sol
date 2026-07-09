@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: MIT
 pragma solidity 0.8.26;
 
-import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
 import {ReentrancyGuard} from "@openzeppelin/contracts/utils/ReentrancyGuard.sol";
 import {METF} from "./METF.sol";
@@ -18,6 +17,13 @@ contract BasketVault is ReentrancyGuard {
     uint256 public constant MIN_BOOTSTRAP_ASSET = 1e12;
     uint64 public constant MAX_REDEEM_PAUSE = 24 hours;
     uint64 public constant REDEEM_OPEN_COOLDOWN = 7 days;
+    bytes32 public constant SYSTEM_COMMITMENT_TYPEHASH = keccak256(
+        "SystemCommitment(uint256 chainId,address vault,address metf,bytes32 metfCodehash,address genesisEscrow,bytes32 genesisEscrowCodehash,address liquidityLock,bytes32 liquidityLockCodehash,address positionManager,bytes32 positionManagerCodehash,address liquiditySeedEscrow,bytes32 liquiditySeedEscrowCodehash)"
+    );
+    uint256 private constant REDEEM_LEG_GAS = 500_000;
+    uint256 private constant MIN_REDEEM_GAS = 3_500_000;
+
+    bytes32 public immutable systemCommitment;
 
     address[5] private _basket;
     mapping(address => bool) public isConstituent;
@@ -73,6 +79,8 @@ contract BasketVault is ReentrancyGuard {
     error OnlySetupAuthority();
     error InvalidSystemContract();
     error InvalidSystemGraph();
+    error InvalidSystemCommitment();
+    error SystemCodehashChanged();
     error InvalidMetfVault();
     error NotConfigured();
     error OnlyGenesis();
@@ -85,6 +93,9 @@ contract BasketVault is ReentrancyGuard {
     error SlippageShares();
     error SlippageAmount();
     error InvalidRefund();
+    error BalanceIntegrityCheckFailed();
+    error OnlySelf();
+    error InsufficientRedeemGas();
     error ActiveClaimDeficit();
     error InvalidReceiver();
     error NothingToClaim();
@@ -101,8 +112,9 @@ contract BasketVault is ReentrancyGuard {
         _;
     }
 
-    constructor(address[5] memory basket_, address guardian_, address setupAuthority_) {
+    constructor(address[5] memory basket_, address guardian_, address setupAuthority_, bytes32 systemCommitment_) {
         if (guardian_ == address(0) || setupAuthority_ == address(0)) revert ZeroAddress();
+        if (systemCommitment_ == bytes32(0)) revert InvalidSystemCommitment();
 
         for (uint256 i; i < 5; ++i) {
             address token = basket_[i];
@@ -116,6 +128,7 @@ contract BasketVault is ReentrancyGuard {
 
         guardian = guardian_;
         setupAuthority = setupAuthority_;
+        systemCommitment = systemCommitment_;
     }
 
     /// @notice Closes the only deployment-time address cycle and erases setup authority atomically.
@@ -138,6 +151,11 @@ contract BasketVault is ReentrancyGuard {
         if (positionManager_.code.length == 0 || liquiditySeedEscrow_.code.length == 0) {
             revert InvalidSystemGraph();
         }
+        _requireDistinctSystemNodes(metf_, genesisEscrow_, liquidityLock_, positionManager_, liquiditySeedEscrow_);
+        if (
+            _computeSystemCommitment(metf_, genesisEscrow_, liquidityLock_, positionManager_, liquiditySeedEscrow_)
+                != systemCommitment
+        ) revert InvalidSystemCommitment();
         if (
             _readAddress(liquiditySeedEscrow_, "vault()") != address(this)
                 || _readAddress(liquiditySeedEscrow_, "genesisEscrow()") != genesisEscrow_
@@ -165,6 +183,8 @@ contract BasketVault is ReentrancyGuard {
         if (!configured) revert NotConfigured();
         if (msg.sender != genesisEscrow) revert OnlyGenesis();
         if (bootstrapped) revert AlreadyBootstrapped();
+        _requireCommittedCodehashes();
+        uint256[5] memory balancesBefore = _snapshotBalances();
         if (metf.totalSupply() != 0) revert UnexpectedSupply();
 
         for (uint256 i; i < 5; ++i) {
@@ -172,9 +192,15 @@ contract BasketVault is ReentrancyGuard {
             MeasuredTransfer.PullResult memory result = MeasuredTransfer.pull(_basket[i], msg.sender, maxAmounts[i]);
             received[i] = result.received;
             if (received[i] == 0) revert ZeroAmount();
-            if (IERC20(_basket[i]).balanceOf(address(this)) < MIN_BOOTSTRAP_ASSET) {
-                revert BootstrapAssetTooSmall();
-            }
+        }
+
+        uint256[5] memory expectedBalances;
+        for (uint256 i; i < 5; ++i) {
+            expectedBalances[i] = balancesBefore[i] + received[i];
+        }
+        _requireExactBalances(expectedBalances);
+        for (uint256 i; i < 5; ++i) {
+            if (expectedBalances[i] < MIN_BOOTSTRAP_ASSET) revert BootstrapAssetTooSmall();
         }
 
         bootstrapped = true;
@@ -194,13 +220,16 @@ contract BasketVault is ReentrancyGuard {
         _requireReceiver(receiver);
         if (mintPaused()) revert MintPaused();
 
-        uint256 supply = metf.totalSupply();
+        uint256[5] memory balancesBefore = _snapshotBalances();
         uint256[5] memory freeBefore;
         uint256[5] memory received;
 
         for (uint256 i; i < 5; ++i) {
-            freeBefore[i] = _solventFreeBalance(_basket[i]);
+            uint256 reservedAmount = reserved[_basket[i]];
+            if (balancesBefore[i] < reservedAmount) revert ActiveClaimDeficit();
+            freeBefore[i] = balancesBefore[i] - reservedAmount;
         }
+        uint256 supply = metf.totalSupply();
         for (uint256 i; i < 5; ++i) {
             if (maxAmounts[i] == 0) revert ZeroAmount();
             received[i] = MeasuredTransfer.pull(_basket[i], msg.sender, maxAmounts[i]).received;
@@ -216,6 +245,12 @@ contract BasketVault is ReentrancyGuard {
             MeasuredTransfer.PushResult memory result = MeasuredTransfer.push(_basket[i], msg.sender, refund);
             if (result.debit != refund || result.credit < result.debit) revert InvalidRefund();
         }
+
+        uint256[5] memory expectedBalances;
+        for (uint256 i; i < 5; ++i) {
+            expectedBalances[i] = balancesBefore[i] + usedAmounts[i];
+        }
+        _requireExactBalances(expectedBalances);
 
         metf.mint(receiver, shares);
         emit Minted(msg.sender, receiver, shares, usedAmounts);
@@ -247,32 +282,63 @@ contract BasketVault is ReentrancyGuard {
         if (block.timestamp < redeemPausedUntil) revert RedeemPaused();
         if (shares == 0) revert ZeroShares();
 
-        uint256 supplyBeforeBurn = metf.totalSupply();
+        uint256[5] memory balancesBefore = _snapshotBalances();
+        uint256[5] memory freeBefore;
         uint256[5] memory entitlement;
         for (uint256 i; i < 5; ++i) {
-            entitlement[i] = Math.mulDiv(freeBalance(_basket[i]), shares, supplyBeforeBurn);
+            uint256 reservedAmount = reserved[_basket[i]];
+            freeBefore[i] = balancesBefore[i] > reservedAmount ? balancesBefore[i] - reservedAmount : 0;
+        }
+        uint256 supplyBeforeBurn = metf.totalSupply();
+        for (uint256 i; i < 5; ++i) {
+            entitlement[i] = Math.mulDiv(freeBefore[i], shares, supplyBeforeBurn);
         }
 
+        if (gasleft() < MIN_REDEEM_GAS) revert InsufficientRedeemGas();
         metf.burn(msg.sender, shares);
 
+        uint256[5] memory measuredDebits;
         for (uint256 i; i < 5; ++i) {
             uint256 debit;
             uint256 credit;
             if (entitlement[i] != 0) {
-                MeasuredTransfer.PushResult memory result =
-                    MeasuredTransfer.push(_basket[i], assetReceiver, entitlement[i]);
-                debit = result.debit;
-                credit = result.credit;
+                try this.executeRedeemLeg{gas: REDEEM_LEG_GAS}(_basket[i], assetReceiver, entitlement[i]) returns (
+                    uint256 measuredDebit, uint256 measuredCredit
+                ) {
+                    debit = measuredDebit;
+                    credit = measuredCredit;
+                } catch (bytes memory reason) {
+                    if (_revertSelector(reason) == MeasuredTransfer.ExcessiveDebit.selector) {
+                        revert MeasuredTransfer.ExcessiveDebit();
+                    }
+                }
             }
             if (credit < minAmounts[i]) revert SlippageAmount();
             if (credit < debit) emit TransferLoss(_basket[i], assetReceiver, debit, credit);
 
             paid[i] = credit;
+            measuredDebits[i] = debit;
             deferred[i] = entitlement[i] - debit;
             if (deferred[i] != 0) _defer(claimOwner, _basket[i], deferred[i]);
         }
 
+        uint256[5] memory expectedBalances;
+        for (uint256 i; i < 5; ++i) {
+            expectedBalances[i] = balancesBefore[i] - measuredDebits[i];
+        }
+        _requireExactBalances(expectedBalances);
+
         emit Redeemed(msg.sender, assetReceiver, shares, paid, deferred);
+    }
+
+    /// @dev Gas-bounded self-call boundary used so one hostile token cannot block the other four redeem legs.
+    function executeRedeemLeg(address token, address receiver, uint256 requested)
+        external
+        returns (uint256 debit, uint256 credit)
+    {
+        if (msg.sender != address(this)) revert OnlySelf();
+        MeasuredTransfer.PushResult memory result = MeasuredTransfer.push(token, receiver, requested);
+        return (result.debit, result.credit);
     }
 
     /// @notice Quotes a redeem from the same pre-burn free-balance formula used by redeem().
@@ -294,6 +360,7 @@ contract BasketVault is ReentrancyGuard {
         _requireReceiver(receiver);
         uint256 owed = claimable[msg.sender][token];
         if (owed == 0) revert NothingToClaim();
+        uint256[5] memory balancesBefore = _snapshotBalances();
 
         // Checks-effects-interactions. Any later revert restores the original claim atomically.
         claimable[msg.sender][token] = 0;
@@ -303,6 +370,18 @@ contract BasketVault is ReentrancyGuard {
         if (debit == 0) revert NoClaimProgress();
         if (credit < minNetAmount) revert SlippageAmount();
         if (credit < debit) emit TransferLoss(token, receiver, debit, credit);
+
+        uint256[5] memory expectedBalances = balancesBefore;
+        bool found;
+        for (uint256 i; i < 5; ++i) {
+            if (_basket[i] == token) {
+                expectedBalances[i] -= debit;
+                found = true;
+                break;
+            }
+        }
+        if (!found) revert UnknownConstituent();
+        _requireExactBalances(expectedBalances);
 
         uint256 remaining = owed - debit;
         claimable[msg.sender][token] = remaining;
@@ -374,19 +453,19 @@ contract BasketVault is ReentrancyGuard {
     }
 
     function freeBalance(address token) public view returns (uint256) {
-        uint256 balance = IERC20(token).balanceOf(address(this));
+        uint256 balance = MeasuredTransfer.balanceOf(token, address(this));
         uint256 reservedAmount = reserved[token];
         return balance > reservedAmount ? balance - reservedAmount : 0;
     }
 
     function claimDeficit(address token) external view returns (uint256) {
-        uint256 balance = IERC20(token).balanceOf(address(this));
+        uint256 balance = MeasuredTransfer.balanceOf(token, address(this));
         uint256 reservedAmount = reserved[token];
         return reservedAmount > balance ? reservedAmount - balance : 0;
     }
 
     function _solventFreeBalance(address token) internal view returns (uint256) {
-        uint256 balance = IERC20(token).balanceOf(address(this));
+        uint256 balance = MeasuredTransfer.balanceOf(token, address(this));
         uint256 reservedAmount = reserved[token];
         if (balance < reservedAmount) revert ActiveClaimDeficit();
         return balance - reservedAmount;
@@ -427,10 +506,112 @@ contract BasketVault is ReentrancyGuard {
         if (receiver == address(0) || receiver == address(this)) revert InvalidReceiver();
     }
 
+    function _snapshotBalances() internal view returns (uint256[5] memory balances) {
+        for (uint256 i; i < 5; ++i) {
+            balances[i] = MeasuredTransfer.balanceOf(_basket[i], address(this));
+        }
+    }
+
+    function _requireExactBalances(uint256[5] memory expectedBalances) internal view {
+        for (uint256 i; i < 5; ++i) {
+            if (MeasuredTransfer.balanceOf(_basket[i], address(this)) != expectedBalances[i]) {
+                revert BalanceIntegrityCheckFailed();
+            }
+        }
+    }
+
+    function _revertSelector(bytes memory reason) internal pure returns (bytes4 selector) {
+        if (reason.length < 4) return bytes4(0);
+        assembly ("memory-safe") {
+            selector := mload(add(reason, 0x20))
+        }
+    }
+
     function _readAddress(address target, string memory signature) internal view returns (address value) {
         (bool ok, bytes memory data) = target.staticcall(abi.encodeWithSignature(signature));
         if (!ok || data.length != 32) revert InvalidSystemGraph();
         value = abi.decode(data, (address));
         if (value == address(0)) revert InvalidSystemGraph();
+    }
+
+    function _requireDistinctSystemNodes(
+        address metf_,
+        address genesisEscrow_,
+        address liquidityLock_,
+        address positionManager_,
+        address liquiditySeedEscrow_
+    ) internal view {
+        address[6] memory nodes = [
+            address(this), metf_, genesisEscrow_, liquidityLock_, positionManager_, liquiditySeedEscrow_
+        ];
+        for (uint256 i; i < nodes.length; ++i) {
+            if (nodes[i] == address(0)) revert InvalidSystemGraph();
+            for (uint256 j; j < i; ++j) {
+                if (nodes[i] == nodes[j]) revert InvalidSystemGraph();
+            }
+        }
+    }
+
+    function _computeSystemCommitment(
+        address metf_,
+        address genesisEscrow_,
+        address liquidityLock_,
+        address positionManager_,
+        address liquiditySeedEscrow_
+    ) internal view returns (bytes32) {
+        return computeSystemCommitment(
+            block.chainid,
+            address(this),
+            metf_,
+            metf_.codehash,
+            genesisEscrow_,
+            genesisEscrow_.codehash,
+            liquidityLock_,
+            liquidityLock_.codehash,
+            positionManager_,
+            positionManager_.codehash,
+            liquiditySeedEscrow_,
+            liquiditySeedEscrow_.codehash
+        );
+    }
+
+    function _requireCommittedCodehashes() internal view {
+        if (
+            _computeSystemCommitment(address(metf), genesisEscrow, liquidityLock, positionManager, liquiditySeedEscrow)
+                != systemCommitment
+        ) revert SystemCodehashChanged();
+    }
+
+    function computeSystemCommitment(
+        uint256 chainId_,
+        address vault_,
+        address metf_,
+        bytes32 metfCodehash_,
+        address genesisEscrow_,
+        bytes32 genesisEscrowCodehash_,
+        address liquidityLock_,
+        bytes32 liquidityLockCodehash_,
+        address positionManager_,
+        bytes32 positionManagerCodehash_,
+        address liquiditySeedEscrow_,
+        bytes32 liquiditySeedEscrowCodehash_
+    ) public pure returns (bytes32) {
+        return keccak256(
+            abi.encode(
+                SYSTEM_COMMITMENT_TYPEHASH,
+                chainId_,
+                vault_,
+                metf_,
+                metfCodehash_,
+                genesisEscrow_,
+                genesisEscrowCodehash_,
+                liquidityLock_,
+                liquidityLockCodehash_,
+                positionManager_,
+                positionManagerCodehash_,
+                liquiditySeedEscrow_,
+                liquiditySeedEscrowCodehash_
+            )
+        );
     }
 }

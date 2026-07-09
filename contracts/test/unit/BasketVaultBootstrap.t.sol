@@ -51,14 +51,15 @@ contract VaultTestToken {
         True,
         False,
         None,
-        Malformed
+        Malformed,
+        Huge
     }
 
     string public name;
     string public symbol;
     uint8 public constant decimals = 18;
 
-    mapping(address => uint256) public balanceOf;
+    mapping(address => uint256) private _balances;
     mapping(address => mapping(address => uint256)) public allowance;
 
     ReturnStyle public returnStyle;
@@ -68,6 +69,11 @@ contract VaultTestToken {
     uint256 public pushDebitLimit;
     uint256 public pushExtraDebit;
     bool public pushReverts;
+    bool public transferGasBurn;
+    bool public transferFromGasBurn;
+    bool public balanceGasBurn;
+    bool public balanceGasBurnAfterTransfer;
+    bool public hugeBalanceReturn;
     bool public customPullEnabled;
     uint256 public customPullDebit;
     uint256 public customPullCredit;
@@ -83,11 +89,26 @@ contract VaultTestToken {
     }
 
     function mint(address to, uint256 amount) external {
-        balanceOf[to] += amount;
+        _balances[to] += amount;
     }
 
     function burn(address from, uint256 amount) external {
-        balanceOf[from] -= amount;
+        _balances[from] -= amount;
+    }
+
+    function balanceOf(address account) external view returns (uint256 value) {
+        if (balanceGasBurn) {
+            assembly {
+                for {} 1 {} {}
+            }
+        }
+        value = _balances[account];
+        if (hugeBalanceReturn) {
+            assembly ("memory-safe") {
+                mstore(0, value)
+                return(0, 0x10000)
+            }
+        }
     }
 
     function approve(address spender, uint256 amount) external returns (bool) {
@@ -120,6 +141,26 @@ contract VaultTestToken {
         pushReverts = status;
     }
 
+    function setTransferGasBurn(bool status) external {
+        transferGasBurn = status;
+    }
+
+    function setTransferFromGasBurn(bool status) external {
+        transferFromGasBurn = status;
+    }
+
+    function setBalanceGasBurn(bool status) external {
+        balanceGasBurn = status;
+    }
+
+    function setBalanceGasBurnAfterTransfer(bool status) external {
+        balanceGasBurnAfterTransfer = status;
+    }
+
+    function setHugeBalanceReturn(bool status) external {
+        hugeBalanceReturn = status;
+    }
+
     function setCustomPull(bool enabled, uint256 debit, uint256 credit, uint256 senderIncrease) external {
         customPullEnabled = enabled;
         customPullDebit = debit;
@@ -141,24 +182,35 @@ contract VaultTestToken {
 
     function transfer(address to, uint256 amount) external returns (bool) {
         if (pushReverts) revert("push blocked");
+        if (transferGasBurn) {
+            assembly {
+                for {} 1 {} {}
+            }
+        }
 
         uint256 debit = pushLimitEnabled ? Math.min(amount, pushDebitLimit) : amount;
         debit += pushExtraDebit;
-        balanceOf[msg.sender] -= debit;
+        _balances[msg.sender] -= debit;
         uint256 credit = debit - Math.mulDiv(debit, pushFeeBps, 10_000);
-        balanceOf[to] += credit;
+        _balances[to] += credit;
         _callback();
+        if (balanceGasBurnAfterTransfer) balanceGasBurn = true;
         return _respond();
     }
 
     function transferFrom(address from, address to, uint256 amount) external returns (bool) {
+        if (transferFromGasBurn) {
+            assembly {
+                for {} 1 {} {}
+            }
+        }
         uint256 allowed = allowance[from][msg.sender];
         if (allowed != type(uint256).max) allowance[from][msg.sender] = allowed - amount;
 
         uint256 debit = customPullEnabled ? customPullDebit : amount;
         uint256 credit = customPullEnabled ? customPullCredit : amount - Math.mulDiv(amount, pullFeeBps, 10_000);
-        balanceOf[from] = balanceOf[from] - debit + pullSenderIncrease;
-        balanceOf[to] += credit;
+        _balances[from] = _balances[from] - debit + pullSenderIncrease;
+        _balances[to] += credit;
         _callback();
         return _respond();
     }
@@ -191,6 +243,12 @@ contract VaultTestToken {
                 return(31, 1)
             }
         }
+        if (style == ReturnStyle.Huge) {
+            assembly ("memory-safe") {
+                mstore(0, 1)
+                return(0, 0x10000)
+            }
+        }
         return style == ReturnStyle.True;
     }
 }
@@ -217,13 +275,36 @@ abstract contract BasketVaultTestBase is Test {
             basketTokens[i] = address(coins[i]);
         }
 
-        vault = new BasketVault(basketTokens, guardian, setupAuthority);
-        metf = new METF("Meme ETF", "mETF", address(vault));
-        genesisEndpoint = new MockGenesisEndpoint(address(vault), address(metf));
+        uint256 nextNonce = vm.getNonce(address(this));
+        address predictedMetf = vm.computeCreateAddress(address(this), nextNonce);
+        address predictedGenesis = vm.computeCreateAddress(address(this), nextNonce + 1);
+        address predictedPositionManager = vm.computeCreateAddress(address(this), nextNonce + 2);
+        address predictedSeedEscrow = vm.computeCreateAddress(address(this), nextNonce + 3);
+        address predictedLock = vm.computeCreateAddress(address(this), nextNonce + 4);
+        address predictedVault = vm.computeCreateAddress(address(this), nextNonce + 5);
+
+        metf = new METF("Meme ETF", "mETF", predictedVault);
+        genesisEndpoint = new MockGenesisEndpoint(predictedVault, address(metf));
         positionManagerEndpoint = new MockPositionManager();
-        seedEscrowEndpoint = new MockSeedEscrowEndpoint(address(vault), address(genesisEndpoint));
+        seedEscrowEndpoint = new MockSeedEscrowEndpoint(predictedVault, address(genesisEndpoint));
         lockEndpoint = new MockLiquidityLockEndpoint(address(positionManagerEndpoint), address(seedEscrowEndpoint));
         seedEscrowEndpoint.setLock(address(lockEndpoint));
+        assertEq(address(metf), predictedMetf);
+        assertEq(address(genesisEndpoint), predictedGenesis);
+        assertEq(address(positionManagerEndpoint), predictedPositionManager);
+        assertEq(address(seedEscrowEndpoint), predictedSeedEscrow);
+        assertEq(address(lockEndpoint), predictedLock);
+
+        bytes32 commitment = _systemCommitment(
+            predictedVault,
+            address(metf),
+            address(genesisEndpoint),
+            address(lockEndpoint),
+            address(positionManagerEndpoint),
+            address(seedEscrowEndpoint)
+        );
+        vault = new BasketVault(basketTokens, guardian, setupAuthority, commitment);
+        assertEq(address(vault), predictedVault);
 
         vm.prank(setupAuthority);
         vault.configureSystem(address(metf), address(genesisEndpoint), address(lockEndpoint));
@@ -252,6 +333,56 @@ abstract contract BasketVaultTestBase is Test {
             coins[i].approve(address(vault), type(uint256).max);
         }
     }
+
+    function _systemCommitment(
+        address vault_,
+        address metf_,
+        address genesis_,
+        address lock_,
+        address positionManager_,
+        address seedEscrow_
+    ) internal view returns (bytes32) {
+        bytes32 typehash = keccak256(
+            "SystemCommitment(uint256 chainId,address vault,address metf,bytes32 metfCodehash,address genesisEscrow,bytes32 genesisEscrowCodehash,address liquidityLock,bytes32 liquidityLockCodehash,address positionManager,bytes32 positionManagerCodehash,address liquiditySeedEscrow,bytes32 liquiditySeedEscrowCodehash)"
+        );
+        return keccak256(
+            abi.encode(
+                typehash,
+                block.chainid,
+                vault_,
+                metf_,
+                metf_.codehash,
+                genesis_,
+                genesis_.codehash,
+                lock_,
+                lock_.codehash,
+                positionManager_,
+                positionManager_.codehash,
+                seedEscrow_,
+                seedEscrow_.codehash
+            )
+        );
+    }
+}
+
+enum GraphCorruption {
+    None,
+    GenesisMetf,
+    SeedVault,
+    SeedGenesis,
+    SeedLock,
+    CodelessPositionManager,
+    CodelessSeedEscrow,
+    DuplicatePositionAndSeed
+}
+
+struct GraphFixture {
+    BasketVault vault;
+    METF metf;
+    address genesis;
+    address lock;
+    address positionManager;
+    address seedEscrow;
 }
 
 contract BasketVaultBootstrapTest is BasketVaultTestBase {
@@ -267,28 +398,42 @@ contract BasketVaultBootstrapTest is BasketVaultTestBase {
         address[5] memory invalid = basketTokens;
         invalid[4] = address(0);
         vm.expectRevert(BasketVault.InvalidConstituent.selector);
-        new BasketVault(invalid, guardian, setupAuthority);
+        new BasketVault(invalid, guardian, setupAuthority, bytes32(uint256(1)));
 
         invalid = basketTokens;
         invalid[4] = invalid[0];
         vm.expectRevert(BasketVault.DuplicateConstituent.selector);
-        new BasketVault(invalid, guardian, setupAuthority);
+        new BasketVault(invalid, guardian, setupAuthority, bytes32(uint256(1)));
 
         invalid = basketTokens;
         invalid[4] = makeAddr("codeLessConstituent");
         vm.expectRevert(BasketVault.InvalidConstituent.selector);
-        new BasketVault(invalid, guardian, setupAuthority);
+        new BasketVault(invalid, guardian, setupAuthority, bytes32(uint256(1)));
     }
 
     function test_ConstructorRejectsZeroGuardianAndSetupAuthority() public {
         vm.expectRevert(BasketVault.ZeroAddress.selector);
-        new BasketVault(basketTokens, address(0), setupAuthority);
+        new BasketVault(basketTokens, address(0), setupAuthority, bytes32(uint256(1)));
 
         vm.expectRevert(BasketVault.ZeroAddress.selector);
-        new BasketVault(basketTokens, guardian, address(0));
+        new BasketVault(basketTokens, guardian, address(0), bytes32(uint256(1)));
+
+        vm.expectRevert(BasketVault.InvalidSystemCommitment.selector);
+        new BasketVault(basketTokens, guardian, setupAuthority, bytes32(0));
     }
 
     function test_ConfigureSystemBindsGraphOnceAndDeletesSetupAuthority() public view {
+        assertEq(
+            vault.systemCommitment(),
+            _systemCommitment(
+                address(vault),
+                address(metf),
+                address(genesisEndpoint),
+                address(lockEndpoint),
+                address(positionManagerEndpoint),
+                address(seedEscrowEndpoint)
+            )
+        );
         assertEq(address(vault.metf()), address(metf));
         assertEq(vault.genesisEscrow(), address(genesisEndpoint));
         assertEq(vault.liquidityLock(), address(lockEndpoint));
@@ -301,16 +446,48 @@ contract BasketVaultBootstrapTest is BasketVaultTestBase {
         assertEq(vault.liquidityLockCodehash(), address(lockEndpoint).codehash);
         assertEq(vault.positionManagerCodehash(), address(positionManagerEndpoint).codehash);
         assertEq(vault.liquiditySeedEscrowCodehash(), address(seedEscrowEndpoint).codehash);
+        assertEq(
+            vault.systemCommitment(),
+            vault.computeSystemCommitment(
+                block.chainid,
+                address(vault),
+                address(metf),
+                address(metf).codehash,
+                address(genesisEndpoint),
+                address(genesisEndpoint).codehash,
+                address(lockEndpoint),
+                address(lockEndpoint).codehash,
+                address(positionManagerEndpoint),
+                address(positionManagerEndpoint).codehash,
+                address(seedEscrowEndpoint),
+                address(seedEscrowEndpoint).codehash
+            )
+        );
     }
 
     function test_ConfigureSystemRejectsUnauthorizedOrInvalidGraph() public {
-        BasketVault fresh = new BasketVault(basketTokens, guardian, setupAuthority);
-        METF freshMetf = new METF("Fresh", "FRSH", address(fresh));
-        MockGenesisEndpoint genesis = new MockGenesisEndpoint(address(fresh), address(freshMetf));
+        uint256 nextNonce = vm.getNonce(address(this));
+        address predictedFresh = vm.computeCreateAddress(address(this), nextNonce + 5);
+        METF freshMetf = new METF("Fresh", "FRSH", predictedFresh);
+        MockGenesisEndpoint genesis = new MockGenesisEndpoint(predictedFresh, address(freshMetf));
         MockPositionManager positionManager = new MockPositionManager();
-        MockSeedEscrowEndpoint seedEscrow = new MockSeedEscrowEndpoint(address(fresh), address(genesis));
+        MockSeedEscrowEndpoint seedEscrow = new MockSeedEscrowEndpoint(predictedFresh, address(genesis));
         MockLiquidityLockEndpoint lock = new MockLiquidityLockEndpoint(address(positionManager), address(seedEscrow));
         seedEscrow.setLock(address(lock));
+        BasketVault fresh = new BasketVault(
+            basketTokens,
+            guardian,
+            setupAuthority,
+            _systemCommitment(
+                predictedFresh,
+                address(freshMetf),
+                address(genesis),
+                address(lock),
+                address(positionManager),
+                address(seedEscrow)
+            )
+        );
+        assertEq(address(fresh), predictedFresh);
 
         vm.prank(outsider);
         vm.expectRevert(BasketVault.OnlySetupAuthority.selector);
@@ -332,7 +509,7 @@ contract BasketVaultBootstrapTest is BasketVaultTestBase {
         MockLiquidityLockEndpoint wrongLock =
             new MockLiquidityLockEndpoint(address(positionManager), address(wrongSeed));
         wrongSeed.setLock(address(lock));
-        vm.expectRevert(BasketVault.InvalidSystemGraph.selector);
+        vm.expectRevert(BasketVault.InvalidSystemCommitment.selector);
         fresh.configureSystem(address(freshMetf), address(genesis), address(wrongLock));
         vm.stopPrank();
     }
@@ -341,6 +518,50 @@ contract BasketVaultBootstrapTest is BasketVaultTestBase {
         vm.prank(setupAuthority);
         vm.expectRevert(BasketVault.OnlySetupAuthority.selector);
         vault.configureSystem(address(metf), address(genesisEndpoint), address(lockEndpoint));
+    }
+
+    function test_ConfigureSystemRejectsEveryIndependentReciprocalGraphCorruption() public {
+        _assertGraphConfigurationRejected(GraphCorruption.GenesisMetf);
+        _assertGraphConfigurationRejected(GraphCorruption.SeedVault);
+        _assertGraphConfigurationRejected(GraphCorruption.SeedGenesis);
+        _assertGraphConfigurationRejected(GraphCorruption.SeedLock);
+        _assertGraphConfigurationRejected(GraphCorruption.CodelessPositionManager);
+        _assertGraphConfigurationRejected(GraphCorruption.CodelessSeedEscrow);
+        _assertGraphConfigurationRejected(GraphCorruption.DuplicatePositionAndSeed);
+    }
+
+    function test_ConfigureSystemRejectsCommitmentMismatchWithoutConsumingSetupAuthority() public {
+        GraphFixture memory graph = _deployGraph(GraphCorruption.None, false);
+
+        vm.prank(setupAuthority);
+        vm.expectRevert(BasketVault.InvalidSystemCommitment.selector);
+        graph.vault.configureSystem(address(graph.metf), graph.genesis, graph.lock);
+
+        assertFalse(graph.vault.configured());
+        assertEq(graph.vault.setupAuthority(), setupAuthority);
+    }
+
+    function test_BootstrapRechecksEveryCommittedRuntimeCodehash() public {
+        address[5] memory nodes = [
+            address(metf),
+            address(genesisEndpoint),
+            address(lockEndpoint),
+            address(positionManagerEndpoint),
+            address(seedEscrowEndpoint)
+        ];
+        uint256[5] memory amounts = _amounts(10 ether, 20 ether, 30 ether, 40 ether, 50 ether);
+
+        for (uint256 i; i < 5; ++i) {
+            bytes memory originalCode = nodes[i].code;
+            vm.etch(nodes[i], hex"00");
+            vm.prank(address(genesisEndpoint));
+            vm.expectRevert(BasketVault.SystemCodehashChanged.selector);
+            vault.bootstrap(amounts);
+            vm.etch(nodes[i], originalCode);
+
+            assertFalse(vault.bootstrapped());
+            assertEq(metf.totalSupply(), 0);
+        }
     }
 
     function test_OnlyFinalizedGenesisCanBootstrapAndBootstrapIsOneShot() public {
@@ -439,6 +660,20 @@ contract BasketVaultBootstrapTest is BasketVaultTestBase {
         assertEq(coins[0].lastCallbackError(), bytes4(keccak256("ReentrancyGuardReentrantCall()")));
     }
 
+    function test_BootstrapRevertsWhenLaterLegDonatesEarlierConstituent() public {
+        uint256[5] memory amounts = _amounts(10 ether, 20 ether, 30 ether, 40 ether, 50 ether);
+        coins[4].setCallback(address(coins[0]), abi.encodeCall(coins[0].mint, (address(vault), 1)));
+
+        vm.prank(address(genesisEndpoint));
+        vm.expectRevert();
+        vault.bootstrap(amounts);
+
+        assertEq(metf.totalSupply(), 0);
+        for (uint256 i; i < 5; ++i) {
+            assertEq(coins[i].balanceOf(address(vault)), 0);
+        }
+    }
+
     function test_METFIsStandard18DecimalsAndOnlyVaultCanMintOrBurn() public {
         assertEq(metf.decimals(), 18);
         assertEq(metf.vault(), address(vault));
@@ -451,5 +686,52 @@ contract BasketVaultBootstrapTest is BasketVaultTestBase {
 
         vm.expectRevert(METF.InvalidVault.selector);
         new METF("Invalid", "BAD", address(0));
+    }
+
+    function _assertGraphConfigurationRejected(GraphCorruption corruption) internal {
+        GraphFixture memory graph = _deployGraph(corruption, true);
+
+        vm.prank(setupAuthority);
+        vm.expectRevert(BasketVault.InvalidSystemGraph.selector);
+        graph.vault.configureSystem(address(graph.metf), graph.genesis, graph.lock);
+
+        assertFalse(graph.vault.configured());
+        assertEq(graph.vault.setupAuthority(), setupAuthority);
+    }
+
+    function _deployGraph(GraphCorruption corruption, bool matchingCommitment)
+        internal
+        returns (GraphFixture memory graph)
+    {
+        uint256 nextNonce = vm.getNonce(address(this));
+        address predictedVault = vm.computeCreateAddress(address(this), nextNonce + 5);
+
+        graph.metf = new METF("Graph", "GRPH", predictedVault);
+        graph.genesis = address(
+            new MockGenesisEndpoint(
+                predictedVault, corruption == GraphCorruption.GenesisMetf ? outsider : address(graph.metf)
+            )
+        );
+        graph.positionManager = address(new MockPositionManager());
+        address deployedSeed = address(
+            new MockSeedEscrowEndpoint(
+                corruption == GraphCorruption.SeedVault ? outsider : predictedVault,
+                corruption == GraphCorruption.SeedGenesis ? outsider : graph.genesis
+            )
+        );
+
+        if (corruption == GraphCorruption.CodelessPositionManager) graph.positionManager = outsider;
+        if (corruption == GraphCorruption.CodelessSeedEscrow) graph.seedEscrow = outsider;
+        else graph.seedEscrow = deployedSeed;
+        if (corruption == GraphCorruption.DuplicatePositionAndSeed) graph.positionManager = deployedSeed;
+        graph.lock = address(new MockLiquidityLockEndpoint(graph.positionManager, graph.seedEscrow));
+        MockSeedEscrowEndpoint(deployedSeed).setLock(corruption == GraphCorruption.SeedLock ? outsider : graph.lock);
+
+        bytes32 commitment = _systemCommitment(
+            predictedVault, address(graph.metf), graph.genesis, graph.lock, graph.positionManager, graph.seedEscrow
+        );
+        if (!matchingCommitment) commitment = bytes32(uint256(commitment) ^ 1);
+        graph.vault = new BasketVault(basketTokens, guardian, setupAuthority, commitment);
+        assertEq(address(graph.vault), predictedVault);
     }
 }
