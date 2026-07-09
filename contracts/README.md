@@ -11,7 +11,7 @@ Solidity-Code für mETF. Zielchain: Robinhood Chain (Testnet 46630 / Mainnet 466
 | `src/METF.sol` | ✅ + Tests | Der Index-Token. Mint/Burn nur durch den Vault, sonst bewusst leer. |
 | `src/BasketVault.sol` | ✅ + Tests | Der Tresor. Fester Korb, In-Kind Mint/Redeem, Virtual/Dead Shares, balanceOf-Delta, try/catch-Redeem mit Claim-Registry, Quarantäne-Freeze, Circuit Breaker. |
 | `src/ZapRouter.sol` | ✅ + Tests + **Fork-Test gegen echte Chain** | Ein-Klick-Kauf/-Verkauf über Uniswap v2/v3 (SwapRouter02 + V2Router). Router verwahrt nie Nutzergelder; eingefrorene Beine → collectDeferred. |
-| `src/FeeHook.sol` | ⏳ TODO (nächster Schritt) | v4-Hook für UNSEREN mETF/ETH-Pool: Block-Sniper-Decay + fester Fee-Sink + Circuit Breaker. KEINE NAV-Logik in v1. |
+| `src/FeeHook.sol` | ✅ + Tests (gegen echten v4 PoolManager) | Sniper-Schutz: 99%→1% Fee-Decay über 600 Blöcke, nur auf Käufe; Verkauf immer Basisgebühr; Circuit Breaker. Keine NAV-Logik in v1. |
 | `src/GenesisEscrow.sol` | ✅ + Tests | 72h-Fenster: Rückzieh-Recht, Min-Ziel/Stillstand → Refund-Modus, TWAP-Tranchen (max 20 %, Cooldown), permissionless, gleicher Kurs für alle. |
 
 ## Befehle
@@ -45,6 +45,21 @@ git clone --depth 1 https://github.com/foundry-rs/forge-std        lib/forge-std
 
 Hinweis: Die Meme-Pools der Chain sind v3/v2 — v4 nutzen wir nur für unseren eigenen mETF/ETH-Pool (FeeHook).
 
-## Nächster Schritt
+## Testnet-Deploy (ein manueller Schritt nötig)
 
-`FeeHook.sol` (v4, Block-Sniper-Decay + Circuit Breaker) für den eigenen Pool, dann Deploy-Skript + Testnet (46630).
+Alle 5 Contracts fertig, Deploy-Skript liegt bereit (`script/DeployTestnet.s.sol`). Es fehlt nur Test-ETH (Faucet hat Bot-Schutz):
+
+1. Faucet besuchen: https://faucet.testnet.chain.robinhood.com
+2. Test-ETH an die Deploy-Adresse schicken: `0xd47aF0111dc7e3ECAa1Ecdb30382E0b03CF57Dd9`
+   (Schlüssel liegt in `../.secrets/` — NUR fürs Testnet benutzen, nie echtes Geld!)
+3. Dann deployen:
+```bash
+export PATH="$HOME/.foundry/bin:$PATH"
+cd contracts
+forge script script/DeployTestnet.s.sol --rpc-url robinhood_testnet \
+  --private-key $(cat ../.secrets/testnet-key.txt) --broadcast
+```
+
+## Danach
+
+Scanner-Service (Kriterien-Automatik off-chain), Website-MVP, Audit-Vorbereitung.
