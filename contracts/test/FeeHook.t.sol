@@ -20,8 +20,9 @@ contract FeeHookTest is Test, Deployers {
         deployFreshManagerAndRouters();
         (currency0, currency1) = deployMintAndApprove2Currencies();
 
-        // Hook an Adresse mit korrektem Flag-Bit deployen (BEFORE_SWAP).
-        address hookAddr = address(uint160(Hooks.BEFORE_SWAP_FLAG | (0x4444 << 144)));
+        // Hook an Adresse mit beiden Flag-Bits deployen (BEFORE_INITIALIZE + BEFORE_SWAP).
+        address hookAddr =
+            address(uint160(Hooks.BEFORE_INITIALIZE_FLAG | Hooks.BEFORE_SWAP_FLAG | (0x4444 << 144)));
         deployCodeTo(
             "FeeHook.sol:FeeHook",
             abi.encode(manager, currency0, address(this)), // currency0 spielt "mETF"
@@ -36,6 +37,8 @@ contract FeeHookTest is Test, Deployers {
             ModifyLiquidityParams({tickLower: -600, tickUpper: 600, liquidityDelta: 50_000e18, salt: 0}),
             ""
         );
+        // Sniper-Decay scharfschalten (neue Pflicht seit dem Security-Fix: nicht vor-startbar).
+        hook.arm();
     }
 
     /// Kauf im ersten Block zahlt ~99 % — der Sniper finanziert die LPs.
@@ -106,5 +109,41 @@ contract FeeHookTest is Test, Deployers {
         vm.prank(address(0xBAD));
         vm.expectRevert();
         hook.setBreaker(true);
+    }
+
+    /// SECURITY-REGRESSION (HIGH): Vor arm() gibt es keine Sniper-Tax — ein Angreifer kann
+    /// den Decay-Timer nicht vorab durch einen Micro-Swap verbrennen. arm() ist einmalig.
+    function test_NotArmed_NoSniperTax_ThenArmOnce() public {
+        // Frischen Pool ohne arm() aufsetzen
+        address hookAddr2 =
+            address(uint160(Hooks.BEFORE_INITIALIZE_FLAG | Hooks.BEFORE_SWAP_FLAG | (0x5555 << 144)));
+        deployCodeTo("FeeHook.sol:FeeHook", abi.encode(manager, currency0, address(this)), hookAddr2);
+        FeeHook h2 = FeeHook(hookAddr2);
+        (PoolKey memory k2,) =
+            initPool(currency0, currency1, IHooks(hookAddr2), LPFeeLibrary.DYNAMIC_FEE_FLAG, SQRT_PRICE_1_1);
+        modifyLiquidityRouter.modifyLiquidity(
+            k2, ModifyLiquidityParams({tickLower: -600, tickUpper: 600, liquidityDelta: 50_000e18, salt: 0}), ""
+        );
+
+        // Nicht scharfgeschaltet -> Basisgebuehr, kein 99%-Tax-Fenster zu verbrennen.
+        assertEq(h2.currentBuyFee(k2), h2.BASE_FEE(), "unarmed = base fee");
+        uint256 balBefore = currency0.balanceOfSelf();
+        swap(k2, false, -1 ether, "");
+        assertGt(currency0.balanceOfSelf() - balBefore, 0.95 ether, "unarmed buy pays ~base");
+
+        // arm() nur einmal
+        h2.arm();
+        vm.expectRevert("armed");
+        h2.arm();
+    }
+
+    /// SECURITY-REGRESSION (MEDIUM): Ein statisch-Fee-Pool mit diesem Hook wird bei
+    /// Initialisierung abgelehnt (sonst waere der Fee-Override wirkungslos).
+    function test_StaticFeePool_Rejected() public {
+        address hookAddr3 =
+            address(uint160(Hooks.BEFORE_INITIALIZE_FLAG | Hooks.BEFORE_SWAP_FLAG | (0x6666 << 144)));
+        deployCodeTo("FeeHook.sol:FeeHook", abi.encode(manager, currency0, address(this)), hookAddr3);
+        vm.expectRevert(); // NotDynamicFee (in beforeInitialize)
+        initPool(currency0, currency1, IHooks(hookAddr3), 3000, SQRT_PRICE_1_1); // statische 0.3%
     }
 }

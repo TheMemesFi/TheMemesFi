@@ -64,7 +64,7 @@ contract DeployMainnet is Script {
     }
 
     function _deployHook(address metf) internal returns (FeeHook hook) {
-        uint160 flags = uint160(Hooks.BEFORE_SWAP_FLAG);
+        uint160 flags = uint160(Hooks.BEFORE_INITIALIZE_FLAG | Hooks.BEFORE_SWAP_FLAG);
         bytes memory args = abi.encode(POOL_MANAGER, Currency.wrap(metf), msg.sender);
         (address hookAddr, bytes32 salt) =
             HookMiner.find(CREATE2_DEPLOYER, flags, type(FeeHook).creationCode, args);

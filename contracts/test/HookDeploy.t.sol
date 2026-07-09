@@ -23,7 +23,7 @@ contract HookDeployTest is Test, Deployers {
         (currency0, currency1) = deployMintAndApprove2Currencies();
 
         // 1. Salt schürfen, sodass die Hook-Adresse das BEFORE_SWAP-Flag-Bit trägt
-        uint160 flags = uint160(Hooks.BEFORE_SWAP_FLAG);
+        uint160 flags = uint160(Hooks.BEFORE_INITIALIZE_FLAG | Hooks.BEFORE_SWAP_FLAG);
         bytes memory args = abi.encode(manager, currency0, address(this));
         (address expected, bytes32 salt) =
             HookMiner.find(address(this), flags, type(FeeHook).creationCode, args);

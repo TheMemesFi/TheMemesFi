@@ -12,6 +12,25 @@ contract MockCoin is ERC20 {
     function mint(address to, uint256 a) external { _mint(to, a); }
 }
 
+/// USDT-Style: transfer() gibt KEINEN bool zurueck (non-standard ERC-20).
+contract NoReturnCoin {
+    string public constant name = "NoReturn";
+    string public constant symbol = "NRT";
+    uint8 public constant decimals = 18;
+    mapping(address => uint256) public balanceOf;
+    mapping(address => mapping(address => uint256)) public allowance;
+
+    function mint(address to, uint256 a) external { balanceOf[to] += a; }
+    function approve(address s, uint256 a) external returns (bool) { allowance[msg.sender][s] = a; return true; }
+    // Kein Rueckgabewert — genau der Fall, der das alte try/catch reverten liess.
+    function transfer(address to, uint256 a) external {
+        balanceOf[msg.sender] -= a; balanceOf[to] += a;
+    }
+    function transferFrom(address f, address to, uint256 a) external {
+        allowance[f][msg.sender] -= a; balanceOf[f] -= a; balanceOf[to] += a;
+    }
+}
+
 /// Coin, der Transfers blockieren kann (simuliert Blacklist/Freeze eines Konstituenten).
 contract FreezableCoin is ERC20 {
     bool public frozen;
@@ -230,6 +249,36 @@ contract BasketVaultTest is Test {
         vm.prank(alice);
         vm.expectRevert(METF.OnlyVault.selector);
         metf.mint(alice, 1 ether);
+    }
+
+    /// SECURITY-REGRESSION (MEDIUM): Ein Korb-Coin OHNE Rueckgabewert (USDT-Style) wird beim
+    /// Einloesen korrekt AUSGEZAHLT (nicht faelschlich aufgeschoben) — der Low-Level-Call
+    /// behandelt fehlende Rueckgabedaten als Erfolg.
+    function test_Redeem_NoReturnValueToken() public {
+        // Eigener Vault mit einem No-Return-Coin als Konstituent.
+        BasketVault v2 = new BasketVault(owner);
+        METF m2 = new METF("MI2", "mETF2", address(v2));
+        NoReturnCoin nrt = new NoReturnCoin();
+        MockCoin normal = new MockCoin("Norm", "NRM");
+        address[] memory t = new address[](2);
+        t[0] = address(nrt); t[1] = address(normal);
+        v2.initBasket(t);
+        v2.setToken(address(m2));
+
+        nrt.mint(owner, 100 ether);
+        normal.mint(owner, 100 ether);
+        nrt.approve(address(v2), type(uint256).max);
+        normal.approve(address(v2), type(uint256).max);
+        uint256[] memory boot = new uint256[](2);
+        boot[0] = 100 ether; boot[1] = 100 ether;
+        uint256 shares = v2.mint(boot, 0, owner);
+
+        uint256 before = nrt.balanceOf(owner);
+        uint256[] memory mins = new uint256[](2);
+        v2.redeem(shares, mins, owner);
+        // NRT wurde direkt ausgezahlt, NICHT aufgeschoben.
+        assertApproxEqRel(nrt.balanceOf(owner) - before, 100 ether, 1e15, "NRT ausgezahlt");
+        assertEq(v2.claimable(owner, address(nrt)), 0, "kein Aufschub fuer No-Return-Token");
     }
 
     /// Ungleiche Einzahlung: der Ueberschuss der nicht-bindenden Coins kommt zurueck.

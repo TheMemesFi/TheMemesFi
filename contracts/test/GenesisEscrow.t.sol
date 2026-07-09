@@ -162,4 +162,14 @@ contract GenesisEscrowTest is Test {
         gen.claimShares();
         vm.stopPrank();
     }
+
+    /// SECURITY-REGRESSION (HIGH): executeTranche ist NUR fuer den Operator — ein Fremder
+    /// kann keine Tranche mit Null-Slippage self-sandwichen.
+    function test_ExecuteTranche_OnlyOperator() public {
+        vm.prank(alice); gen.deposit{value: 2 ether}();
+        vm.warp(block.timestamp + 72 hours + 1);
+        vm.prank(bob); // bob ist nicht der Operator
+        vm.expectRevert(GenesisEscrow.OnlyOperator.selector);
+        gen.executeTranche(0.4 ether, _sp(0.2 ether, 0.2 ether), _sp(0, 0), 0);
+    }
 }

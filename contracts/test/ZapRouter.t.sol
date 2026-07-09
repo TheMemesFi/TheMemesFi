@@ -241,4 +241,57 @@ contract ZapRouterTest is Test {
         zap.zapOut(shares, 100 ether);
         vm.stopPrank();
     }
+
+    /// SECURITY-REGRESSION (HIGH): Zwei Nutzer loesen bei eingefrorenem FRZ aus. Ihre
+    /// aufgeschobenen Anteile duerfen sich NICHT vermischen — jeder bekommt exakt seinen
+    /// Anteil, und ein zapOut DAZWISCHEN darf die fremde Reserve nicht mitverkaufen.
+    function test_CrossUserDeferred_NoTheft() public {
+        address carol = address(0xCA401);
+        vm.deal(carol, 100 ether);
+
+        // bob und carol kaufen je 3 ETH -> gleiche Shares
+        vm.prank(bob);
+        uint256 bobShares = zap.zapIn{value: 3 ether}(_splits(1 ether, 1 ether, 1 ether), _splits(0, 0, 0), 0);
+        vm.prank(carol);
+        uint256 carolShares = zap.zapIn{value: 3 ether}(_splits(1 ether, 1 ether, 1 ether), _splits(0, 0, 0), 0);
+
+        // FRZ friert ein; beide loesen aus -> beide FRZ-Anteile werden aufgeschoben.
+        frz.setFrozen(true);
+        vm.startPrank(bob);
+        metf.approve(address(zap), bobShares);
+        zap.zapOut(bobShares, 0);
+        vm.stopPrank();
+        vm.startPrank(carol);
+        metf.approve(address(zap), carolShares);
+        zap.zapOut(carolShares, 0);
+        vm.stopPrank();
+
+        uint256 bobOwed = zap.deferredOwed(bob, address(frz));
+        uint256 carolOwed = zap.deferredOwed(carol, address(frz));
+        assertApproxEqRel(bobOwed, 2000 ether, 1e15, "bob owed");
+        assertApproxEqRel(carolOwed, 2000 ether, 1e15, "carol owed");
+
+        frz.setFrozen(false);
+
+        // bob holt zuerst ab -> zieht den vollen Aggregat-Betrag in die Reserve, bekommt
+        // aber NUR seinen Anteil. Carols Anteil bleibt geschuetzt in der Reserve.
+        vm.prank(bob);
+        zap.collectDeferred(address(frz));
+        assertApproxEqRel(frz.balanceOf(bob), bobOwed, 1e15, "bob got exactly his share");
+
+        // Ein weiterer Nutzer (bob) macht dazwischen einen neuen zapIn+zapOut — die
+        // geparkte Carol-Reserve darf dabei NICHT abgegriffen werden.
+        vm.startPrank(bob);
+        uint256 s2 = zap.zapIn{value: 1 ether}(_splits(0.34 ether, 0.33 ether, 0.33 ether), _splits(0, 0, 0), 0);
+        metf.approve(address(zap), s2);
+        zap.zapOut(s2, 0);
+        vm.stopPrank();
+
+        // Carol kann ihren vollen Anteil trotzdem abholen.
+        uint256 carolBefore = frz.balanceOf(carol);
+        vm.prank(carol);
+        zap.collectDeferred(address(frz));
+        assertApproxEqRel(frz.balanceOf(carol) - carolBefore, carolOwed, 1e15, "carol got exactly her share");
+        assertEq(zap.deferredInventory(address(frz)), 0, "reserve leer");
+    }
 }
