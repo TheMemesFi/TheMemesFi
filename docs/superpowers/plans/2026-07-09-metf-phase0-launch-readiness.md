@@ -202,8 +202,9 @@ feat: add terminal fee collector and liquidity lock
 - Produces: BasketVault.mint(uint256[5] maxAmounts,uint256 minShares,address receiver)
 - Produces: BasketVault.redeem(uint256 shares,uint256[5] minAmounts,address assetReceiver,address claimOwner)
 - Produces: BasketVault.claim(address token,address receiver,uint256 minNetAmount)
-- Produces: BasketVault.claimUnits(address user,address token) returns uint256
-- Produces: BasketVault.totalClaimUnits(address token) returns uint256
+- Produces: BasketVault.deferredUnits(address user,address token) returns uint256
+- Produces: BasketVault.totalDeferredUnits(address token) returns uint256
+- Produces: BasketVault.previewClaim(address user,address token) returns (bool queryable,uint256 units,uint256 effectiveSupply,uint256 payout)
 - Produces: BasketVault.previewMint(uint256[5] received)
 - Produces: BasketVault.previewRedeem(uint256 shares)
 
@@ -224,7 +225,7 @@ MeasuredTransfer records sender debit, Vault credit and recipient credit around 
 
 - [ ] **Step 4: Write mint/redeem and claim failures**
 
-Tests use Math.mulDiv rounding explicitly. For token i, define ownership units `Q_i = real mETF supply + totalClaimUnits_i`; every live mETF base unit and every deferred Claim-Unit owns the same fraction of that token's measured Vault balance. Mint shares are the minimum over five effective ratios using `Q_i + virtualShares` and actual assets plus one virtual base unit. Non-binding excess is returned by measured delta. Mint and previewMint remain fail-closed while any live balance is unqueryable, but an abandoned dust claim cannot permanently block mint. Before each multi-asset operation all five queryable real balances are snapshotted; immediately before return/mint every required final balance must equal its snapshot plus measured net input or minus measured debit, preventing cross-token callback/rebase drift. Redeem computes `floor(balance_i * shares / Q_i)`. A leg succeeds only when the isolated call measures the exact requested Vault debit; any failed, zero, partial, sender-surcharge, unqueryable or gas-hostile leg rolls its token call back and converts the burned mETF shares 1:1 into per-token Claim-Units. Asset receiver and claim owner are separate so Zap successes can reach the Router while failed-leg units belong directly to the user.
+Tests use Math.mulDiv rounding explicitly. For token i, define ownership units `Q_i = real mETF supply + totalDeferredUnits_i`; every live mETF base unit and every Deferred-Unit owns the same fraction of that token's measured Vault balance. Mint shares are the minimum over five effective ratios using `Q_i + virtualShares` and actual assets plus one virtual base unit. Non-binding excess is returned by measured delta. Mint and previewMint remain fail-closed while any live balance is unqueryable, but an abandoned dust claim cannot permanently block mint. Before each multi-asset operation all five queryable real balances are snapshotted; immediately before return/mint every required final balance must equal its snapshot plus measured net input or minus measured debit, preventing cross-token callback/rebase drift. Redeem computes `floor(balance_i * shares / Q_i)`. A leg succeeds only when the isolated call measures the exact requested Vault debit and a positive receiver credit; any failed, zero, partial, sender-surcharge, unqueryable or gas-hostile leg rolls its token call back and converts the burned mETF shares 1:1 into per-token Deferred-Units. Asset receiver and claim owner are separate so Zap successes can reach the Router while failed-leg units belong directly to the user.
 
 - [ ] **Step 5: Implement the permanent vault math**
 
@@ -237,9 +238,12 @@ Implement reversible mint pause and quarantine, quarantine forcing the global mi
 - [ ] **Step 7: Run tests and commit**
 
 ~~~bash
-forge test --match-path 'test/unit/BasketVault*.t.sol' -vv
-forge fmt --check
+FOUNDRY_SRC=test/unit FOUNDRY_TEST=test/unit FOUNDRY_SCRIPT=test/unit \
+  forge test --force --match-path 'test/unit/BasketVault*.t.sol' --summary
+forge fmt --check src/BasketVault.sol test/unit/BasketVault*.t.sol
 ~~~
+
+The temporary source-root isolation compiles the real production Vault and its 95 unit tests while the pre-plan Zap/Genesis/Hook consumers still target the replaced ABI. Tasks 5, 6 and 8 remove that isolation need; Task 17 rejects the release unless the normal whole-repository build passes.
 
 Commit:
 
