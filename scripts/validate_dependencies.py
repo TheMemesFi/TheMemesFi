@@ -5,6 +5,7 @@ import argparse
 import json
 import os
 import re
+import stat
 import subprocess
 import sys
 from pathlib import Path
@@ -134,19 +135,31 @@ def find_embedded_checkouts(repo_root: Path, dependency_root: Path) -> set:
             "cannot traverse dependency root at {}: {}".format(location, detail)
         )
 
+    def reject_symlink(child: Path, entry_kind: str) -> None:
+        try:
+            child_mode = child.lstat().st_mode
+        except OSError as exc:
+            location = exc.filename or str(child)
+            detail = exc.strerror or str(exc)
+            raise ValidationError(
+                "cannot inspect dependency entry at {}: {}".format(location, detail)
+            )
+        if stat.S_ISLNK(child_mode):
+            raise ValidationError(
+                "symlinked {} under dependency root is forbidden: {}".format(
+                    entry_kind, child.relative_to(repo_root).as_posix()
+                )
+            )
+
     try:
         for current, directory_names, file_names in os.walk(
             str(dependency_root), followlinks=False, onerror=fail_walk
         ):
             current_path = Path(current)
             for directory_name in directory_names:
-                child = current_path / directory_name
-                if child.is_symlink():
-                    raise ValidationError(
-                        "symlinked directory under dependency root is forbidden: {}".format(
-                            child.relative_to(repo_root).as_posix()
-                        )
-                    )
+                reject_symlink(current_path / directory_name, "directory")
+            for file_name in file_names:
+                reject_symlink(current_path / file_name, "file entry")
 
             if ".git" in directory_names or ".git" in file_names:
                 checkouts.add(current_path.relative_to(repo_root).as_posix())

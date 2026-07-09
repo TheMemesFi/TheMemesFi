@@ -215,6 +215,45 @@ class DependencyValidatorTest(unittest.TestCase):
         self.assertIn("symlinked directory", result.stderr)
         self.assertIn("contracts/lib/linked", result.stderr)
 
+    def test_rejects_dangling_symlink_classified_as_file_name(self) -> None:
+        dependency_root = self.repository / "contracts/lib"
+        symlink_path = dependency_root / "dangling"
+        symlink_path.symlink_to(
+            self.base / "missing-target", target_is_directory=True
+        )
+        self.assertTrue(symlink_path.is_symlink())
+        self.assertFalse(symlink_path.exists())
+
+        walk_result = [(str(dependency_root), [], [symlink_path.name])]
+        with mock.patch.object(
+            validate_dependencies.os, "walk", return_value=walk_result
+        ):
+            with self.assertRaisesRegex(
+                validate_dependencies.ValidationError,
+                r"symlinked .*contracts/lib/dangling",
+            ):
+                validate_dependencies.find_embedded_checkouts(
+                    self.repository, dependency_root
+                )
+
+    def test_normalizes_entry_inspection_error_as_validation_error(self) -> None:
+        dependency_root = self.repository / "contracts/lib"
+        denied_path = dependency_root / "denied"
+        permission_error = PermissionError(13, "permission denied", str(denied_path))
+        walk_result = [(str(dependency_root), [], [denied_path.name])]
+
+        with mock.patch.object(
+            validate_dependencies.os, "walk", return_value=walk_result
+        ):
+            with mock.patch.object(Path, "lstat", side_effect=permission_error):
+                with self.assertRaisesRegex(
+                    validate_dependencies.ValidationError,
+                    r"cannot inspect dependency entry.*permission denied",
+                ):
+                    validate_dependencies.find_embedded_checkouts(
+                        self.repository, dependency_root
+                    )
+
     def test_normalizes_walk_permission_error_as_validation_error(self) -> None:
         denied_path = self.repository / "contracts/lib/denied"
         permission_error = PermissionError(13, "permission denied", str(denied_path))
