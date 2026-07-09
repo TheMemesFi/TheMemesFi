@@ -58,26 +58,28 @@ contract BasketVault is ReentrancyGuard {
     uint64 public redeemPausedUntil;
     uint64 public nextRedeemPauseAllowedAt;
 
-    mapping(address user => mapping(address token => uint256 amount)) public claimable;
-    mapping(address token => uint256 amount) public reserved;
+    /// @notice Burned mETF share units whose token leg could not be paid atomically.
+    /// @dev Units keep participating pro rata in both positive and negative balance changes.
+    mapping(address user => mapping(address token => uint256 units)) public deferredUnits;
+    mapping(address token => uint256 units) public totalDeferredUnits;
     mapping(address token => uint256 amount) public accountedBalance;
 
     event SystemConfigured(address indexed metf, address indexed genesisEscrow, address indexed liquidityLock);
     event Bootstrapped(uint256[5] received, uint256 genesisShares, uint256 lockedShares);
     event Minted(address indexed caller, address indexed receiver, uint256 shares, uint256[5] usedAmounts);
     event Redeemed(
-        address indexed caller, address indexed receiver, uint256 shares, uint256[5] paid, uint256[5] deferred
+        address indexed caller, address indexed receiver, uint256 shares, uint256[5] paid, uint256[5] deferredUnitsAdded
     );
-    event RedeemLegDeferred(address indexed user, address indexed token, uint256 amount);
+    event RedeemLegDeferred(address indexed user, address indexed token, uint256 units, uint256 indicativeAmount);
     event BalanceQueryDegraded(address indexed token, bytes32 indexed operation);
     event TransferLoss(address indexed token, address indexed receiver, uint256 debit, uint256 credit);
-    event Claimed(
+    event DeferredUnitsClaimed(
         address indexed user,
         address indexed receiver,
         address indexed token,
+        uint256 units,
         uint256 debit,
-        uint256 credit,
-        uint256 remaining
+        uint256 credit
     );
     event MintPauseSet(bool status);
     event QuarantineSet(address indexed token, bool status);
@@ -107,10 +109,11 @@ contract BasketVault is ReentrancyGuard {
     error BalanceIntegrityCheckFailed();
     error OnlySelf();
     error InsufficientRedeemGas();
-    error ActiveClaimDeficit();
     error InvalidReceiver();
     error NothingToClaim();
     error NoClaimProgress();
+    error IncompleteDebit();
+    error ZeroRecipientCredit();
     error OnlyGuardian();
     error UnknownConstituent();
     error MintPaused();
@@ -233,23 +236,21 @@ contract BasketVault is ReentrancyGuard {
         if (mintPaused()) revert MintPaused();
 
         uint256[5] memory balancesBefore = _snapshotBalances();
-        uint256[5] memory freeBefore;
+        uint256[5] memory effectiveSupply;
         uint256[5] memory received;
+        uint256 supply = metf.totalSupply();
 
         for (uint256 i; i < 5; ++i) {
-            uint256 reservedAmount = reserved[_basket[i]];
-            if (balancesBefore[i] < reservedAmount) revert ActiveClaimDeficit();
-            freeBefore[i] = balancesBefore[i] - reservedAmount;
+            effectiveSupply[i] = supply + totalDeferredUnits[_basket[i]];
             accountedBalance[_basket[i]] = balancesBefore[i];
         }
-        uint256 supply = metf.totalSupply();
         for (uint256 i; i < 5; ++i) {
             if (maxAmounts[i] == 0) revert ZeroAmount();
             received[i] = MeasuredTransfer.pull(_basket[i], msg.sender, maxAmounts[i]).received;
             if (received[i] == 0) revert ZeroAmount();
         }
 
-        (shares, usedAmounts) = _quoteMint(received, freeBefore, supply);
+        (shares, usedAmounts) = _quoteMint(received, balancesBefore, effectiveSupply);
         if (shares < minShares) revert SlippageShares();
 
         for (uint256 i; i < 5; ++i) {
@@ -272,25 +273,28 @@ contract BasketVault is ReentrancyGuard {
         emit Minted(msg.sender, receiver, shares, usedAmounts);
     }
 
-    /// @notice Quotes a mint from already-measured Vault receipts at current free balances.
+    /// @notice Quotes a mint from already-measured receipts and per-token effective supply.
     function previewMint(uint256[5] calldata received)
         external
         view
         returns (uint256 shares, uint256[5] memory usedAmounts)
     {
         _requireBootstrapped();
-        uint256[5] memory freeBefore;
+        uint256[5] memory balancesBefore;
+        uint256[5] memory effectiveSupply;
+        uint256 supply = metf.totalSupply();
         for (uint256 i; i < 5; ++i) {
-            freeBefore[i] = _solventFreeBalance(_basket[i]);
+            balancesBefore[i] = MeasuredTransfer.balanceOf(_basket[i], address(this));
+            effectiveSupply[i] = supply + totalDeferredUnits[_basket[i]];
         }
-        return _quoteMint(received, freeBefore, metf.totalSupply());
+        return _quoteMint(received, balancesBefore, effectiveSupply);
     }
 
-    /// @notice Burns shares and pays each snapshotted entitlement or reserves its unpaid debit.
+    /// @notice Burns shares, paying each leg atomically or recording the same share units for that token.
     function redeem(uint256 shares, uint256[5] calldata minAmounts, address assetReceiver, address claimOwner)
         external
         nonReentrant
-        returns (uint256[5] memory paid, uint256[5] memory deferred)
+        returns (uint256[5] memory paid, uint256[5] memory deferredUnitsAdded)
     {
         _requireBootstrapped();
         _requireReceiver(assetReceiver);
@@ -306,6 +310,7 @@ contract BasketVault is ReentrancyGuard {
         for (uint256 i; i < 5; ++i) {
             uint256 debit;
             uint256 credit;
+            bool settled;
             if (state.entitlement[i] != 0 && _isQueryable(state.queryableMask, i)) {
                 try this.executeRedeemLeg{gas: REDEEM_LEG_GAS}(
                     _basket[i], assetReceiver, state.entitlement[i]
@@ -314,6 +319,7 @@ contract BasketVault is ReentrancyGuard {
                 ) {
                     debit = measuredDebit;
                     credit = measuredCredit;
+                    settled = true;
                 } catch {}
             }
             if (credit < minAmounts[i]) revert SlippageAmount();
@@ -321,13 +327,15 @@ contract BasketVault is ReentrancyGuard {
 
             paid[i] = credit;
             state.measuredDebits[i] = debit;
-            deferred[i] = state.entitlement[i] - debit;
-            if (deferred[i] != 0) _defer(claimOwner, _basket[i], deferred[i]);
+            if (!settled) {
+                deferredUnitsAdded[i] = shares;
+                _deferUnits(claimOwner, _basket[i], shares, state.entitlement[i]);
+            }
         }
 
         _finalizeRedeem(state);
 
-        emit Redeemed(msg.sender, assetReceiver, shares, paid, deferred);
+        emit Redeemed(msg.sender, assetReceiver, shares, paid, deferredUnitsAdded);
     }
 
     /// @dev Gas-bounded self-call boundary used so one hostile token cannot block the other four redeem legs.
@@ -337,6 +345,8 @@ contract BasketVault is ReentrancyGuard {
     {
         if (msg.sender != address(this)) revert OnlySelf();
         MeasuredTransfer.PushResult memory result = MeasuredTransfer.push(token, receiver, requested);
+        if (result.debit != requested) revert IncompleteDebit();
+        if (result.credit == 0) revert ZeroRecipientCredit();
         return (result.debit, result.credit);
     }
 
@@ -360,6 +370,8 @@ contract BasketVault is ReentrancyGuard {
         if (!_isQueryable(queryableMask, tokenIndex)) revert MeasuredTransfer.BalanceQueryFailed();
 
         MeasuredTransfer.PushResult memory result = MeasuredTransfer.push(token, receiver, requested);
+        if (result.debit != requested) revert IncompleteDebit();
+        if (result.credit == 0) revert ZeroRecipientCredit();
         debit = result.debit;
         credit = result.credit;
 
@@ -372,29 +384,52 @@ contract BasketVault is ReentrancyGuard {
         }
     }
 
-    /// @notice Quotes a redeem from the same pre-burn free-balance formula used by redeem().
+    /// @notice Quotes token amounts at current live balances, or telemetry only while a leg is unqueryable.
     function previewRedeem(uint256 shares) external view returns (uint256[5] memory amounts) {
         _requireBootstrapped();
         if (shares == 0) return amounts;
         uint256 supply = metf.totalSupply();
         for (uint256 i; i < 5; ++i) {
-            amounts[i] = Math.mulDiv(freeBalance(_basket[i]), shares, supply);
+            uint256 effectiveSupply = supply + totalDeferredUnits[_basket[i]];
+            amounts[i] = Math.mulDiv(freeBalance(_basket[i]), shares, effectiveSupply);
         }
     }
 
-    /// @notice Pays as much of the caller's reserved leg as measurably leaves the Vault.
+    /// @notice Quotes all of a user's deferred units against current live backing.
+    function previewClaim(address user, address token)
+        external
+        view
+        returns (bool queryable, uint256 units, uint256 effectiveSupply, uint256 payout)
+    {
+        if (!isConstituent[token]) revert UnknownConstituent();
+        units = deferredUnits[user][token];
+        effectiveSupply = metf.totalSupply() + totalDeferredUnits[token];
+        uint256 balance;
+        (queryable, balance) = MeasuredTransfer.tryBalanceOf(token, address(this));
+        if (queryable && units != 0) payout = Math.mulDiv(balance, units, effectiveSupply);
+    }
+
+    /// @notice Exchanges all caller units for their current pro-rata live backing.
+    /// @dev A partial Vault debit reverts inside the isolated leg and preserves every unit.
     function claim(address token, address receiver, uint256 minNetAmount)
         external
         nonReentrant
         returns (uint256 debit, uint256 credit)
     {
         _requireReceiver(receiver);
-        uint256 owed = claimable[msg.sender][token];
-        if (owed == 0) revert NothingToClaim();
+        if (!isConstituent[token]) revert UnknownConstituent();
+        uint256 units = deferredUnits[msg.sender][token];
+        if (units == 0) revert NothingToClaim();
 
-        // Checks-effects-interactions. Any later revert restores the original claim atomically.
-        claimable[msg.sender][token] = 0;
-        try this.executeClaimLeg{gas: CLAIM_LEG_GAS}(token, receiver, owed) returns (
+        (bool queryable, uint256 liveBalance) = MeasuredTransfer.tryBalanceOf(token, address(this));
+        if (!queryable) revert NoClaimProgress();
+        uint256 payout = Math.mulDiv(liveBalance, units, metf.totalSupply() + totalDeferredUnits[token]);
+        if (payout == 0) revert NoClaimProgress();
+
+        // Checks-effects-interactions. Any later revert restores the original units atomically.
+        deferredUnits[msg.sender][token] = 0;
+        totalDeferredUnits[token] -= units;
+        try this.executeClaimLeg{gas: CLAIM_LEG_GAS}(token, receiver, payout) returns (
             uint256 measuredDebit, uint256 measuredCredit
         ) {
             debit = measuredDebit;
@@ -406,11 +441,7 @@ contract BasketVault is ReentrancyGuard {
         if (credit < minNetAmount) revert SlippageAmount();
         if (credit < debit) emit TransferLoss(token, receiver, debit, credit);
 
-        uint256 remaining = owed - debit;
-        claimable[msg.sender][token] = remaining;
-        reserved[token] -= debit;
-
-        emit Claimed(msg.sender, receiver, token, debit, credit, remaining);
+        emit DeferredUnitsClaimed(msg.sender, receiver, token, units, debit, credit);
     }
 
     function setMintPaused(bool status) external onlyGuardian {
@@ -478,60 +509,47 @@ contract BasketVault is ReentrancyGuard {
     function freeBalance(address token) public view returns (uint256) {
         (bool queryable, uint256 balance) = MeasuredTransfer.tryBalanceOf(token, address(this));
         if (!queryable) balance = accountedBalance[token];
-        uint256 reservedAmount = reserved[token];
-        return balance > reservedAmount ? balance - reservedAmount : 0;
-    }
-
-    function claimDeficit(address token) external view returns (uint256) {
-        (bool queryable, uint256 balance) = MeasuredTransfer.tryBalanceOf(token, address(this));
-        if (!queryable) balance = accountedBalance[token];
-        uint256 reservedAmount = reserved[token];
-        return reservedAmount > balance ? reservedAmount - balance : 0;
+        return balance;
     }
 
     function balanceStatus(address token)
         external
         view
-        returns (bool queryable, uint256 liveOrAccounted, uint256 accounted, uint256 reservedAmount)
+        returns (bool queryable, uint256 liveOrAccounted, uint256 accounted, uint256 deferredUnitSupply)
     {
         (queryable, liveOrAccounted) = MeasuredTransfer.tryBalanceOf(token, address(this));
         accounted = accountedBalance[token];
-        reservedAmount = reserved[token];
+        deferredUnitSupply = totalDeferredUnits[token];
         if (!queryable) liveOrAccounted = accounted;
     }
 
-    function _solventFreeBalance(address token) internal view returns (uint256) {
-        uint256 balance = MeasuredTransfer.balanceOf(token, address(this));
-        uint256 reservedAmount = reserved[token];
-        if (balance < reservedAmount) revert ActiveClaimDeficit();
-        return balance - reservedAmount;
-    }
-
-    function _quoteMint(uint256[5] memory received, uint256[5] memory freeBefore, uint256 supply)
+    function _quoteMint(uint256[5] memory received, uint256[5] memory balancesBefore, uint256[5] memory effectiveSupply)
         internal
         pure
         returns (uint256 shares, uint256[5] memory usedAmounts)
     {
-        uint256 supplyWithVirtual = supply + VIRTUAL_SHARES;
         shares = type(uint256).max;
 
         for (uint256 i; i < 5; ++i) {
             if (received[i] == 0) revert ZeroAmount();
-            uint256 candidate = Math.mulDiv(received[i], supplyWithVirtual, freeBefore[i] + VIRTUAL_ASSET);
+            uint256 candidate =
+                Math.mulDiv(received[i], effectiveSupply[i] + VIRTUAL_SHARES, balancesBefore[i] + VIRTUAL_ASSET);
             shares = Math.min(shares, candidate);
         }
         if (shares == 0) revert ZeroShares();
 
         for (uint256 i; i < 5; ++i) {
-            usedAmounts[i] = Math.mulDiv(shares, freeBefore[i] + VIRTUAL_ASSET, supplyWithVirtual, Math.Rounding.Ceil);
+            usedAmounts[i] = Math.mulDiv(
+                shares, balancesBefore[i] + VIRTUAL_ASSET, effectiveSupply[i] + VIRTUAL_SHARES, Math.Rounding.Ceil
+            );
             if (usedAmounts[i] == 0) revert ZeroAmount();
         }
     }
 
-    function _defer(address user, address token, uint256 amount) internal {
-        claimable[user][token] += amount;
-        reserved[token] += amount;
-        emit RedeemLegDeferred(user, token, amount);
+    function _deferUnits(address user, address token, uint256 units, uint256 indicativeAmount) internal {
+        deferredUnits[user][token] += units;
+        totalDeferredUnits[token] += units;
+        emit RedeemLegDeferred(user, token, units, indicativeAmount);
     }
 
     function _requireBootstrapped() internal view {
@@ -550,7 +568,6 @@ contract BasketVault is ReentrancyGuard {
 
     function _prepareRedeem(uint256 shares) internal returns (RedeemState memory state) {
         (state.queryableMask, state.balancesBefore) = _trySnapshotBalances();
-        uint256[5] memory freeBefore;
         for (uint256 i; i < 5; ++i) {
             address token = _basket[i];
             if (_isQueryable(state.queryableMask, i)) {
@@ -559,13 +576,12 @@ contract BasketVault is ReentrancyGuard {
                 state.balancesBefore[i] = accountedBalance[token];
                 emit BalanceQueryDegraded(token, OPERATION_REDEEM);
             }
-            uint256 reservedAmount = reserved[token];
-            freeBefore[i] = state.balancesBefore[i] > reservedAmount ? state.balancesBefore[i] - reservedAmount : 0;
         }
 
         uint256 supplyBeforeBurn = metf.totalSupply();
         for (uint256 i; i < 5; ++i) {
-            state.entitlement[i] = Math.mulDiv(freeBefore[i], shares, supplyBeforeBurn);
+            uint256 effectiveSupply = supplyBeforeBurn + totalDeferredUnits[_basket[i]];
+            state.entitlement[i] = Math.mulDiv(state.balancesBefore[i], shares, effectiveSupply);
         }
     }
 
