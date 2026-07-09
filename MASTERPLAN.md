@@ -1,7 +1,20 @@
-# mETF — Masterplan v1.1 (Stand: 9. Juli 2026, nach Fehler-Review korrigiert)
+# mETF — Masterplan v2.0 (Stand: 9. Juli 2026, Founder-freigegeben)
 
 > Vollständige Dokumentation des Projekts: On-Chain-Memecoin-Index auf der Robinhood Chain.
-> v1.1: 4-Linsen-Review (Mathe, Konsistenz, Technik, Recht/Versprechen) + adversarialer Schiedsrichter — 14 bestätigte Fehler korrigiert. Changelog in §13.
+> v2.0: Das verbindliche Phase-0-Launch-Design wurde vom Founder ausdrücklich freigegeben. Die vollständige technische Spezifikation ist Bestandteil dieses Masterplans: [`docs/superpowers/specs/2026-07-09-metf-phase0-launch-design.md`](./docs/superpowers/specs/2026-07-09-metf-phase0-launch-design.md). Bei einem Widerspruch zu älteren, historisch erhaltenen Abschnitten gilt ausschließlich diese freigegebene Spezifikation.
+
+## 0. Verbindlicher Founder-Beschluss für Phase 0
+
+- Name und Ticker: **Meme ETF (`mETF`)**.
+- Chain: Robinhood Chain, erst Testnet 46630; Mainnet 4663 ausschließlich nach separater Founder-Prüfung und Founder-Signatur.
+- Korb: exakt fünf beim Deployment festgeschriebene Tokenadressen für CASHCAT, DIH, ARROW, MARIAN und 4663; ungefähr 5 × 20 % beim Genesis-Kauf, danach kein Rebalancing und keine Rotation.
+- Produkt: proportionaler variabler Supply mit In-kind-Mint/Redeem, offiziellem ETH-Zap und separatem kanonischem mETF/native-ETH-Uniswap-v4-Pool.
+- Umsatz: 1 % Projektgebühr auf dem offiziellen ETH-Zap und dem kanonischen Pool; normale mETF-Transfers und direkte In-kind-Wege sind steuerfrei. Die Gebühr fließt an einen unveränderlichen FeeCollector-Empfänger und nicht in den Vault.
+- Hook: statische 0,30-%-LP-Fee, Exact-Input-only und irreversibel nur senkbare Projektgebühr; keine Sniper-Steuer und keine NAV-Logik.
+- Vertrauen: keine Proxies, keine Custody-Adminfunktion, kein Multisig, kein externer Audit-Claim. Ein einzelner Guardian besitzt nur eng begrenzte Pause-, Quarantäne-, Fee-Senkungs- und Renounce-Rechte.
+- Launch: 72-Stunden-Genesis, blockgepinnte TWAP-Referenzen, EIP-712-Capacity-Receipt, 5–10-%-Tranchen, echter Refund/Recovery-Pfad, exakt 1 Milliarde gedeckte Genesis-mETF und atomarer Full-Range-LP-NFT-Lock.
+- Veröffentlichung: MIT, gepinnte Abhängigkeiten, Clean-Clone-Verifikation, öffentliche CI, vollständige Testnet-Generalprobe, Source-Verifikation, Admission-Receipts, Monitoring und Launch-Evidence.
+- Harte Grenze: Codex sendet keine Mainnet-Transaktion und setzt kein echtes Geld ein. Diese Schritte bleiben eine getrennte Founder-Entscheidung.
 
 ---
 

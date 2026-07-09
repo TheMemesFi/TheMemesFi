@@ -1,0 +1,946 @@
+# mETF Phase 0 Launch Readiness Implementation Plan
+
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (- [ ]) syntax for tracking.
+
+**Goal:** Build and prove the Founder-approved, non-upgradeable Phase-0 mETF system through a complete Robinhood testnet launch rehearsal, stopping before any Founder-signed Mainnet transaction or use of real funds.
+
+**Architecture:** Eight production contracts form a closed trust graph: METF, BasketVault, ZapRouter, FeeCollector, FeeHook, GenesisEscrow, LiquiditySeedEscrow and LiquidityLock. One-time setup functions solve constructor-address cycles and permanently erase setup authority; after finalization only the bounded Guardian and non-custodial Keeper capabilities remain. A deterministic deployment manifest feeds the website, scanner, capacity engine, watchdog, release verifier and evidence package.
+
+**Tech Stack:** Solidity 0.8.26, Foundry, OpenZeppelin 5, Uniswap v4 core/periphery/hooks, Python 3.12 standard library, TypeScript 5, Vite, viem, Vitest and Playwright.
+
+## Global Constraints
+
+- Exactly five immutable Phase-0 constituent addresses: CASHCAT, DIH, ARROW, MARIAN and 4663.
+- Genesis begins near 5 x 20 percent by net ETH spend; no rotation, replacement, rebalancing or NAV-dependent behavior.
+- METF transfers and direct in-kind vault use are fee-free.
+- Official Zap and canonical v4 pool charge at most 100 bps project fee; canonical LP fee is static 3000 pips (0.30 percent), tick spacing 60.
+- Hook supports exact-input only, rejects every non-canonical pool key and can only reduce the project fee irreversibly.
+- No proxy, upgrade, arbitrary call, custody admin path, multisig assumption, external-audit claim or normal-transfer tax.
+- Guardian powers are exactly those in the approved spec; max redeem pause 24 hours followed by at least seven open days.
+- Genesis real supply is exactly 1,000,000,000 x 1e18, with exactly 1,000,000 base units plus distribution dust locked.
+- Quote validity is the earlier of 15 seconds or 200 blocks.
+- Security fuzzing runs at least 10,000 cases; invariants run at least 500 runs at depth 128 and reject vacant traces.
+- Mainnet broadcasts, real-money transfers, DNS changes and irreversible external actions require a separate Founder go and are excluded here.
+
+---
+
+## File map
+
+### Production contracts
+
+- contracts/src/METF.sol: minimal vault-only ERC-20.
+- contracts/src/BasketVault.sol: fixed-basket accounting, bootstrap, mint, redeem, deferred claims and Guardian controls.
+- contracts/src/FeeCollector.sol: immutable fee recipient, finalized source set, monotonic earned counter and permissionless flush.
+- contracts/src/ZapRouter.sol: immutable v2/v3 infrastructure, finalized five routes, Zap fees, Genesis basket execution and per-leg Zap-out claims.
+- contracts/src/FeeHook.sol: canonical v4 key enforcement and ETH-side project-fee deltas.
+- contracts/src/GenesisEscrow.sol: eight-state launch machine, participant accounting, receipt verification, TWAP references, tranche commit/reveal, refund and recovery.
+- contracts/src/LiquidityLock.sol: terminal ERC-721 receiver with no withdrawal or approval surface.
+- contracts/src/LiquiditySeedEscrow.sol: Founder-only prefunding, atomic proportional mint, full-range v4 LP mint, NFT lock and Genesis finalization.
+- contracts/src/interfaces/*.sol: narrow cross-contract and venue interfaces.
+- contracts/src/libraries/MeasuredTransfer.sol: low-level ERC-20 calls plus source/destination balance-delta accounting.
+- contracts/src/libraries/CapacityReceipt.sol: EIP-712 receipt struct and hashing.
+- contracts/src/libraries/RouteTypes.sol: canonical v2/v3 route representation and route hash.
+
+### Verification and deployment
+
+- contracts/test/unit/*.t.sol: per-contract unit tests.
+- contracts/test/fuzz/*.t.sol: 10,000-case security fuzz suites.
+- contracts/test/invariant/SystemInvariant.t.sol: non-vacuous system invariants and ghost counters.
+- contracts/test/adversarial/*.t.sol: hostile constituent and callback models.
+- contracts/test/fork/BasketRoutesFork.t.sol: five pinned real-route roundtrips.
+- contracts/test/integration/GenesisLaunch.t.sol: full lifecycle and abort paths.
+- contracts/test/integration/V4CanonicalPool.t.sol: real PoolManager hook accounting.
+- contracts/test/mocks/*.sol: deterministic v2/v3 routes, TWAP pools, hostile tokens and PositionManager.
+- contracts/script/DeploySystem.s.sol: deterministic eight-contract deployment and one-time setup.
+- contracts/script/RehearseGenesis.s.sol: ten-tranche testnet rehearsal.
+- contracts/script/VerifyDeployment.s.sol: codehash, roles, routes, pool key, balances and lock checks.
+- contracts/script/CapacitySimulation.s.sol: stateful sequential fork capacity and quote ladder.
+
+### Product and operations
+
+- scanner/schema/*.json: admission, capacity, deployment and Founder input JSON Schemas.
+- scanner/metf/*.py: pinned RPC client, admission gates, capacity orchestration, receipts, alerts and heartbeat.
+- scanner/tests/*.py: fixture-backed deterministic tests.
+- website/package.json and website/package-lock.json: pinned frontend toolchain.
+- website/src/*.ts: injected-wallet connection, contract reads/writes, route quotes, stale-data gate and UI.
+- website/tests/*.test.ts and website/e2e/*.spec.ts: unit and browser coverage.
+- config/chains/*.json: non-secret chain constants.
+- deployments/<chainId>/*.json: generated deployment receipts consumed by every subsystem.
+- release/manifest.schema.json and release/evidence/: reproducible evidence.
+- scripts/verify-release.sh: single release gate.
+- .github/workflows/verify.yml: public clean-clone gate.
+- docs/OPS-RUNBOOK.md, docs/SECURITY-REVIEW-INTERNAL.md and LAUNCH-CHECKLIST.md: exact final semantics.
+
+---
+
+### Task 1: Freeze the approved design and reproducible dependency boundary
+
+**Files:**
+- Modify: MASTERPLAN.md
+- Modify: docs/superpowers/specs/2026-07-09-metf-phase0-launch-design.md
+- Create: dependencies.lock.json
+- Create: LICENSE
+- Create: .github/workflows/verify.yml
+- Modify: .gitignore
+
+**Interfaces:**
+- Produces: dependencies.lock.json with name, repository, commit and localPath for every Foundry submodule.
+- Produces: CI entry point ./scripts/verify-release.sh.
+
+- [ ] **Step 1: Add the failing dependency validator**
+
+Create scripts/validate_dependencies.py to reject missing submodules, dirty dependency commits, floating revisions and absent MIT license. Its CLI is:
+
+~~~text
+python3 scripts/validate_dependencies.py --lock dependencies.lock.json --root contracts/lib
+~~~
+
+It exits 0 only when every checked-out commit exactly equals the 40-character commit in the lock.
+
+- [ ] **Step 2: Prove the current clean-clone boundary fails**
+
+Run:
+
+~~~bash
+python3 scripts/validate_dependencies.py --lock dependencies.lock.json --root contracts/lib
+git archive --format=tar HEAD >/tmp/metf-head.tar
+~~~
+
+Expected before implementation: non-zero because the lock and reproducible dependency metadata do not exist.
+
+- [ ] **Step 3: Pin every dependency**
+
+Track forge-std, openzeppelin-contracts, solady, v4-core, v4-periphery, solmate and uniswap-hooks as Git submodules. Record exact commits in dependencies.lock.json and preserve the existing remapping names.
+
+- [ ] **Step 4: Add the release workflow shell**
+
+The workflow checks out submodules recursively, installs pinned Foundry, Python and Node versions, then invokes only:
+
+~~~bash
+./scripts/verify-release.sh
+~~~
+
+- [ ] **Step 5: Verify and commit**
+
+Run the validator and git diff --check. Commit only approved design, dependency and license files as:
+
+~~~text
+docs: approve phase 0 launch architecture
+~~~
+
+### Task 2: Implement terminal fee and liquidity leaf contracts
+
+**Files:**
+- Create: contracts/src/FeeCollector.sol
+- Create: contracts/src/LiquidityLock.sol
+- Create: contracts/test/unit/FeeCollector.t.sol
+- Create: contracts/test/unit/LiquidityLock.t.sol
+
+**Interfaces:**
+- Produces: FeeCollector.finalizeSources(address zap,address hook,address genesis)
+- Produces: FeeCollector.recordProjectFee() payable
+- Produces: FeeCollector.flush()
+- Produces: FeeCollector.totalProjectFeesReceived() returns uint256
+- Produces: LiquidityLock.onERC721Received(...) returns bytes4
+
+- [ ] **Step 1: Write failing FeeCollector tests**
+
+Cover immutable non-zero recipient, setup-authority-only one-time source finalization, rejection of a fourth source, exact msg.value accounting, forced-ETH exclusion from the earned counter, permissionless flush and failed-recipient rollback.
+
+- [ ] **Step 2: Run the focused test**
+
+~~~bash
+cd contracts
+forge test --match-contract FeeCollectorTest -vv
+~~~
+
+Expected: compile failure because FeeCollector is absent.
+
+- [ ] **Step 3: Implement FeeCollector**
+
+Use this permanent surface:
+
+~~~solidity
+constructor(address recipient_, address setupAuthority_);
+function finalizeSources(address zap_, address hook_, address genesis_) external;
+function recordProjectFee() external payable;
+function flush() external;
+~~~
+
+finalizeSources deletes setupAuthority after storing exactly three non-zero distinct sources. flush transfers the full balance only to recipient and never changes totalProjectFeesReceived.
+
+- [ ] **Step 4: Write and pass LiquidityLock tests**
+
+The contract implements IERC721Receiver only. Verify that it has no owner, rescue, approve, transfer, collect, fallback delegatecall or arbitrary-call function and that direct ETH is rejected.
+
+- [ ] **Step 5: Commit**
+
+~~~text
+feat: add terminal fee collector and liquidity lock
+~~~
+
+### Task 3: Rebuild METF and BasketVault accounting
+
+**Files:**
+- Modify: contracts/src/METF.sol
+- Replace: contracts/src/BasketVault.sol
+- Create: contracts/src/libraries/MeasuredTransfer.sol
+- Create: contracts/test/unit/BasketVaultBootstrap.t.sol
+- Create: contracts/test/unit/BasketVaultMintRedeem.t.sol
+- Create: contracts/test/unit/BasketVaultGuardian.t.sol
+
+**Interfaces:**
+- Produces: BasketVault.configureToken(address metf)
+- Produces: BasketVault.bootstrap(uint256[5] maxAmounts,address distributionReceiver)
+- Produces: BasketVault.mint(uint256[5] maxAmounts,uint256 minShares,address receiver)
+- Produces: BasketVault.redeem(uint256 shares,uint256[5] minAmounts,address receiver)
+- Produces: BasketVault.claim(address token,address receiver)
+- Produces: BasketVault.previewMint(uint256[5] received)
+- Produces: BasketVault.previewRedeem(uint256 shares)
+
+- [ ] **Step 1: Write bootstrap failures first**
+
+Tests prove exactly five unique immutable constituents, only the CREATE2-predicted Genesis address can bootstrap, a second bootstrap fails, every leg must arrive non-zero, virtualAsset/actualBalance and virtualShares/realSupply are at most 1e-12, real totalSupply equals 1e27 and exactly 1,000,000 base units are minted to LiquidityLock.
+
+- [ ] **Step 2: Run and observe failure**
+
+~~~bash
+cd contracts
+forge test --match-contract BasketVaultBootstrapTest -vv
+~~~
+
+- [ ] **Step 3: Implement measured transfers and bootstrap**
+
+MeasuredTransfer records vault balance before and after each low-level transfer/transferFrom. It treats empty return data and the exact word 1 as syntactically acceptable, but accounting always follows the observed delta. Bootstrap mints no supply until all five positive deltas are known.
+
+- [ ] **Step 4: Write mint/redeem and claim failures**
+
+Tests use Math.mulDiv rounding explicitly. Mint shares are the minimum over five effective ratios using actual assets plus one virtual base unit and real supply plus one million virtual base shares. Non-binding excess is returned by measured delta. Redeem snapshots free balances and supply before burn and computes floor(freeBalance * shares / supply). A failed or zero-delta leg creates one reserved claim; a partial debit reserves only the undebited remainder.
+
+- [ ] **Step 5: Implement the permanent vault math**
+
+Use fixed-size arrays for every five-leg public method. Reject a mint whenever any required leg rounds to zero. Claims reduce reserved only by the actual vault debit and leave any unpaid remainder claimable.
+
+- [ ] **Step 6: Add bounded Guardian behavior**
+
+Implement reversible mint pause and quarantine, quarantine forcing the global mint pause, max 24-hour redeem pause, seven-day open cooldown, early unpause and irreversible renounce. No function may alter the basket, METF, Genesis, lock or free assets.
+
+- [ ] **Step 7: Run tests and commit**
+
+~~~bash
+forge test --match-path 'test/unit/BasketVault*.t.sol' -vv
+forge fmt --check
+~~~
+
+Commit:
+
+~~~text
+feat: enforce proportional five-asset vault accounting
+~~~
+
+### Task 4: Prove vault accounting against hostile constituents
+
+**Files:**
+- Create: contracts/test/mocks/AdversarialTokens.sol
+- Create: contracts/test/adversarial/BasketVaultAdversarial.t.sol
+- Replace: contracts/test/invariant/SystemInvariant.t.sol
+- Modify: contracts/foundry.toml
+
+**Interfaces:**
+- Consumes: Task 3 vault surface.
+- Produces: ghost counters successfulBootstrap, successfulMint, successfulRedeem, deferredClaim, paidClaim.
+
+- [ ] **Step 1: Add hostile token models**
+
+Include fee-on-transfer, false-return, no-return, malformed-return, sender blacklist, recipient blacklist, positive rebase, negative rebase, paused token and callback/reentrancy token.
+
+- [ ] **Step 2: Add adversarial assertions**
+
+Assert no phantom shares, no double claim, reserved never exceeds measured vault balance unless a negative rebase is explicitly surfaced as insolvency, one failed leg never loses the other four and donations cannot increase donor redemption beyond donated value.
+
+- [ ] **Step 3: Replace the vacant invariant harness**
+
+Bootstrap in setUp as the authorized Genesis actor. Handlers must record successful actions rather than swallowing every revert. Invariants assert supply is positive, each required ghost counter is non-zero, sum(free plus reserved) never exceeds actual balances and METF supply/accounting remain consistent.
+
+- [ ] **Step 4: Run required depth**
+
+~~~bash
+cd contracts
+FOUNDRY_FUZZ_RUNS=10000 forge test --match-path 'test/adversarial/*.t.sol' -vv
+FOUNDRY_INVARIANT_RUNS=500 FOUNDRY_INVARIANT_DEPTH=128 forge test --match-path 'test/invariant/*.t.sol' -vv
+~~~
+
+Expected: all tests pass and the invariant call table contains successful bootstrap, mint, redeem and claim actions.
+
+- [ ] **Step 5: Commit**
+
+~~~text
+test: prove vault behavior against hostile tokens
+~~~
+
+### Task 5: Rebuild ZapRouter with finalized routes and single fees
+
+**Files:**
+- Replace: contracts/src/ZapRouter.sol
+- Create: contracts/src/libraries/RouteTypes.sol
+- Create: contracts/test/unit/ZapRouterRoutes.t.sol
+- Create: contracts/test/unit/ZapRouterFees.t.sol
+- Create: contracts/test/adversarial/ZapRouterFailures.t.sol
+
+**Interfaces:**
+- Produces: setRoute(uint8 index,Route calldata route)
+- Produces: finalizeRoutes(bytes32 expectedRouteHash)
+- Produces: zapIn(uint256[5] minTokenOut,uint256 minShares,address receiver)
+- Produces: zapOut(uint256 shares,uint256[5] minEthPerLeg,uint256 minTotalEth,address receiver)
+- Produces: executeGenesisBasket(uint256[5] minTokenOut) payable
+- Produces: seedMint(uint256[5] minTokenOut,uint256 minShares,address receiver) payable
+- Produces: claimFailedLeg(address token,address receiver)
+
+- [ ] **Step 1: Write route finalization failures**
+
+Exactly five configured routes, immutable v2/v3 router codehashes, WETH endpoint, pool existence and expected route hash are required. After finalizeRoutes every setter permanently reverts.
+
+- [ ] **Step 2: Write fee and no-double-fee failures**
+
+Zap-in charges floor(msg.value * 100 / 10000) once before splitting. Zap-out charges the same formula once on aggregate ETH after underlying swaps. executeGenesisBasket accepts only Genesis and charges no second fee. seedMint accepts only LiquiditySeedEscrow and charges no project fee.
+
+- [ ] **Step 3: Implement fixed five-leg execution**
+
+All acquired-token accounting uses receiver balance deltas. A normal Zap-in atomically reverts on a bad leg. Zap-out redeems to the router, isolates each failed sale, returns successful ETH net of one aggregate fee and books each unsold token to the initiating user.
+
+- [ ] **Step 4: Run focused tests**
+
+~~~bash
+cd contracts
+forge test --match-path 'test/unit/ZapRouter*.t.sol' -vv
+forge test --match-path 'test/adversarial/ZapRouter*.t.sol' -vv
+~~~
+
+- [ ] **Step 5: Commit**
+
+~~~text
+feat: finalize single-fee zap routes
+~~~
+
+### Task 6: Implement the canonical exact-input Uniswap v4 hook
+
+**Files:**
+- Replace: contracts/src/FeeHook.sol
+- Create: contracts/test/unit/FeeHookCanonical.t.sol
+- Create: contracts/test/integration/V4CanonicalPool.t.sol
+- Create: contracts/test/adversarial/FeeHookCallback.t.sol
+
+**Interfaces:**
+- Produces: canonicalPoolId() returns PoolId
+- Produces: projectFeeBps() returns uint16
+- Produces: reduceProjectFee(uint16 newBps)
+- Produces: renounceGuardian()
+- Uses: beforeInitialize, beforeSwap and afterSwap only.
+
+- [ ] **Step 1: Make canonical-key and exact-output tests fail**
+
+Use a real v4 PoolManager harness. Only currency pair native ETH/METF, fee 3000, tick spacing 60 and address(this) hook pass. Both exact-output directions and every other key revert.
+
+- [ ] **Step 2: Add fee-equation tests**
+
+For ETH to METF, charge floor(actual gross ETH input * bps / 10000). For METF to ETH, charge floor(actual gross ETH output * bps / 10000). Verify PoolManager deltas settle exactly and FeeCollector receives the fee without leaving hook balances. Verify a pool swap never invokes Zap fees.
+
+- [ ] **Step 3: Implement minimal hook permissions**
+
+Return only the permission bits required by the tested beforeInitialize/beforeSwap/afterSwap path and return-delta accounting. Hard-code static LP fee and tick spacing checks; remove every dynamic-fee and sniper-decay branch.
+
+- [ ] **Step 4: Implement irreversible breaker**
+
+Guardian may choose newBps only when newBps is lower than current bps. Zero is terminal. Renounce permanently disables the call.
+
+- [ ] **Step 5: Run integration and commit**
+
+~~~bash
+cd contracts
+forge test --match-path 'test/unit/FeeHookCanonical.t.sol' -vv
+forge test --match-path 'test/integration/V4CanonicalPool.t.sol' -vv
+forge test --match-path 'test/adversarial/FeeHookCallback.t.sol' -vv
+~~~
+
+Commit:
+
+~~~text
+feat: charge canonical v4 eth-side project fee
+~~~
+
+### Task 7: Implement EIP-712 capacity receipts and pinned TWAP adapters
+
+**Files:**
+- Create: contracts/src/libraries/CapacityReceipt.sol
+- Create: contracts/src/interfaces/ITwapSource.sol
+- Create: contracts/src/libraries/V2Twap.sol
+- Create: contracts/src/libraries/V3Twap.sol
+- Create: contracts/test/unit/CapacityReceipt.t.sol
+- Create: contracts/test/unit/GenesisTwap.t.sol
+
+**Interfaces:**
+- Produces struct CapacityReceiptData(chainId,genesis,routesHash,snapshotBlock,snapshotTimestamp,cap,founderNotional,expiresAt,nonce)
+- Produces: hashCapacityReceipt(CapacityReceiptData)
+- Produces: v2 checkpoint and fixed-window rate calculation.
+- Produces: v3 observe-based fixed-window rate calculation.
+
+- [ ] **Step 1: Write signature failures**
+
+Reject wrong chain, escrow, routes hash, signer, nonce, expired signature, future timestamp, snapshot older than one hour, cap above immutable maxRaise and founder notional not fully prefunded.
+
+- [ ] **Step 2: Write deterministic TWAP vector tests**
+
+V2 uses cumulative price differences across at least 30 minutes and requires the pre-window checkpoint. V3 uses observe at 1800 seconds and zero. Neither source may ratchet to current spot or silently fall back.
+
+- [ ] **Step 3: Implement libraries and pass tests**
+
+~~~bash
+cd contracts
+forge test --match-path 'test/unit/CapacityReceipt.t.sol' -vv
+forge test --match-path 'test/unit/GenesisTwap.t.sol' -vv
+~~~
+
+- [ ] **Step 4: Commit**
+
+~~~text
+feat: verify pinned capacity and twap references
+~~~
+
+### Task 8: Rebuild the complete Genesis state machine
+
+**Files:**
+- Replace: contracts/src/GenesisEscrow.sol
+- Create: contracts/test/unit/GenesisStates.t.sol
+- Create: contracts/test/unit/GenesisParticipants.t.sol
+- Create: contracts/test/unit/GenesisTranches.t.sol
+- Create: contracts/test/integration/GenesisLaunch.t.sol
+
+**Interfaces:**
+- Produces enum State Configured,Open,Committed,Executing,LiquidityPending,Finalized,Refund,Recovery.
+- Produces: open(CapacityReceiptData,bytes signature)
+- Produces: deposit(), withdraw(uint256)
+- Produces: checkpointV2(uint8 leg)
+- Produces: commit(CapacityReceiptData,bytes signature)
+- Produces: commitTranche(bytes32 commitment)
+- Produces: executeTranche(uint256 amount,uint256[5] minOut,bytes32 salt)
+- Produces: expireTranche(), enterRefund(), enterRecovery()
+- Produces independent claimRefundETH(), claimRefundToken(uint8,address), claimMETF(address), claimRecoveryFee(address).
+
+- [ ] **Step 1: Encode every state transition as a failing table test**
+
+Every action is tested from every state. open starts exactly 72 hours; execution deadline is window end plus seven days. Terminal states cannot leave.
+
+- [ ] **Step 2: Test participant and reserved-fee accounting**
+
+Deposits and withdrawals are permitted only in Open. The 1 percent fee is reserved once. Refund snapshots remaining ETH and five token balances. Each user owns six floor-rounded independent claims; effects precede calls and a failed token claim remains open.
+
+- [ ] **Step 3: Test tranche commit/reveal**
+
+Commit delay is 50 blocks, expiry 1200 blocks, successful-tranche cooldown 12 minutes, first-to-last execution at least two hours, normal tranche 5 to 10 percent, final remainder exempt from minimum and every leg exactly 20 percent. Each minOut is at least floor(leg ETH * immutable reference rate * 97 / 100).
+
+- [ ] **Step 4: Implement state machine and one-time bootstrap**
+
+After all net execution, approve exactly observed five balances to Vault and call bootstrap once. Assert totalSupply 1e27, then enter LiquidityPending. Genesis distribution is disabled until LiquiditySeedEscrow proves the NFT lock and calls finalize.
+
+- [ ] **Step 5: Test Refund and Recovery after partial work**
+
+Refund returns remaining ETH plus actual five-asset shares. Recovery returns backed METF plus each user's reserved-fee share; only the Founder can recover unused, separate seed capital through LiquiditySeedEscrow.
+
+- [ ] **Step 6: Run and commit**
+
+~~~bash
+cd contracts
+forge test --match-path 'test/unit/Genesis*.t.sol' -vv
+forge test --match-path 'test/integration/GenesisLaunch.t.sol' -vv
+~~~
+
+Commit:
+
+~~~text
+feat: close genesis launch state machine
+~~~
+
+### Task 9: Atomically seed and permanently lock the canonical pool
+
+**Files:**
+- Create: contracts/src/LiquiditySeedEscrow.sol
+- Create: contracts/test/unit/LiquiditySeedEscrow.t.sol
+- Create: contracts/test/integration/SeedLockFinalize.t.sol
+- Create: contracts/test/mocks/MockV4PositionManager.sol
+
+**Interfaces:**
+- Produces: fund() payable
+- Produces: seedAndLockAndFinalize(SeedParams calldata)
+- Produces: recoverFounderSeed(address receiver)
+- Consumes: ZapRouter.seedMint, LiquidityLock and Genesis finalization callback.
+
+- [ ] **Step 1: Write atomicity failures**
+
+Revert all state if proportional mint, pool initialization, full-range NFT mint, NFT transfer, ownerOf(lock) verification or Genesis finalization fails.
+
+- [ ] **Step 2: Write custody-boundary failures**
+
+Only Founder can prefund and only in Configured/Open before execution. The Escrow cannot receive participant assets, change recipients or recover in Finalized. Recovery is Founder-only and sends only unused seed balances.
+
+- [ ] **Step 3: Implement full-range seed**
+
+Use protocol minimum and maximum usable ticks for spacing 60. The resulting PositionManager tokenId is stored once, transferred directly to LiquidityLock and verified through ownerOf before Genesis.finalize.
+
+- [ ] **Step 4: Run and commit**
+
+~~~bash
+cd contracts
+forge test --match-path 'test/unit/LiquiditySeedEscrow.t.sol' -vv
+forge test --match-path 'test/integration/SeedLockFinalize.t.sol' -vv
+~~~
+
+Commit:
+
+~~~text
+feat: atomically seed lock and finalize liquidity
+~~~
+
+### Task 10: Deterministic deployment, setup erasure and receipts
+
+**Files:**
+- Replace: contracts/script/DeployMainnet.s.sol
+- Replace: contracts/script/DeployTestnet.s.sol
+- Delete: contracts/script/TransferOwnership.s.sol
+- Create: contracts/script/DeploySystem.s.sol
+- Create: contracts/script/VerifyDeployment.s.sol
+- Create: contracts/test/integration/DeploymentGraph.t.sol
+- Create: deployments/schema.json
+
+**Interfaces:**
+- Produces: deployments/<chainId>/<timestamp>.json.
+- Receipt fields include chainId, gitCommit, solc, evmVersion, constructor args, CREATE2 salts, codehashes, transactions, roles, route hash, pool key and explorer verification URLs.
+
+- [ ] **Step 1: Make the dependency-graph test fail**
+
+Assert deterministic Genesis bootstrap address, Hook permission bits, one-time METF/Vault binding, finalized FeeCollector sources, finalized routes and deleted setup authority on every contract.
+
+- [ ] **Step 2: Implement CREATE2 deployment order**
+
+Order: LiquidityLock, BasketVault with predicted Genesis, METF, bind METF, FeeCollector, ZapRouter, mined FeeHook, GenesisEscrow, LiquiditySeedEscrow, bind SeedEscrow, finalize FeeCollector sources, set and finalize routes, verify then erase remaining setup roles.
+
+- [ ] **Step 3: Generate and schema-validate receipt**
+
+No private key, seed phrase or secret value is serialized. Mainnet script uses --resume preparation and dry-run only; broadcasting is never part of verify-release.
+
+- [ ] **Step 4: Run and commit**
+
+~~~bash
+cd contracts
+forge test --match-path 'test/integration/DeploymentGraph.t.sol' -vv
+forge script script/DeploySystem.s.sol:DeploySystem --sig 'dryRun(uint256)' 46630 -vv
+~~~
+
+Commit:
+
+~~~text
+feat: deploy deterministic eight-contract system
+~~~
+
+### Task 11: Pin and prove all five real basket routes
+
+**Files:**
+- Replace: contracts/test/fork/BasketRoutesFork.t.sol
+- Create: config/chains/4663.json
+- Create: scanner/fixtures/routes-4663.json
+- Create: release/evidence/4663/README.md
+
+**Interfaces:**
+- Produces one route record per constituent with snapshotBlock, snapshotBlockHash, venue, router, pool, fee/path, token codehash and roundtrip evidence.
+
+- [ ] **Step 1: Discover and freeze current routes**
+
+At one explicit Mainnet block, independently verify token address, decimals, codehash, v2/v3 venue, pool and router for all five coins. Record sources and on-chain call evidence.
+
+- [ ] **Step 2: Run one exact roundtrip per coin**
+
+Each fork test buys with native ETH, transfers the token through a second address, approves, sells and records actual ETH returned. Unknown, honeypot-like or broken legs fail rather than skip.
+
+- [ ] **Step 3: Enforce pinned forks**
+
+~~~bash
+cd contracts
+RUN_FORK=true forge test --match-contract BasketRoutesForkTest -vv
+~~~
+
+Expected: five named passing tests and zero skip.
+
+- [ ] **Step 4: Commit**
+
+~~~text
+test: pin five basket route roundtrips
+~~~
+
+### Task 12: Make scanner admissions reproducible and fail-closed
+
+**Files:**
+- Replace: scanner/scan.py
+- Create: scanner/metf/rpc.py
+- Create: scanner/metf/admission.py
+- Create: scanner/metf/receipt.py
+- Create: scanner/schema/admission-receipt.schema.json
+- Create: scanner/tests/test_admission.py
+- Create: scanner/tests/test_receipts.py
+
+**Interfaces:**
+- Produces: scanner scan --chain 4663 --block <number> --tokens config/chains/4663.json --out <dir>.
+- Every mandatory gate has status pass or fail; unknown is represented separately and blocks admission.
+
+- [ ] **Step 1: Write fail-closed truth-table tests**
+
+Bytecode, admin/code freeze, route roundtrip, real LP lock, holder concentration, minimum TWAL, age and trading continuity each block admission on false or unknown. Contract holders are excluded only with a classified codehash and evidence.
+
+- [ ] **Step 2: Write receipt-reproducibility tests**
+
+Receipt includes block number/hash, UTC, chain ID, Git commit, scanner version, token/pool/router codehashes, route hash, raw-response SHA-256 hashes, every gate and exact reproduce command.
+
+- [ ] **Step 3: Implement pinned RPC and raw evidence**
+
+Every eth_call, eth_getCode and eth_getStorageAt uses the explicit block tag. API snapshots are stored byte-for-byte and hashed; missing pagination is a hard incomplete result.
+
+- [ ] **Step 4: Separate concentration from LP-lock proof**
+
+LP-lock pass requires verifiable locker or irrevocable NFT ownership evidence. EOA concentration cannot stand in for it.
+
+- [ ] **Step 5: Run and commit**
+
+~~~bash
+python3 -m unittest discover -s scanner/tests -p 'test_*.py' -v
+~~~
+
+Commit:
+
+~~~text
+feat: emit fail-closed basket admission receipts
+~~~
+
+### Task 13: Build the capacity and Founder-budget engine
+
+**Files:**
+- Create: contracts/script/CapacitySimulation.s.sol
+- Create: scanner/metf/capacity.py
+- Create: scanner/schema/capacity-receipt.schema.json
+- Create: scanner/tests/test_capacity.py
+- Create: config/capacity-policy.json
+
+**Interfaces:**
+- Produces: capacity receipt containing C_i, maxRaise, minExecutableTranche, minRaise, perWalletCap, quote ladder, founder basket notional, LP ETH, gas reserve, 25 percent margin, snapshot and supply split.
+
+- [ ] **Step 1: Write deterministic formula tests**
+
+Assert maxRaise = min(C_i) / 0.99, minRaise = max(1 ETH, 10 * minExecutableTranche), perWalletCap = min(0.5 ETH, 10 percent maxRaise), each leg is at most 10 percent of route-specific 24-hour TWAL and final budget adds exactly 25 percent safety margin.
+
+- [ ] **Step 2: Implement stateful sequential fork simulation**
+
+For each candidate total raise, replay Genesis tranches plus Founder proportional mint against one persistent fork. Reject when any tranche or cumulative path exceeds 2 percent modeled price impact. Use binary search and record the weak leg.
+
+- [ ] **Step 3: Implement pool quote ladder**
+
+Simulate both directions at 0.01, 0.025 and 0.05 ETH and binary-search maximum recommended order. Price impact excludes the displayed 1 percent project and 0.30 percent LP fees. Less than 0.05 ETH blocks launch.
+
+- [ ] **Step 4: Emit EIP-712 payload**
+
+The JSON contains both human-readable values and the exact typed-data digest for the immutable CapacitySigner. It never signs or requests a private key.
+
+- [ ] **Step 5: Run and commit**
+
+~~~bash
+python3 -m unittest scanner.tests.test_capacity -v
+cd contracts
+forge script script/CapacitySimulation.s.sol:CapacitySimulation --sig 'dryRun(string)' ../config/chains/4663.json -vv
+~~~
+
+Commit:
+
+~~~text
+feat: calculate bounded genesis and lp capacity
+~~~
+
+### Task 14: Make watchdog incidents operational
+
+**Files:**
+- Replace: scanner/watch.py
+- Create: scanner/metf/incidents.py
+- Create: scanner/metf/heartbeat.py
+- Create: scanner/tests/test_watchdog.py
+- Create: scanner/schema/incident.schema.json
+
+**Interfaces:**
+- Produces stable incidentId, openedAt, lastSeenAt, resolvedAt, severity, gate, token, route and evidence hash.
+- Produces one heartbeat per minute; three missed heartbeats are alertable.
+
+- [ ] **Step 1: Write incident lifecycle tests**
+
+Repeated identical failures update one incident; recovery resolves it; recurrence opens a new generation. Unknown route health, unknown honeypot result and high roundtrip loss all alert.
+
+- [ ] **Step 2: Write heartbeat failures**
+
+Three consecutive missing intervals create one critical heartbeat incident. A restored interval resolves it. Loop exceptions make the health command non-zero.
+
+- [ ] **Step 3: Implement detection-only watchdog**
+
+No key or transaction code is accepted. The emitted suggested action may name pauseMints, but only the human Guardian can submit it.
+
+- [ ] **Step 4: Run and commit**
+
+~~~bash
+python3 -m unittest scanner.tests.test_watchdog -v
+~~~
+
+Commit:
+
+~~~text
+feat: add resolvable watchdog incidents and heartbeat
+~~~
+
+### Task 15: Replace the demo with a typed wallet application
+
+**Files:**
+- Replace: website/index.html
+- Replace: website/styles.css
+- Delete: website/app.js
+- Create: website/package.json
+- Create: website/package-lock.json
+- Create: website/tsconfig.json
+- Create: website/vite.config.ts
+- Create: website/src/main.ts
+- Create: website/src/state.ts
+- Create: website/src/contracts.ts
+- Create: website/src/quotes.ts
+- Create: website/src/transactions.ts
+- Create: website/src/format.ts
+- Create: website/src/config.ts
+
+**Interfaces:**
+- Produces WalletState disconnected, wrongChain, connected, rpcUnavailable.
+- Produces QuoteState idle, loading, fresh, stale, unavailable.
+- Produces three actions buy, sellToETH and redeemInKind.
+
+- [ ] **Step 1: Scaffold pinned TypeScript tests**
+
+Use viem for injected-provider reads/writes, Vitest for pure quote/state tests and Playwright for browser flows. npm ci must be deterministic.
+
+- [ ] **Step 2: Write stale and route-selection tests**
+
+Quotes expire after 15 seconds or 200 blocks. Missing data disables writes. Buy and ETH-sell compare complete unsplit Pool versus Zap net outputs and select one; redeemInKind never depends on ETH quotes.
+
+- [ ] **Step 3: Implement chain and contract state**
+
+Load only schema-valid deployment receipts. Read eight contract addresses, five tokens, route hash, canonical pool key, balances, claims, pauses, quarantine and Genesis state. Never show fixture or fallback values as live.
+
+- [ ] **Step 4: Implement transaction confirmation**
+
+Show selected route, expected and minimum output, project/LP/underlying/gas/impact costs, quote block/time, failure behavior and UNAUDITED confirmation before writeContract.
+
+- [ ] **Step 5: Replace all public copy**
+
+Remove 100-percent-backed, always-redeem, fixed-20-percent, every-transaction-fee, audit and legal-classification claims. Permanently display UNAUDITED and the exact risks in spec section 8.
+
+- [ ] **Step 6: Build and commit**
+
+~~~bash
+cd website
+npm ci
+npm test
+npm run build
+~~~
+
+Commit:
+
+~~~text
+feat: ship transparent three-action metf app
+~~~
+
+### Task 16: Prove the complete browser experience
+
+**Files:**
+- Create: website/tests/quotes.test.ts
+- Create: website/tests/state.test.ts
+- Create: website/e2e/app.spec.ts
+- Create: website/e2e/fixtures.ts
+- Create: website/playwright.config.ts
+
+**Interfaces:**
+- Consumes: deterministic injected EIP-1193 fixture and deployment receipt.
+- Produces screenshots and Playwright report under release/evidence/46630/<commit>/browser.
+
+- [ ] **Step 1: Cover all required states**
+
+Test 1440 px and 390 px, disconnected, wrong chain, connected, RPC failure, stale quote, missing quote, buy through both route winners, sell through both route winners, in-kind redeem, all eight Genesis states, pause, quarantine, deferred claim and Refund.
+
+- [ ] **Step 2: Enforce console cleanliness**
+
+Fail on unexpected console error, unhandled rejection, failed resource or accessibility-critical violation.
+
+- [ ] **Step 3: Run and commit**
+
+~~~bash
+cd website
+npm run test:e2e
+~~~
+
+Commit:
+
+~~~text
+test: verify every launch browser state
+~~~
+
+### Task 17: Create the single clean-clone release gate
+
+**Files:**
+- Create: scripts/verify-release.sh
+- Create: scripts/validate_manifest.py
+- Create: scripts/check_public_copy.py
+- Create: release/manifest.schema.json
+- Modify: .github/workflows/verify.yml
+
+**Interfaces:**
+- Produces one non-interactive command with component logs and a final machine-readable summary.
+
+- [ ] **Step 1: Add failing verifier self-tests**
+
+The verifier must fail on unformatted Solidity, missing submodule, skipped required fork, vacant invariant, scanner test failure, website test failure, forbidden public copy, manifest hash mismatch or evidence outside the declared commit.
+
+- [ ] **Step 2: Implement ordered gates**
+
+Order: dependency validation, forge fmt, build and sizes, static analysis, unit, 10k fuzz, 500x128 invariants, five pinned forks, scanner tests, capacity tests, website unit/build/e2e, public-copy scan and manifest validation.
+
+- [ ] **Step 3: Run from a clean clone**
+
+~~~bash
+tmpdir=$(mktemp -d)
+git clone --recurse-submodules . "$tmpdir/meme-etf"
+cd "$tmpdir/meme-etf"
+./scripts/verify-release.sh
+~~~
+
+Expected: zero with no network-dependent test silently skipped.
+
+- [ ] **Step 4: Commit**
+
+~~~text
+ci: enforce reproducible launch release gate
+~~~
+
+### Task 18: Perform a fresh complete Robinhood testnet rehearsal
+
+**Files:**
+- Create: contracts/script/RehearseGenesis.s.sol
+- Create: release/evidence/46630/<gitCommit>/deployment.json
+- Create: release/evidence/46630/<gitCommit>/genesis.json
+- Create: release/evidence/46630/<gitCommit>/verification.json
+- Modify: docs/DEPLOYMENTS.md
+
+**Interfaces:**
+- Produces source verification URLs for all eight contracts and transaction evidence for ten successful tranches, Vault bootstrap, pool seed, NFT lock and Finalized.
+
+- [ ] **Step 1: Run local anvil rehearsal**
+
+Deploy controlled v2/v3 routes and all eight production contracts. Execute deposits, withdrawal, valid receipt, ten consecutive tranches, bootstrap, seed, lock, finalization, participant claim, Zap buy/sell and in-kind redeem.
+
+- [ ] **Step 2: Run testnet dry-run and preflight**
+
+Check RPC chain ID 46630, deployer test ETH, known PoolManager/PositionManager availability, explorer API and source verifier without broadcasting.
+
+- [ ] **Step 3: Broadcast only testnet contracts**
+
+Use a local non-production test key funded only with faucet ETH. Archive transaction receipts immediately. Never use Mainnet or Founder capital.
+
+- [ ] **Step 4: Verify every source and replay lifecycle**
+
+All eight sources, constructor args and codehashes must verify. Complete ten real testnet tranches and the atomic seed-lock-finalize path. If chain infrastructure lacks a required deployment, deploy controlled mocks and label them testnet-only in every receipt.
+
+- [ ] **Step 5: Commit evidence**
+
+~~~text
+testnet: archive complete phase 0 launch rehearsal
+~~~
+
+### Task 19: Synchronize security review, public docs and Founder handoff
+
+**Files:**
+- Replace: README.md
+- Replace: contracts/README.md
+- Replace: scanner/README.md
+- Replace: website/README.md
+- Replace: docs/OPS-RUNBOOK.md
+- Replace: docs/SECURITY-REVIEW-INTERNAL.md
+- Replace: docs/AUDIT-PREP.md
+- Replace: LAUNCH-CHECKLIST.md
+- Create: config/founder-input.schema.json
+- Create: config/founder-input.example.json
+- Create: docs/MAINNET-SIGNING-RUNBOOK.md
+
+**Interfaces:**
+- Produces a Founder manifest without secrets.
+- Produces one runbook row per Mainnet transaction: command, expected output, evidence, signer, signature type and abort condition.
+
+- [ ] **Step 1: Perform independent multi-pass security review**
+
+Threat-model trust boundaries, discover findings, validate each plausible critical/high issue and either fix it with a regression or record it as resolved evidence. Launch gate requires zero known unresolved critical/high findings.
+
+- [ ] **Step 2: Synchronize exact semantics**
+
+Document fixed basket, drift, two routes, one fee per route, bypassable direct paths, claims, Guardian limits, no audit, no multisig, static LP fee, no Sniper tax, no rotation and no guaranteed NAV floor.
+
+- [ ] **Step 3: Generate Founder input example**
+
+Include addresses, beneficiary identity field, capital values, UTC launch times, GitHub/tag, domain, monitoring, distribution and signed risk acceptance. Use explicit sentinel example values that fail production validation; never include private material.
+
+- [ ] **Step 4: Write Mainnet signing runbook**
+
+End immediately before each actual Founder signature. Include fresh one-hour admission/capacity refresh and explicit abort on stale snapshot, codehash mismatch, insufficient seed, route failure, source-verification failure or any red release gate.
+
+- [ ] **Step 5: Commit**
+
+~~~text
+docs: publish exact unaudited launch handoff
+~~~
+
+### Task 20: Build and sign the release candidate evidence package
+
+**Files:**
+- Create: release/evidence/<chainId>/<gitCommit>/manifest.json
+- Create: release/evidence/<chainId>/<gitCommit>/security-review.json
+- Create: release/evidence/<chainId>/<gitCommit>/release-summary.md
+- Modify: LAUNCH-CHECKLIST.md
+
+**Interfaces:**
+- Produces candidate tag v1.0.0-rc.N after every gate is green.
+
+- [ ] **Step 1: Run the whole release command**
+
+~~~bash
+./scripts/verify-release.sh
+~~~
+
+Expected: every named gate green, five fork tests executed, zero required skips and evidence hashes matching the current commit.
+
+- [ ] **Step 2: Audit every approved-spec requirement**
+
+Map each section 1 through 13 requirement to a contract line, test, deployment receipt, browser case, scanner receipt, runbook row or explicit Founder-only remaining input. Missing or indirect evidence is red.
+
+- [ ] **Step 3: Generate and hash evidence**
+
+Manifest includes tool versions, dependency commits and SHA-256 for every evidence file. Re-run validation after generation.
+
+- [ ] **Step 4: Create the release candidate tag**
+
+Create a signed v1.0.0-rc.N tag only if a signing identity is locally configured and no secret leaves the machine. Otherwise emit the exact unsigned preparation command for the Founder and leave tagging as a clearly identified Founder input.
+
+- [ ] **Step 5: Stop before Mainnet**
+
+Deliver the clean-clone command, testnet receipts, live one-hour refresh commands, exact capital budget, Founder input manifest and signing runbook. Do not broadcast, transfer real ETH, change DNS or claim regulatory/audit approval.
+
+---
+
+## Plan self-review
+
+- Spec coverage: Tasks 1-20 cover product rules, fees, hook, trust model, vault math, Genesis, liquidity, UI, open source, Founder manifest, all launch gates, exclusions and launch-ready definition.
+- Placeholder scan: execution requirements use exact files, interfaces, commands and pass/fail criteria; no deferred implementation marker is permitted.
+- Type consistency: fixed arrays are uint256[5]; project fee is uint16 bps; route and capacity hashes are bytes32; chain/snapshot values are uint256; the same eight-state enum and eight-contract list are used throughout.
+- Dependency order: leaf contracts -> Vault -> Router -> Hook -> receipt/TWAP -> Genesis -> SeedEscrow -> deployment -> live routes -> off-chain systems -> website -> release -> testnet -> Founder handoff.

@@ -1,6 +1,6 @@
 # mETF Phase 0 — verbindliches Launch-Design
 
-**Status:** zur Founder-Prüfung
+**Status:** vom Founder am 9. Juli 2026 ausdrücklich freigegeben
 
 **Datum:** 9. Juli 2026
 
