@@ -81,20 +81,19 @@ the young chain (July 2026) and should be tightened as the chain matures.
 
 ### TODO (documented stubs in `scan.py`, binding once implemented)
 
-1. **Full honeypot fork-sim** — the deeper buy→approve→sell round-trip with a funded test
-   wallet via `debug_traceCall` state overrides or a local Anvil fork of the 4663 RPC,
-   catching transfer-tax logic the quoter path can't reach.
-2. **LP-NFT-lock** — verify the v3/v4 position NFT is held by a burn address or a
-   bytecode-verified locker; needs a curated locker-contract registry for chain 4663.
-3. **"Nativeness" check** — PARTIAL: a curated denylist (`NON_NATIVE_ADDRS` /
+1. **LP-NFT-lock** — verify the v3/v4 position NFT is held by a burn address or a
+   bytecode-verified locker; needs a curated locker-contract registry for chain 4663
+   (none public yet — the one remaining check blocked on external infrastructure).
+2. **"Nativeness" check** — PARTIAL: a curated denylist (`NON_NATIVE_ADDRS` /
    `NON_NATIVE_SYMBOLS`, e.g. VIRTUAL, PEPE, DOGE) now flags known bridged/multichain
    tokens and removes them from the basket TOP-5 recommendation (Phase 0 = native-only).
    Full bridge-provenance detection (creator = bridge/gateway contract) still needs a
    curated bridge-contract registry for chain 4663 — same gap as LP-NFT-lock.
 
-Note: **momentum (Layer 3)**, **holder concentration (Layer 2)** and **Layer 5 tripwires**
-(`watch.py`, detection-only 24/7 monitoring) are now IMPLEMENTED — see the "Implemented"
-section, the BINDING table, and `watch.py`.
+Note: **momentum (Layer 3)**, **holder concentration (Layer 2)**, **Layer 5 tripwires**
+(`watch.py`), the **fork-based honeypot probe** (`contracts/test/HoneypotProbe.t.sol`) and a
+**partial nativeness check** are now IMPLEMENTED. The only check still blocked is LP-NFT-lock
+(needs a chain-4663 locker registry that does not exist yet).
 
 ## Known limitations (honest notes)
 
