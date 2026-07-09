@@ -85,20 +85,17 @@ the young chain (July 2026) and should be tightened as the chain matures.
    catching transfer-tax logic the quoter path can't reach.
 2. **LP-NFT-lock** — verify the v3/v4 position NFT is held by a burn address or a
    bytecode-verified locker; needs a curated locker-contract registry for chain 4663.
-3. **Momentum** (Layer 3) — IMPLEMENTED: 3-week (14–35d window) winsorized log-return
-   from `state/price-history.json`, folded into the score (0.35 weight) once every survivor
-   has a lookback price; falls back to the no-momentum weighting until then. The catalog basis is Liu/Tsyvinski/Wu.
-   Needs ≥ ~21 days of price history; **every run already persists all token prices to
-   `state/price-history.json`**, so momentum becomes computable ~3 weeks after the first
-   run. Until then the score deliberately has no momentum term (weights sum to 1.0).
-4. **Holder-concentration cap** — top-holder share with contracts/lockers/pools excluded.
-   Needs holder-list analysis via Blockscout.
-5. **Layer 5 tripwires** — 24/7 monitoring (liquidity pulls, owner actions, price
+3. **Full honeypot fork-sim** (deeper than the quoter check above) and **LP-NFT-lock** —
+   see items 1–2.
+4. **Layer 5 tripwires** — 24/7 monitoring (liquidity pulls, owner actions, price
    collapse ⇒ buy-freeze) is not a batch job; it belongs in a separate always-on watchdog
    process that reuses this file's gate functions.
-6. **"Nativeness" check** — the gates are mechanical; bridged non-meme tokens (e.g.
+5. **"Nativeness" check** — the gates are mechanical; bridged non-meme tokens (e.g.
    Virtuals Protocol) can pass them. Phase 0 is native-memes-only by founder decision;
    until a bridged-token detector exists, this is a manual review step.
+
+Note: **momentum (Layer 3)** and **holder concentration (Layer 2)** are now IMPLEMENTED —
+see the "Implemented" section above and the BINDING table.
 
 ## Known limitations (honest notes)
 
