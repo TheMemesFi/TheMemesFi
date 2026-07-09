@@ -243,7 +243,7 @@ FOUNDRY_SRC=test/unit FOUNDRY_TEST=test/unit FOUNDRY_SCRIPT=test/unit \
 forge fmt --check src/BasketVault.sol test/unit/BasketVault*.t.sol
 ~~~
 
-The temporary source-root isolation compiles the real production Vault and its 95 unit tests while the pre-plan Zap/Genesis/Hook consumers still target the replaced ABI. Tasks 5, 6 and 8 remove that isolation need; Task 17 rejects the release unless the normal whole-repository build passes.
+The temporary source-root isolation compiles the real production Vault and its 101 unit tests while the pre-plan Zap/Genesis/Hook consumers still target the replaced ABI. Tasks 5, 6 and 8 remove that isolation need; Task 17 rejects the release unless the normal whole-repository build passes.
 
 Commit:
 
