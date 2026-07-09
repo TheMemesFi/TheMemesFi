@@ -201,10 +201,10 @@ feat: add terminal fee collector and liquidity lock
 - Produces: BasketVault.bootstrap(uint256[5] maxAmounts)
 - Produces: BasketVault.mint(uint256[5] maxAmounts,uint256 minShares,address receiver)
 - Produces: BasketVault.redeem(uint256 shares,uint256[5] minAmounts,address assetReceiver,address claimOwner)
-- Produces: BasketVault.claim(address token,address receiver,uint256 minNetAmount)
+- Produces: BasketVault.claim(address token,uint256 units,address receiver,uint256 minNetAmount)
 - Produces: BasketVault.deferredUnits(address user,address token) returns uint256
 - Produces: BasketVault.totalDeferredUnits(address token) returns uint256
-- Produces: BasketVault.previewClaim(address user,address token) returns (bool queryable,uint256 units,uint256 effectiveSupply,uint256 payout)
+- Produces: BasketVault.previewClaim(address user,address token,uint256 units) returns (bool queryable,uint256 quotedUnits,uint256 effectiveSupply,uint256 payout)
 - Produces: BasketVault.previewMint(uint256[5] received)
 - Produces: BasketVault.previewRedeem(uint256 shares)
 
@@ -229,7 +229,7 @@ Tests use Math.mulDiv rounding explicitly. For token i, define ownership units `
 
 - [ ] **Step 5: Implement the permanent vault math**
 
-Use fixed-size arrays for every five-leg public method. Reject a mint whenever any required leg rounds to zero. A claim quotes `floor(liveBalance_i * userUnits / Q_i)`, requires a non-zero quote and exact measured Vault debit inside the isolated self-call, then destroys all paid units. Failed or partial claims preserve every unit atomically. Positive and negative rebases, donations and cross-callback balance changes therefore accrue proportionally to current holders and deferred claimants; no fixed nominal or senior claim bucket exists.
+Use fixed-size arrays for every five-leg public method. Reject a mint whenever any required leg rounds to zero. A claimant selects exactly `0 < units <= deferredUnits[user][token]`; the claim quotes `floor(liveBalance_i * units / Q_i)`, requires a non-zero quote and exact measured Vault debit inside the isolated self-call, then destroys only those paid units. Failed or partial token calls preserve every unit atomically. User-selected unit chunks preserve liveness under permanent anti-whale/max-transfer limits; extra floor dust can only benefit remaining ownership units. Positive and negative rebases, donations and cross-callback balance changes therefore accrue proportionally to current holders and deferred claimants; no fixed nominal or senior claim bucket exists.
 
 - [ ] **Step 6: Add bounded Guardian behavior**
 
