@@ -1,0 +1,1 @@
+Solidity-Code. Noch nicht angelegt. Nächster Schritt: Foundry-Setup aus `uniswapfoundation/v4-template`, dann Token + BasketVault + ZapRouter + FeeHook + GenesisEscrow. Siehe MASTERPLAN.md §4 und §11.

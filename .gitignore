@@ -1,0 +1,17 @@
+# Foundry
+/contracts/out/
+/contracts/cache/
+/contracts/broadcast/
+/contracts/lib/
+# Node / Frontend
+node_modules/
+.next/
+dist/
+.env
+.env.*
+# Secrets — NIEMALS committen
+*.key
+*.pem
+private*
+# OS
+.DS_Store
