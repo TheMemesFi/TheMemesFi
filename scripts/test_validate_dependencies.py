@@ -1,0 +1,178 @@
+#!/usr/bin/env python3
+"""Behavioral tests for the Foundry dependency lock validator."""
+
+import json
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+
+SCRIPT = Path(__file__).with_name("validate_dependencies.py")
+
+
+def run(*args: str, cwd: Path, check: bool = True) -> subprocess.CompletedProcess:
+    return subprocess.run(
+        args,
+        cwd=str(cwd),
+        check=check,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+
+
+class DependencyValidatorTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self.temp_dir = tempfile.TemporaryDirectory()
+        self.base = Path(self.temp_dir.name)
+        self.dependency_source = self.base / "dependency-source"
+        self.repository = self.base / "release"
+
+        self._init_repository(self.dependency_source)
+        (self.dependency_source / "Dependency.sol").write_text(
+            "// SPDX-License-Identifier: MIT\n", encoding="utf-8"
+        )
+        run("git", "add", "Dependency.sol", cwd=self.dependency_source)
+        run("git", "commit", "-m", "dependency", cwd=self.dependency_source)
+        self.commit = run(
+            "git", "rev-parse", "HEAD", cwd=self.dependency_source
+        ).stdout.strip()
+
+        self._init_repository(self.repository)
+        (self.repository / "LICENSE").write_text(
+            "MIT License\n\nCopyright (c) 2026 mETF contributors\n",
+            encoding="utf-8",
+        )
+        run(
+            "git",
+            "-c",
+            "protocol.file.allow=always",
+            "submodule",
+            "add",
+            str(self.dependency_source),
+            "contracts/lib/example",
+            cwd=self.repository,
+        )
+        run("git", "add", ".", cwd=self.repository)
+        run("git", "commit", "-m", "release", cwd=self.repository)
+
+        self.lock = self.repository / "dependencies.lock.json"
+        self.manifest = {
+            "version": 1,
+            "dependencies": [
+                {
+                    "name": "example",
+                    "repository": str(self.dependency_source),
+                    "commit": self.commit,
+                    "localPath": "contracts/lib/example",
+                }
+            ],
+        }
+        self._write_lock()
+
+    def tearDown(self) -> None:
+        self.temp_dir.cleanup()
+
+    def _init_repository(self, path: Path) -> None:
+        path.mkdir(parents=True)
+        run("git", "init", "-q", cwd=path)
+        run("git", "config", "user.email", "tests@example.invalid", cwd=path)
+        run("git", "config", "user.name", "Dependency Validator Tests", cwd=path)
+
+    def _write_lock(self) -> None:
+        self.lock.write_text(
+            json.dumps(self.manifest, indent=2) + "\n", encoding="utf-8"
+        )
+
+    def _validate(self) -> subprocess.CompletedProcess:
+        return run(
+            sys.executable,
+            str(SCRIPT),
+            "--lock",
+            str(self.lock),
+            "--root",
+            "contracts/lib",
+            cwd=self.repository,
+            check=False,
+        )
+
+    def test_accepts_exact_clean_submodule_and_mit_license(self) -> None:
+        result = self._validate()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("validated 1 pinned dependencies", result.stdout)
+
+    def test_rejects_floating_revision(self) -> None:
+        self.manifest["dependencies"][0]["commit"] = "main"
+        self._write_lock()
+
+        result = self._validate()
+
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("40-character", result.stderr)
+
+    def test_rejects_exact_but_mismatched_commit(self) -> None:
+        wrong_commit = "0" * 40
+        self.manifest["dependencies"][0]["commit"] = wrong_commit
+        self._write_lock()
+
+        result = self._validate()
+
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("expected {}".format(wrong_commit), result.stderr)
+
+    def test_rejects_dirty_dependency(self) -> None:
+        (self.repository / "contracts/lib/example/untracked.txt").write_text(
+            "dirty\n", encoding="utf-8"
+        )
+
+        result = self._validate()
+
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("dirty", result.stderr)
+
+    def test_rejects_missing_submodule(self) -> None:
+        shutil.rmtree(self.repository / "contracts/lib/example")
+
+        result = self._validate()
+
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("missing", result.stderr)
+
+    def test_rejects_absent_mit_license(self) -> None:
+        (self.repository / "LICENSE").unlink()
+
+        result = self._validate()
+
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("MIT license", result.stderr)
+
+    def test_rejects_unlocked_submodule_under_dependency_root(self) -> None:
+        second_source = self.base / "second-source"
+        self._init_repository(second_source)
+        (second_source / "Dependency.sol").write_text(
+            "// SPDX-License-Identifier: MIT\n", encoding="utf-8"
+        )
+        run("git", "add", "Dependency.sol", cwd=second_source)
+        run("git", "commit", "-m", "dependency", cwd=second_source)
+        run(
+            "git",
+            "-c",
+            "protocol.file.allow=always",
+            "submodule",
+            "add",
+            str(second_source),
+            "contracts/lib/unlocked",
+            cwd=self.repository,
+        )
+
+        result = self._validate()
+
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("not locked", result.stderr)
+
+
+if __name__ == "__main__":
+    unittest.main()

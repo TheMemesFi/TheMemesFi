@@ -1,0 +1,47 @@
+{
+  "version": 1,
+  "dependencies": [
+    {
+      "name": "forge-std",
+      "repository": "https://github.com/foundry-rs/forge-std.git",
+      "commit": "bf647bd6046f2f7da30d0c2bf435e5c76a780c1b",
+      "localPath": "contracts/lib/forge-std"
+    },
+    {
+      "name": "openzeppelin-contracts",
+      "repository": "https://github.com/OpenZeppelin/openzeppelin-contracts.git",
+      "commit": "d017d3e51dca633965a4962a9e1fc0c46b9c26b6",
+      "localPath": "contracts/lib/openzeppelin-contracts"
+    },
+    {
+      "name": "solady",
+      "repository": "https://github.com/Vectorized/solady.git",
+      "commit": "ab96a830e705de13e0f58cfaefadab4ac8257655",
+      "localPath": "contracts/lib/solady"
+    },
+    {
+      "name": "v4-core",
+      "repository": "https://github.com/Uniswap/v4-core.git",
+      "commit": "46c6834698c48bc4a463a86d8420f4eb1d7f3b75",
+      "localPath": "contracts/lib/v4-core"
+    },
+    {
+      "name": "v4-periphery",
+      "repository": "https://github.com/Uniswap/v4-periphery.git",
+      "commit": "363226d9e1e2180b67bf6857023dbaad751010c5",
+      "localPath": "contracts/lib/v4-periphery"
+    },
+    {
+      "name": "solmate",
+      "repository": "https://github.com/transmissions11/solmate.git",
+      "commit": "89365b880c4f3c786bdd453d4b8e8fe410344a69",
+      "localPath": "contracts/lib/solmate"
+    },
+    {
+      "name": "uniswap-hooks",
+      "repository": "https://github.com/OpenZeppelin/uniswap-hooks.git",
+      "commit": "26dc8e53f812a1ca390d470342adb6cd8c3286ad",
+      "localPath": "contracts/lib/uniswap-hooks"
+    }
+  ]
+}

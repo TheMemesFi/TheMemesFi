@@ -16,6 +16,12 @@
 - Veröffentlichung: MIT, gepinnte Abhängigkeiten, Clean-Clone-Verifikation, öffentliche CI, vollständige Testnet-Generalprobe, Source-Verifikation, Admission-Receipts, Monitoring und Launch-Evidence.
 - Harte Grenze: Codex sendet keine Mainnet-Transaktion und setzt kein echtes Geld ein. Diese Schritte bleiben eine getrennte Founder-Entscheidung.
 
+### 0.1 Eingefrorene reproduzierbare Release-Grenze
+
+- `dependencies.lock.json` ist die maschinenlesbare Quelle für die sieben Foundry-Submodule `forge-std`, `openzeppelin-contracts`, `solady`, `v4-core`, `v4-periphery`, `solmate` und `uniswap-hooks`; zulässig sind ausschließlich die dort eingetragenen 40-stelligen Commits und saubere Checkouts.
+- Die Contract-Toolchain ist Foundry/cast 1.7.1 am Commit `4072e48705af9d93e3c0f6e29e93b5e9a40caed8`, Solidity 0.8.26 und EVM Cancun. Die öffentliche CI pinnt zusätzlich Python 3.13.12, Node.js 24.18.0 und npm 11.16.0; der Dependency-Validator bleibt mit Python 3.9.6 kompatibel.
+- Einziger lokaler und öffentlicher CI-Einstiegspunkt ist `./scripts/verify-release.sh`. Die CI checkt Submodule rekursiv aus und ruft nach dem Toolchain-Setup ausschließlich diesen Befehl auf.
+
 ---
 
 ## 1. Das Konzept in einem Satz

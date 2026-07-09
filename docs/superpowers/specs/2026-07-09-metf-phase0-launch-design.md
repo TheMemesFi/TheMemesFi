@@ -170,6 +170,8 @@ Die permanente Risikoanzeige erklärt zusätzlich:
 6. Der Scanner darf Phase 0 nie automatisch rotieren. Er kann nur Warnungen auslösen und über eine explizite begrenzte Guardian-Transaktion sämtliche neuen Mints pausieren; er besitzt selbst keinen Schlüssel.
 7. Website und Dokumentation werden vollständig an die tatsächlich deployte Semantik angepasst; alte Majors-, Rotation-, 100-%-Backing- und Always-Redeem-Copy wird entfernt.
 
+Die freigegebene reproduzierbare Basis wird durch `dependencies.lock.json` definiert. Das Manifest enthält genau `forge-std`, `openzeppelin-contracts`, `solady`, `v4-core`, `v4-periphery`, `solmate` und `uniswap-hooks` mit Repository-URL, 40-stelligem Commit und lokalem Pfad. `scripts/validate_dependencies.py` verwirft fehlende oder zusätzliche Submodule unter `contracts/lib`, abweichende Gitlinks/Checkouts, Dirty Trees, Branch-Revisionen und eine fehlende MIT-Lizenz. Der Contract-Build verwendet Foundry/cast 1.7.1 (`4072e48705af9d93e3c0f6e29e93b5e9a40caed8`), Solidity 0.8.26 und EVM Cancun; die öffentliche CI pinnt Python 3.13.12, Node.js 24.18.0 und npm 11.16.0. Der Validator ist zusätzlich unter Python 3.9.6 lauffähig. Nach dem rekursiven Submodule-Checkout und Toolchain-Setup ruft die CI ausschließlich `./scripts/verify-release.sh` auf.
+
 ## 10. Founder Input Manifest
 
 Vor Mainnet wird ein maschinenlesbares und vom Founder bestätigtes Manifest erzeugt. Es enthält:
