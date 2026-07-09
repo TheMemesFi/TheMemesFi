@@ -6,7 +6,7 @@
 
 **Architecture:** Eight production contracts form a closed trust graph: METF, BasketVault, ZapRouter, FeeCollector, FeeHook, GenesisEscrow, LiquiditySeedEscrow and LiquidityLock. One-time setup functions solve constructor-address cycles and permanently erase setup authority; after finalization only the bounded Guardian and non-custodial Keeper capabilities remain. A deterministic deployment manifest feeds the website, scanner, capacity engine, watchdog, release verifier and evidence package.
 
-**Tech Stack:** Solidity 0.8.26, Foundry, OpenZeppelin 5, Uniswap v4 core/periphery/hooks, Python 3.12 standard library, TypeScript 5, Vite, viem, Vitest and Playwright.
+**Tech Stack:** Solidity 0.8.26, Foundry 1.7.1, OpenZeppelin 5, Uniswap v4 core/periphery/hooks, Python 3.13.12 CI with Python 3.9+ standard-library compatibility, Node 24.18.0 and npm 11.16.0, React 19.2.7, TypeScript 7.0.2, Vite 8.1.4, viem 2.55.0, Vitest 4.1.10 and Playwright 1.61.1.
 
 ## Global Constraints
 
@@ -34,7 +34,7 @@
 - contracts/src/ZapRouter.sol: immutable v2/v3 infrastructure, finalized five routes, Zap fees, Genesis basket execution and per-leg Zap-out claims.
 - contracts/src/FeeHook.sol: canonical v4 key enforcement and ETH-side project-fee deltas.
 - contracts/src/GenesisEscrow.sol: eight-state launch machine, participant accounting, receipt verification, TWAP references, tranche commit/reveal, refund and recovery.
-- contracts/src/LiquidityLock.sol: terminal ERC-721 receiver with no withdrawal or approval surface.
+- contracts/src/LiquidityLock.sol: terminal ERC-721 receiver bound to the PositionManager and its creating LiquiditySeedEscrow, with no withdrawal or approval surface.
 - contracts/src/LiquiditySeedEscrow.sol: Founder-only prefunding, atomic proportional mint, full-range v4 LP mint, NFT lock and Genesis finalization.
 - contracts/src/interfaces/*.sol: narrow cross-contract and venue interfaces.
 - contracts/src/libraries/MeasuredTransfer.sol: low-level ERC-20 calls plus source/destination balance-delta accounting.
@@ -62,7 +62,7 @@
 - scanner/metf/*.py: pinned RPC client, admission gates, capacity orchestration, receipts, alerts and heartbeat.
 - scanner/tests/*.py: fixture-backed deterministic tests.
 - website/package.json and website/package-lock.json: pinned frontend toolchain.
-- website/src/*.ts: injected-wallet connection, contract reads/writes, route quotes, stale-data gate and UI.
+- website/src/*.ts and website/src/*.tsx: React UI, injected-wallet connection, contract reads/writes, route quotes and stale-data gate.
 - website/tests/*.test.ts and website/e2e/*.spec.ts: unit and browser coverage.
 - config/chains/*.json: non-secret chain constants.
 - deployments/<chainId>/*.json: generated deployment receipts consumed by every subsystem.
@@ -137,15 +137,18 @@ docs: approve phase 0 launch architecture
 - Create: contracts/test/unit/LiquidityLock.t.sol
 
 **Interfaces:**
-- Produces: FeeCollector.finalizeSources(address zap,address hook,address genesis)
-- Produces: FeeCollector.recordProjectFee() payable
-- Produces: FeeCollector.flush()
+- Produces: FeeCollector.configureSources(address zap,address hook,address genesis)
+- Produces: FeeCollector.finalizeSources()
+- Produces: FeeCollector.recordProjectFee(uint256 amount) payable
+- Produces: FeeCollector.flush() returns uint256
 - Produces: FeeCollector.totalProjectFeesReceived() returns uint256
+- Produces: FeeCollector.recordedUnflushedFees() returns uint256
 - Produces: LiquidityLock.onERC721Received(...) returns bytes4
+- Produces: LiquidityLock.lockedTokenId() returns uint256
 
 - [ ] **Step 1: Write failing FeeCollector tests**
 
-Cover immutable non-zero recipient, setup-authority-only one-time source finalization, rejection of a fourth source, exact msg.value accounting, forced-ETH exclusion from the earned counter, permissionless flush and failed-recipient rollback.
+Cover immutable non-zero recipient, setup-authority-only one-time source configuration/finalization, rejection of a fourth source, source-specific accounting, forced-ETH exclusion from the earned counter, permissionless flush and failed-recipient rollback.
 
 - [ ] **Step 2: Run the focused test**
 
@@ -161,17 +164,19 @@ Expected: compile failure because FeeCollector is absent.
 Use this permanent surface:
 
 ~~~solidity
+enum FeeSourceMode { None, Payable, AccountOnly }
 constructor(address recipient_, address setupAuthority_);
-function finalizeSources(address zap_, address hook_, address genesis_) external;
-function recordProjectFee() external payable;
-function flush() external;
+function configureSources(address zap_, address hook_, address genesis_) external;
+function finalizeSources() external;
+function recordProjectFee(uint256 amount) external payable;
+function flush() external returns (uint256 amount);
 ~~~
 
-finalizeSources deletes setupAuthority after storing exactly three non-zero distinct sources. flush transfers the full balance only to recipient and never changes totalProjectFeesReceived.
+ZapRouter and GenesisEscrow are Payable sources and require msg.value == amount. FeeHook is AccountOnly because PoolManager transfers native ETH directly to FeeCollector before the Hook records the measured amount; it requires msg.value == 0 and enough unrecorded balance. finalizeSources deletes setupAuthority after storing exactly three non-zero distinct sources. flush transfers the full balance only to recipient, resets recordedUnflushedFees and never reduces totalProjectFeesReceived.
 
 - [ ] **Step 4: Write and pass LiquidityLock tests**
 
-The contract implements IERC721Receiver only. Verify that it has no owner, rescue, approve, transfer, collect, fallback delegatecall or arbitrary-call function and that direct ETH is rejected.
+The constructor receives immutable non-zero PositionManager and LiquiditySeedEscrow addresses. It implements IERC721Receiver and accepts exactly one NFT only when msg.sender is PositionManager and both operator and from are that LiquiditySeedEscrow; it stores the tokenId and rejects every later NFT. This prevents a junk-NFT first-write grief. Verify that it has no owner, rescue, approve, transfer, collect, fallback delegatecall or arbitrary-call function and that direct ETH is rejected. LiquiditySeedEscrow deploys its own Lock in its constructor, so address cycles do not require a mutable Lock setup role.
 
 - [ ] **Step 5: Commit**
 
@@ -190,17 +195,17 @@ feat: add terminal fee collector and liquidity lock
 - Create: contracts/test/unit/BasketVaultGuardian.t.sol
 
 **Interfaces:**
-- Produces: BasketVault.configureToken(address metf)
-- Produces: BasketVault.bootstrap(uint256[5] maxAmounts,address distributionReceiver)
+- Produces: BasketVault.configureSystem(address metf,address genesisEscrow,address liquidityLock)
+- Produces: BasketVault.bootstrap(uint256[5] maxAmounts)
 - Produces: BasketVault.mint(uint256[5] maxAmounts,uint256 minShares,address receiver)
 - Produces: BasketVault.redeem(uint256 shares,uint256[5] minAmounts,address receiver)
-- Produces: BasketVault.claim(address token,address receiver)
+- Produces: BasketVault.claim(address token,address receiver,uint256 minNetAmount)
 - Produces: BasketVault.previewMint(uint256[5] received)
 - Produces: BasketVault.previewRedeem(uint256 shares)
 
 - [ ] **Step 1: Write bootstrap failures first**
 
-Tests prove exactly five unique immutable constituents, only the CREATE2-predicted Genesis address can bootstrap, a second bootstrap fails, every leg must arrive non-zero, virtualAsset/actualBalance and virtualShares/realSupply are at most 1e-12, real totalSupply equals 1e27 and exactly 1,000,000 base units are minted to LiquidityLock.
+Tests prove exactly five unique immutable constituents, one-shot setup binds METF, GenesisEscrow and LiquidityLock then deletes setup authority, only that finalized Genesis address can bootstrap, a second bootstrap fails, every leg must arrive non-zero, virtualAsset/actualBalance and virtualShares/realSupply are at most 1e-12, real totalSupply equals 1e27 and exactly 1,000,000 base units are minted to LiquidityLock while the rest goes only to GenesisEscrow.
 
 - [ ] **Step 2: Run and observe failure**
 
@@ -215,7 +220,7 @@ MeasuredTransfer records vault balance before and after each low-level transfer/
 
 - [ ] **Step 4: Write mint/redeem and claim failures**
 
-Tests use Math.mulDiv rounding explicitly. Mint shares are the minimum over five effective ratios using actual assets plus one virtual base unit and real supply plus one million virtual base shares. Non-binding excess is returned by measured delta. Redeem snapshots free balances and supply before burn and computes floor(freeBalance * shares / supply). A failed or zero-delta leg creates one reserved claim; a partial debit reserves only the undebited remainder.
+Tests use Math.mulDiv rounding explicitly. Mint shares are the minimum over five effective ratios using actual assets plus one virtual base unit and real supply plus one virtual base share. Non-binding excess is returned by measured delta. Redeem snapshots free balances and supply before burn and computes floor(freeBalance * shares / supply). Vault debit and recipient credit are both measured; minAmounts and minNetAmount apply to recipient credit. A failed or zero-delta leg creates one reserved claim; a partial debit reserves only the undebited remainder, and a debit above entitlement reverts atomically.
 
 - [ ] **Step 5: Implement the permanent vault math**
 
@@ -223,7 +228,7 @@ Use fixed-size arrays for every five-leg public method. Reject a mint whenever a
 
 - [ ] **Step 6: Add bounded Guardian behavior**
 
-Implement reversible mint pause and quarantine, quarantine forcing the global mint pause, max 24-hour redeem pause, seven-day open cooldown, early unpause and irreversible renounce. No function may alter the basket, METF, Genesis, lock or free assets.
+Implement reversible mint pause and quarantine, quarantine forcing the global mint pause, max 24-hour redeem pause, seven-day open cooldown, early unpause and irreversible renounce. Renounce atomically clears every active mint pause, quarantine and redeem pause before deleting Guardian authority, so no restriction can become permanent. No function may alter the basket, METF, Genesis, lock or free assets.
 
 - [ ] **Step 7: Run tests and commit**
 
@@ -343,7 +348,7 @@ Use a real v4 PoolManager harness. Only currency pair native ETH/METF, fee 3000,
 
 - [ ] **Step 2: Add fee-equation tests**
 
-For ETH to METF, charge floor(actual gross ETH input * bps / 10000). For METF to ETH, charge floor(actual gross ETH output * bps / 10000). Verify PoolManager deltas settle exactly and FeeCollector receives the fee without leaving hook balances. Verify a pool swap never invokes Zap fees.
+For ETH to METF, charge floor(actual gross ETH input * bps / 10000). For METF to ETH, charge floor(actual gross ETH output * bps / 10000). Verify PoolManager deltas settle exactly: PoolManager takes native ETH directly to FeeCollector, then the Hook records that exact amount through the AccountOnly source mode, without ever holding ETH itself. Verify a pool swap never invokes Zap fees.
 
 - [ ] **Step 3: Implement minimal hook permissions**
 
@@ -469,6 +474,7 @@ feat: close genesis launch state machine
 - Create: contracts/test/mocks/MockV4PositionManager.sol
 
 **Interfaces:**
+- Produces: constructor that deploys LiquidityLock(positionManager,address(this)) and exposes lock()
 - Produces: fund() payable
 - Produces: seedAndLockAndFinalize(SeedParams calldata)
 - Produces: recoverFounderSeed(address receiver)
@@ -480,7 +486,7 @@ Revert all state if proportional mint, pool initialization, full-range NFT mint,
 
 - [ ] **Step 2: Write custody-boundary failures**
 
-Only Founder can prefund and only in Configured/Open before execution. The Escrow cannot receive participant assets, change recipients or recover in Finalized. Recovery is Founder-only and sends only unused seed balances.
+Only Founder can prefund and only in Configured/Open before execution. The Escrow constructor deploys the unique LiquidityLock bound to itself and the immutable PositionManager. The Escrow cannot receive participant assets, change recipients or recover in Finalized. Recovery is Founder-only and sends only unused seed balances.
 
 - [ ] **Step 3: Implement full-range seed**
 
@@ -521,7 +527,7 @@ Assert deterministic Genesis bootstrap address, Hook permission bits, one-time M
 
 - [ ] **Step 2: Implement CREATE2 deployment order**
 
-Order: LiquidityLock, BasketVault with predicted Genesis, METF, bind METF, FeeCollector, ZapRouter, mined FeeHook, GenesisEscrow, LiquiditySeedEscrow, bind SeedEscrow, finalize FeeCollector sources, set and finalize routes, verify then erase remaining setup roles.
+Order: BasketVault with immutable five-token basket and setup authority, METF bound immutably to Vault, FeeCollector, ZapRouter, mined FeeHook, GenesisEscrow, then LiquiditySeedEscrow which creates the eighth contract LiquidityLock in its constructor. Bind Vault once to METF/Genesis/Lock, bind Genesis once to SeedEscrow, finalize FeeCollector sources, set/finalize exactly five routes, verify the complete graph, then erase every remaining setup authority. Genesis authorization is the finalized address recorded by Vault and the receipt additionally proves its CREATE2 derivation.
 
 - [ ] **Step 3: Generate and schema-validate receipt**
 
@@ -707,7 +713,8 @@ feat: add resolvable watchdog incidents and heartbeat
 - Create: website/package-lock.json
 - Create: website/tsconfig.json
 - Create: website/vite.config.ts
-- Create: website/src/main.ts
+- Create: website/src/main.tsx
+- Create: website/src/App.tsx
 - Create: website/src/state.ts
 - Create: website/src/contracts.ts
 - Create: website/src/quotes.ts
@@ -722,7 +729,7 @@ feat: add resolvable watchdog incidents and heartbeat
 
 - [ ] **Step 1: Scaffold pinned TypeScript tests**
 
-Use viem for injected-provider reads/writes, Vitest for pure quote/state tests and Playwright for browser flows. npm ci must be deterministic.
+Use React 19.2.7 and viem 2.55.0 directly for injected-provider reads/writes, without wagmi. Use Vitest for quote/state/component tests and Playwright for browser flows. Pin Node 24.18.0, npm 11.16.0, TypeScript 7.0.2, Vite 8.1.4, @vitejs/plugin-react 6.0.3, React/react-dom 19.2.7, Vitest 4.1.10 and Playwright 1.61.1 exactly; npm ci must be deterministic.
 
 - [ ] **Step 2: Write stale and route-selection tests**
 
@@ -942,5 +949,5 @@ Deliver the clean-clone command, testnet receipts, live one-hour refresh command
 
 - Spec coverage: Tasks 1-20 cover product rules, fees, hook, trust model, vault math, Genesis, liquidity, UI, open source, Founder manifest, all launch gates, exclusions and launch-ready definition.
 - Placeholder scan: execution requirements use exact files, interfaces, commands and pass/fail criteria; no deferred implementation marker is permitted.
-- Type consistency: fixed arrays are uint256[5]; project fee is uint16 bps; route and capacity hashes are bytes32; chain/snapshot values are uint256; the same eight-state enum and eight-contract list are used throughout.
+- Type consistency: fixed arrays are uint256[5]; project fee is uint16 bps; route and capacity hashes are bytes32; chain/snapshot values are uint256; virtual asset and share offsets are each one base unit; the same eight-state enum and eight-contract list are used throughout.
 - Dependency order: leaf contracts -> Vault -> Router -> Hook -> receipt/TWAP -> Genesis -> SeedEscrow -> deployment -> live routes -> off-chain systems -> website -> release -> testnet -> Founder handoff.
