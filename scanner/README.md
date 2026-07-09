@@ -85,7 +85,9 @@ the young chain (July 2026) and should be tightened as the chain matures.
    catching transfer-tax logic the quoter path can't reach.
 2. **LP-NFT-lock** — verify the v3/v4 position NFT is held by a burn address or a
    bytecode-verified locker; needs a curated locker-contract registry for chain 4663.
-3. **Momentum** (Layer 3) — the catalog wants 3-week TWAP momentum (Liu/Tsyvinski/Wu).
+3. **Momentum** (Layer 3) — IMPLEMENTED: 3-week (14–35d window) winsorized log-return
+   from `state/price-history.json`, folded into the score (0.35 weight) once every survivor
+   has a lookback price; falls back to the no-momentum weighting until then. The catalog basis is Liu/Tsyvinski/Wu.
    Needs ≥ ~21 days of price history; **every run already persists all token prices to
    `state/price-history.json`**, so momentum becomes computable ~3 weeks after the first
    run. Until then the score deliberately has no momentum term (weights sum to 1.0).

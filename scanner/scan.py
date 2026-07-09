@@ -8,8 +8,8 @@ Implements the five-layer criteria catalog as far as it is measurable off-chain 
   Layer 2  Hard gates     — binary, ALL must pass. Binding.
                             (honeypot sell-sim + holder concentration now real via RPC; fork-sim + LP-NFT-lock remain TODO)
   Layer 3  Ranking        — percentile score over expensive-to-fake signals. Binding.
-                            (3-week momentum is a TODO — this script persists per-run
-                             prices to state/ so future runs can compute it)
+                            (3-week momentum is COMPUTED once >= ~14 days of price history exists;
+                             history is persisted each run to state/price-history.json)
   Layer 4  Social signals — DexScreener profile (website/socials). ADVISORY ONLY:
                             never enters the score, shown as a flag. Cheap signals may
                             brake, never accelerate (MASTERPLAN §5).
@@ -612,43 +612,119 @@ def percentile(values: list[float], v: float) -> float:
     return (less + 0.5 * equal) / len(values)
 
 
+# Momentum (MASTERPLAN §5: 3-Wochen-Lookback, Liu/Tsyvinski/Wu). Winsorized at ±100%
+# so a freshly-eligible token cannot dominate on a launch-spike ('Neulinge saturieren').
+MOMENTUM_LOOKBACK_DAYS = 21.0
+MOMENTUM_MIN_DAYS = 14.0   # accept the nearest snapshot between 14 and 35 days old
+MOMENTUM_MAX_DAYS = 35.0
+MOMENTUM_WINSOR = 1.0      # cap |ln(now/past)| at 1.0
+
+
+def _price_at_lookback(history: dict, addr: str, now: datetime) -> Optional[float]:
+    """The token's price from the stored snapshot closest to ~21 days ago (within the
+    14–35 day window). None if no snapshot in range carries a price for this token."""
+    best_price = None
+    best_gap = None
+    for run in (history.get("runs") or []):
+        ts = run.get("ts")
+        if not ts:
+            continue
+        try:
+            when = datetime.fromisoformat(ts.replace("Z", "+00:00"))
+        except ValueError:
+            continue
+        age_days = (now - when).total_seconds() / 86400.0
+        if age_days < MOMENTUM_MIN_DAYS or age_days > MOMENTUM_MAX_DAYS:
+            continue
+        entry = (run.get("prices") or {}).get(addr)
+        price = entry.get("price_usd") if entry else None
+        if price is None or price <= 0:
+            continue
+        gap = abs(age_days - MOMENTUM_LOOKBACK_DAYS)
+        if best_gap is None or gap < best_gap:
+            best_gap = gap
+            best_price = float(price)
+    return best_price
+
+
+def _compute_momentum(survivors: list[dict]) -> bool:
+    """Attach a winsorized 21-day log-return to each survivor as tok['_momentum'].
+    Returns True only if EVERY survivor has a valid lookback price — otherwise momentum
+    is left off entirely so the score weighting stays internally consistent this run."""
+    history = load_price_history()
+    now = datetime.now(timezone.utc)
+    values = []
+    for t in survivors:
+        past = _price_at_lookback(history, t["address"], now)
+        cur = t.get("price_usd")
+        if past is None or cur is None or cur <= 0:
+            t["_momentum"] = None
+            continue
+        import math
+        m = math.log(cur / past)
+        m = max(-MOMENTUM_WINSOR, min(MOMENTUM_WINSOR, m))
+        t["_momentum"] = m
+        values.append(m)
+    return len(values) == len(survivors) and len(survivors) > 0
+
+
 def rank_survivors(survivors: list[dict]) -> None:
-    """score = 0.4*pct(liquidity) + 0.3*pct(holders) + 0.3*pct(volume_consistency)
-    with volume_consistency = min(vol24h, 2*liquidity) — volume beyond 2x the pool
-    depth earns no extra credit (anti wash-trading, MASTERPLAN 'bereinigtes
-    Stetigkeits-Volumen').
+    """Percentile score over expensive-to-fake signals. volume_consistency =
+    min(vol24h, 2*liquidity) — volume beyond 2x the pool depth earns no extra credit
+    (anti wash-trading, MASTERPLAN 'bereinigtes Stetigkeits-Volumen').
+
+    Weighting depends on whether 3-week momentum is available (needs >= ~14 days of
+    persisted price history):
+      - momentum available:  0.35*mom + 0.30*liq + 0.15*holders + 0.20*volcons
+        (mirrors MASTERPLAN §5, momentum is the top expensive-to-fake signal with alpha)
+      - not yet available:   0.40*liq + 0.30*holders + 0.30*volcons  (weights sum to 1.0)
 
     NOTE (MASTERPLAN §5): with a small survivor universe, percentile ranking is noisy
     ('Mini-Universum macht Perzentil-Ranking zu Rauschen') — scores are only meaningful
-    relative to this run's field.
-
-    TODO momentum: the catalog wants 3-week TWAP momentum (Liu/Tsyvinski/Wu lookback).
-    That needs >= 21 days of stored price history; every run persists prices to
-    state/price-history.json (see persist_price_history) so a future version can add
-    a momentum term once enough history has accumulated. Until then the three weights
-    above deliberately sum to 1.0 without momentum."""
+    relative to this run's field."""
     if not survivors:
         return
+    have_momentum = _compute_momentum(survivors)
+
     liqs = [t["liquidity_usd"] for t in survivors]
     holders = [float(t["holders"] or 0) for t in survivors]
     volcons = [min(t["vol24h_usd"], 2.0 * t["liquidity_usd"]) for t in survivors]
+    moms = [t.get("_momentum") for t in survivors] if have_momentum else []
+
     for t in survivors:
         vc = min(t["vol24h_usd"], 2.0 * t["liquidity_usd"])
+        pct_liq = percentile(liqs, t["liquidity_usd"])
+        pct_hold = percentile(holders, float(t["holders"] or 0))
+        pct_vc = percentile(volcons, vc)
         parts = {
-            "pct_liquidity": round(percentile(liqs, t["liquidity_usd"]), 4),
-            "pct_holders": round(percentile(holders, float(t["holders"] or 0)), 4),
-            "pct_volume_consistency": round(percentile(volcons, vc), 4),
+            "pct_liquidity": round(pct_liq, 4),
+            "pct_holders": round(pct_hold, 4),
+            "pct_volume_consistency": round(pct_vc, 4),
             "volume_consistency_usd": round(vc, 2),
-            "momentum": None,  # TODO — see docstring
+            "momentum": None,
+            "pct_momentum": None,
         }
+        if have_momentum:
+            m = t["_momentum"]
+            pct_mom = percentile(moms, m)
+            parts["momentum"] = round(m, 4)
+            parts["pct_momentum"] = round(pct_mom, 4)
+            score = 0.35 * pct_mom + 0.30 * pct_liq + 0.15 * pct_hold + 0.20 * pct_vc
+        else:
+            score = 0.40 * pct_liq + 0.30 * pct_hold + 0.30 * pct_vc
         t["score_parts"] = parts
-        t["score"] = round(
-            0.4 * parts["pct_liquidity"]
-            + 0.3 * parts["pct_holders"]
-            + 0.3 * parts["pct_volume_consistency"],
-            4,
-        )
+        t["score"] = round(score, 4)
     survivors.sort(key=lambda t: (t["score"], t["liquidity_usd"]), reverse=True)
+
+
+def load_price_history() -> dict:
+    """Read the persisted price-history file (or an empty shell if none / unreadable)."""
+    if PRICE_HISTORY_FILE.exists():
+        try:
+            return json.loads(PRICE_HISTORY_FILE.read_text())
+        except (json.JSONDecodeError, OSError):
+            pass
+    return {"runs": []}
 
 
 def persist_price_history(universe: dict[str, dict], run_ts: str) -> None:
