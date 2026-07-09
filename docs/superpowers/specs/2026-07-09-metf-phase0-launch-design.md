@@ -1,0 +1,224 @@
+# mETF Phase 0 — verbindliches Launch-Design
+
+**Status:** zur Founder-Prüfung
+
+**Datum:** 9. Juli 2026
+
+**Produkt:** Meme ETF (`mETF`) auf Robinhood Chain
+
+**Scope:** vollständig launch-ready bis vor die Founder-signierten Mainnet-Transaktionen
+
+## 1. Verbindliche Produktregeln
+
+1. Phase 0 verwendet genau fünf unveränderlich festgelegte Robinhood-Chain-Tokenadressen: CASHCAT, DIH, ARROW, MARIAN und 4663. Das spätere Verhalten, die Adminrechte, Liquidität und der Wert dieser fremden Tokens sind dadurch nicht garantiert. Die Adressen werden im Deployment-Receipt festgeschrieben.
+2. Der Genesis-Korb wird nach tatsächlichem ETH-Einsatz ungefähr gleichgewichtet aufgebaut: 20 % des investierten Netto-ETH pro Coin. Danach gibt es keine Rotation und kein Rebalancing. Die Wertgewichte dürfen mit den Marktpreisen driften.
+3. Ein mETF ist ein proportionaler Anspruch auf feste Mengen aller fünf Vault-Coins. Folge-Mints müssen den dann bestehenden Mengen pro mETF folgen; sie stellen nicht wieder 5 × 20 % her.
+4. Die Supply ist variabel: faire Mints erhöhen Vault-Bestände und Supply im selben Verhältnis, Redeems reduzieren beides proportional. Normale ERC-20-Transfers sind steuerfrei.
+5. Es gibt zwei Ausführungswege für denselben mETF:
+   - Primärmarkt: ETH-Zap kauft den aktuellen proportionalen Korb und mintet neue mETF; der Rückweg verbrennt mETF, verkauft den Korb und zahlt ETH aus.
+   - Sekundärmarkt: der kanonische Uniswap-v4-Pool handelt bereits existierende mETF gegen native ETH.
+6. Der Marktpreis und der indikative Korbwert sind zwei getrennte Werte. Arbitrage koppelt sie nur innerhalb des vollständigen Kosten- und Risikobands.
+7. Der öffentliche Kauf-/Verkaufsbutton quotiert beide Wege und verwendet pro Transaktion den besseren der beiden vollständig unsplitteten Netto-Quotes. Eine theoretisch bessere Aufteilung über beide Wege ist nicht Teil von Phase 0.
+8. Neue Einlagen erhöhen Vault-Wert und Supply proportional. Steigendes AUM allein erhöht nicht den NAV pro mETF und ist keine Rendite.
+
+## 2. Gebühren
+
+1. Die **mETF-Projektgebühr** startet bei exakt 100 Basispunkten (1 %) und besitzt eine unveränderliche Obergrenze von 1 %. Sie ist keine Uniswap-Protokollgebühr.
+2. Beim offiziellen ETH-Zap-Kauf gilt `fee = floor(bruttoETH × 100 / 10.000)` und `basketETH = bruttoETH − fee`. Nur `basketETH` wird, abzüglich externer Swapkosten, in den Korb investiert.
+3. Beim offiziellen ETH-Zap-Verkauf gilt nach allen Underlying-Swaps `fee = floor(bruttoErzeugtesETH × 100 / 10.000)` und `userETH = bruttoErzeugtesETH − fee`.
+4. Ein kanonischer Pool-Swap zahlt ausschließlich die Hook-Projektgebühr; ein Zap zahlt ausschließlich die Zap-Projektgebühr. Eine einzelne Transaktion darf nie beide mETF-Projektgebühren auslösen.
+5. Der kanonische mETF/native-ETH-v4-Pool verwendet exakt 0,30 % statische LP-Gebühr. Frontend und Quotes zeigen Projektgebühr, LP-/Underlying-Gebühren, Price Impact und Gas getrennt sowie als eine Gesamtkostenzahl.
+6. Ein unveränderter offizieller Zap-In-/Zap-Out-Roundtrip verliert allein durch die Projektgebühr `1 − 0,99² = 1,99 %`, bevor externe Kosten hinzukommen. Dies wird vor Transaktionen sichtbar ausgewiesen.
+7. Direkte ERC-20-Transfers sind gebührenfrei. Direkte In-kind-Vault-Interaktionen und fremde Pools können die Convenience-/Poolgebühr umgehen; deshalb wird nie behauptet, 1 % jedes weltweit möglichen Transfers zu vereinnahmen.
+8. Der FeeCollector führt keine Nutzerkonten. Nur die endgültig festgeschriebenen Adressen von ZapRouter, FeeHook und GenesisEscrow dürfen `recordProjectFee()` aufrufen und den monotonen Zähler `totalProjectFeesReceived` erhöhen. Direkte oder erzwungene ETH-Zahlungen können seine Balance, aber nie diesen Zähler erhöhen. Der Empfänger wird beim Deployment unveränderlich gesetzt. Eine permissionless `flush`-Funktion darf die gesamte vorhandene ETH-Balance nur an diesen Empfänger weiterleiten.
+9. Phase-0-Projektgebühren fließen vollständig an den unveränderlichen Fee-Empfänger und erhöhen weder Vault-Backing noch LP-Tiefe.
+
+## 3. Uniswap-v4-Hook
+
+Der Phase-0-Hook bleibt absichtlich klein und prüfbar. Der kanonische Pool-Key besteht aus mETF, nativer ETH, exakt 0,30 % statischer LP-Gebühr, Tick-Spacing 60 und genau diesem Hook. Der Hook lehnt jeden anderen Pool-Key sowie Exact-Output-Swaps ab. Er unterstützt ausschließlich Exact-Input und darf ausschließlich:
+
+1. die kanonische Pool-Initialisierung an die vorbereitete Launch-Sequenz binden,
+2. für ETH→mETF exakt 1 % des tatsächlichen Brutto-ETH-Inputs und für mETF→ETH exakt 1 % des tatsächlichen Brutto-ETH-Outputs über belegte v4-Return-Deltas abrechnen,
+3. Gebührenereignisse und einen eindeutigen kanonischen Pool-Identifier veröffentlichen,
+4. über exakt festgelegte `beforeSwap`-/`afterSwap`-Permissions ausschließlich mit dem unveränderlichen PoolManager abzurechnen und die verdiente native ETH direkt an den unveränderlichen FeeCollector auszuzahlen,
+5. über einen Circuit Breaker die aktuelle Projektgebühr ausschließlich monoton und irreversibel zu reduzieren. Null deaktiviert sie dauerhaft.
+
+Der Hook darf nicht:
+
+- den NAV berechnen,
+- Basket-Coins verwahren oder handeln,
+- die aktuelle Gebühr erhöhen oder eine frühere Reduktion rückgängig machen,
+- eine 99-%-Sniper-Steuer erheben,
+- Vault-Bestände verändern,
+- caller- oder adminbestimmte externe Ziele aufrufen; erlaubt sind ausschließlich die fest verdrahtete Abrechnung mit PoolManager und FeeCollector,
+- upgradebar sein.
+
+Der Circuit Breaker ist ein irreversibler Sicherheitsabbau: Er kann Nutzerkosten und Hook-Komplexität verringern, niemals neue Rechte oder höhere Gebühren aktivieren. Exact-Input- und Gebühren-Deltagleichungen sind ein separates Testnet- und Invariant-Gate; Exact-Output bleibt in Phase 0 ausdrücklich unsupported.
+
+## 4. Trust- und Admin-Modell
+
+1. METF, BasketVault, ZapRouter, FeeCollector, FeeHook, GenesisEscrow, LiquiditySeedEscrow und LiquidityLock sind nicht upgradebar und verwenden keine Proxies.
+2. Der Basket wird genau einmal gesetzt und danach technisch unveränderlich. Phase 0 hat keine Wochenrotation; der Scanner veröffentlicht nur Rankings und Warnungen.
+3. Nach Abzug der vorab ausgewiesenen Projektgebühr kann kein Admin und keine Dev-Wallet freie Vault-Assets, verbleibendes Nutzer-ETH oder fremde mETF entnehmen.
+4. Die unveränderliche Guardian-Rolle ist auf folgende Zustandsänderungen begrenzt:
+
+| Recht | Setzen | Lösen | Harte Grenze |
+|---|---|---|---|
+| alle neuen Mints pausieren | ja | ja | berührt Redeem nie |
+| Constituent quarantänisieren | ja | ja | pausiert **alle** neuen Mints; überspringt oder entfernt kein Leg |
+| Redeem pausieren | ja | vorzeitig aufheben | höchstens 24 Stunden, danach mindestens 7 Tage Cooldown/offen |
+| Hook-Projektgebühr senken | ja | nein | nur monoton bis 0 %, nie wieder erhöhbar |
+| Guardian endgültig aufgeben | ja | nein | deaktiviert alle verbleibenden Guardian-Rechte |
+
+5. Der Guardian darf Basket, Fee-Empfänger, Router-Adressen, Pool-Key, LP-Gebühr oder Projektgebührenobergrenze nicht ändern.
+6. Handelsrouten werden über ein einmaliges `finalizeRoutes()` eingefroren. Zuvor müssen exakt fünf Routen, die unveränderlichen Router-Codehashes und die Pool-Existenz geprüft sein; danach reverten sämtliche Route-Setter permanent. Fällt später eine Route aus, bleibt der direkte In-kind-Redeem der unveränderliche Notausgang, vorbehaltlich der begrenzten Pause und möglicher Deferred Claims.
+7. Der Founder verwendet keinen Multisig. Deshalb erhält die einzelne Hardware-Wallet nur die oben begrenzten Guardian-Rechte und niemals Custody- oder Upgrade-Rechte. Schlüsselverlust beseitigt die Sicherheitsfunktionen dauerhaft; Kompromittierung erlaubt begrenztes Mint-/Redeem-Griefing, aber keine Entnahme freier Vault-Assets. Dieses Single-Key-Risiko wird sichtbar akzeptiert.
+
+## 5. Vault-Mathematik und Sicherheit
+
+1. Folge-Mints verwenden den kleinsten proportionalen Eingang über alle fünf Legs. Überschüsse werden vollständig an den Einzahler zurückgegeben; es gibt keine stillen Donations.
+2. Redeems snapshotten vor Burn und Auszahlung `freeBalanceBefore_i` und `totalSupplyBeforeBurn`. Jedes Leg verwendet exakt `floor(freeBalanceBefore_i × burnShares / totalSupplyBeforeBurn)`. Anschließend werden Shares verbrannt und Assets beziehungsweise Claims gebucht. Reservierte Claims zählen nicht zur Deckung übriger Holder.
+3. Alle Multiplikationen/Divisionen verwenden geprüfte `mulDiv`-Rundungsrichtungen. Ein Mint darf niemals Shares für ein auf null abgerundetes Asset-Leg erhalten.
+4. Echte Virtual-Asset-/Virtual-Share-Offsets und ein ausreichend großer Bootstrap verhindern First-Depositor-, Donation- und Dust-Rounding-Angriffe. Virtuelle Werte sind reine Accounting-Größen und keine ERC-20-Supply. Für jedes Leg muss beim Bootstrap `virtualAsset_i / actualBalance_i ≤ 10⁻¹²` und `virtualShares / realSupply ≤ 10⁻¹²` gelten.
+5. Einzüge und Auszahlungen werden mit Balance-Deltas gemessen. Fee-on-transfer-, falsche Return-Data-, no-return-, rebase-, pause- und blacklist-Verhalten werden adversarial getestet.
+6. Ein fehlgeschlagenes Redeem-Leg verbrennt keinen Anspruch: Es wird exakt einmal als reservierter Claim verbucht. Auszahlung plus Doppel-Claim muss technisch unmöglich sein.
+7. Scheitert der ETH-Verkauf eines Legs, bleibt der Nutzeranspruch in diesem Coin separat abholbar; die anderen Legs dürfen nicht verloren gehen.
+
+## 6. Genesis
+
+Die State Machine ist vollständig geschlossen:
+
+| Zustand | Erlaubte Aktion | Übergang |
+|---|---|---|
+| `Configured` | nur Deployment-Konfiguration; keine Einzahlungen | `open()` durch Deployer, nachdem Codehashes/Routen geprüft sind |
+| `Open` | einzahlen und vollständig in ETH zurückziehen | nach 72 Stunden: unter `minRaise` → `Refund`, sonst permissionless `commit()` → `Committed` |
+| `Committed` | keine Nutzerabzüge; Tranche-Parameter festschreiben | erste gültige Tranche → `Executing` |
+| `Executing` | gedeckelte Basket-Käufe | gesamte Netto-Ausführung erfolgreich → Vault-Bootstrap → `LiquidityPending`; Deadline → `Refund` |
+| `LiquidityPending` | vorfinanzierten Founder-Pool seeden und NFT sperren | Seed + Lock verifiziert → Fee-Freigabe → `Finalized`; Deadline → `Recovery` |
+| `Finalized` | mETF pro rata claimen | terminal |
+| `Refund` | sechs unabhängige Pull-Claims abrufen | terminal |
+| `Recovery` | mETF plus reservierte Genesis-Fee pro rata claimen; Founder-Seed zurückholen | terminal |
+
+1. `open()` ist einmalig und startet das 72-Stunden-Fenster erst nach vollständiger Source-/Codehash-/Rollen-/Routenprüfung. Die Ausführungsdeadline endet sieben Tage nach Fensterschluss. `open()` revertiert, wenn `maxRaise < minRaise`, das Kapazitätsreceipt älter als eine Stunde ist oder der LiquiditySeedEscrow nicht mindestens das vollständige gültige Founder-Budget hält.
+2. `minRaise = max(1 ETH, 10 × minExecutableTranche)`. `minExecutableTranche` ist die kleinste Gesamtsumme, bei der jedes 20-%-Leg einen nicht-null Output erzeugt und die simulierten Gas-, Projekt-, DEX- und Price-Impact-Kosten zusammen höchstens 5 % betragen. Unter `minRaise` erfolgt vollständiger ETH-Refund.
+3. `perWalletCap = min(0,5 ETH, 10 % von maxRaise)`. Dies begrenzt nur einzelne Adressen und wird nicht als Sybil-Schutz beworben.
+4. Die 1-%-Genesis-Projektgebühr wird exakt einmal berechnet und bis zum erfolgreichen Zustand `Finalized` im Escrow reserviert. Weder Teil-Ausführung noch Vault-Bootstrap allein verdient oder überweist sie. Bei `Refund` oder `Recovery` wird die reservierte Gebühr pro rata an Teilnehmer zurückgegeben. Ein ausschließlich vom festgeschriebenen GenesisEscrow aufrufbarer Basket-Execution-Entry-Point des ZapRouters kauft Coins an den Escrow, mintet noch keine mETF und erhebt keine zweite Zap-Gebühr.
+5. Jede Tranche beträgt höchstens 10 % und – außer dem letzten Rest – mindestens 5 % des Netto-Ausführungsbudgets. Zwischen zwei Tranchen liegen mindestens 12 Minuten; zwischen erster und letzter Tranche mindestens zwei Stunden. Jedes Leg erhält exakt 20 % der Tranche.
+6. Beim permissionless `commit()` berechnet der Contract für jedes Leg eine unveränderliche `referenceRate_i` aus dem routespezifischen, blockgepinnten 30-Minuten-TWAP, der am Fensterschluss endet. V3 nutzt `observe`; V2 nutzt kumulative Preise und einen permissionless Pflicht-Checkpoint mindestens 30 Minuten vor Fensterschluss. Fehlt eine gültige Observation, wechselt Genesis zu `Refund`. Zusätzlich muss ein neues Kapazitäts- und Founder-Budget-Receipt EIP-712-signiert durch den unveränderlichen Capacity-Signer vorliegen. Signiert werden mindestens Chain-ID, GenesisEscrow-Adresse, Routenhash, Snapshot-Block/-Zeit, Cap, Founder-Notional, Ablaufzeit und Nonce. `commit()` darf permissionless relayed werden, akzeptiert aber nur eine gültige, unbenutzte, höchstens eine Stunde alte Signatur. Das Cap darf das immutable `maxRaise` nur senken und muss mindestens `minRaise` betragen. `totalCommittedETH` darf das Cap nicht übersteigen und der LiquiditySeedEscrow muss mindestens das signierte Founder-Budget halten. Andernfalls folgt `Refund`.
+7. Für jede Tranche committed der automatisierte Non-Custody-Keeper einen Hash aus Betrag und fünf `minOut`-Werten. Ausführung ist nach 50 und vor 1.200 Blöcken möglich. Läuft ein Commit ab, darf jeder ihn löschen; der Keeper darf denselben verbleibenden Betrag neu committen. Der 12-Minuten-Cooldown zählt nur erfolgreiche Tranchen. Für jedes Leg und jede Tranche muss `minOut_i ≥ floor(ethLegAmount × referenceRate_i × 97 / 100)` gelten; die Referenz ratcheted niemals nach unten. Unterschreitet der Markt diese absolute Grenze bis zur Deadline, endet Genesis in `Refund`. Der Keeper-Hot-Key kann ausschließlich committen/ausführen und weder Empfänger, Splits, Routen noch Assets kontrollieren; zehn aufeinanderfolgende Testnet-Tranchen sind ein Launch-Gate.
+8. Scheitert ein Leg an seinem Minimum, revertiert nur die gesamte atomare Tranche. Wird die Deadline erreicht, wechselt der Escrow permissionless zu `Refund`; ein Voll-ETH-Refund nach Teilkäufen wird nicht versprochen.
+9. `userCommittedETH` ist die endgültige Einzahlung eines Nutzers nach allen Abzügen durch eigene Withdrawals, aber vor Projektgebühr; `totalCommittedETH` ist deren Summe. In `Refund` besitzt jeder Teilnehmer sechs separat berechnete Pull-Claims: Rest-ETH und fünf tatsächliche Escrow-Balance-Anteile, jeweils `floor(assetBalanceAtRefund × userCommittedETH / totalCommittedETH)`. Claims werden vor Interaktionen verbucht, sind einzeln abrufbar und blockieren einander nicht. Fehlgeschlagene Token-Auszahlungen bleiben offen; es gibt keine Push-Schleife über Teilnehmer.
+10. Nach vollständiger Ausführung bootstrappt ausschließlich die vorab per CREATE2 festgeschriebene GenesisEscrow-Adresse den Vault einmalig. Die Berechtigung erlischt atomar nach dem ersten erfolgreichen Bootstrap; das Deployment-Receipt belegt die Adressableitung und Reihenfolge.
+11. METF verwendet 18 Decimals. Nach Bootstrap beträgt die reale ERC-20-`totalSupply` exakt `1.000.000.000 × 10¹⁸`. Davon gehen exakt 1.000.000 Base Units, also 10⁻¹² mETF, an den unveränderlichen LiquidityLock; der Rest ist `distributableSupply`. Nutzeranspruch ist `floor(distributableSupply × userCommittedETH / totalCommittedETH)`; sämtlicher Verteilungsdust geht ebenfalls unwiderruflich an den LiquidityLock. Virtual Shares gehören nicht zur ERC-20-Supply. Es gibt keinen unbesicherten Team-Premine.
+12. Erst nachdem der LiquiditySeedEscrow den kanonischen Pool erfolgreich geseedet und das Position-NFT im LiquidityLock verifiziert hat, wechselt Genesis zu `Finalized`, gibt die reservierte 1-%-Fee frei und erlaubt mETF-Claims. Scheitert dies bis zur Deadline, folgt `Recovery`: Nutzer claimen ihre gedeckten mETF plus ihren Anteil der reservierten Fee; der Founder kann ausschließlich sein getrenntes Seed-Kapital zurückholen. Das Projekt gilt dann als nicht gelauncht, der In-kind-Redeem bleibt jedoch verfügbar.
+13. Für jedes Leg `i` wird per sequentieller, stateful Fork-Simulation die größte zulässige Netto-Gesamtraise `C_i` bestimmt. Dabei dürfen jede einzelne Tranche und die gesamte simulierte Launch-Nachfrage aus Genesis **plus Founder-LP-Mint** jeweils höchstens 2 % modellierten Price Impact erzeugen; die gesamte 20-%-Leg-Allokation darf höchstens 10 % der routespezifischen, in ETH bewerteten 24-Stunden-TWAL-Kapazität ausmachen. `maxRaise = min_i(C_i) / 0,99`. Snapshot-Block, Routen, Quote-Formel und Founder-LP-Notional stehen im Receipt; es verfällt nach einer Stunde und wird vor `commit()` zwingend neu erzeugt.
+
+## 7. Start-Liquidität
+
+1. Vault-Backing und Pool-ETH werden nie doppelt gezählt. Das mETF im Pool ist durch den Vault gedeckt; die native ETH-Seite ist separates Launch-Kapital.
+2. Vor `open()` zahlt der Founder das vollständige Budget ausschließlich in den LiquiditySeedEscrow ein. Nach Vault-Bootstrap führt dessen permissionless `seedAndLockAndFinalize()` in **einer atomaren Transaktion** aus: festgeschriebenen ETH-Anteil projektgebührenfrei in einen zusätzlichen proportionalen Korb minten, gedeckte mETF mit festgeschriebenem restlichem ETH als Position bereitstellen, PositionManager-NFT an LiquidityLock übertragen, Lock-Eigentum prüfen und Genesis auf `Finalized` schalten. Jeder Fehler revertiert die gesamte Transaktion, sodass Founder-Seedkapital im Escrow recovery-fähig bleibt. Die Gebührenbefreiung gilt nur für diesen unwiderruflich gelockten Seed und erzeugt keinen liquiden Founder-Vorteil. Der Escrow kann nie Nutzerassets empfangen oder Ziele ändern.
+3. Der Initialpreis basiert auf einem blockgepinnten indikativen NAV mit veröffentlichten Preisquellen; zusätzlich werden ausführbare Basket-/Liquidationsquotes für die Referenzgrößen veröffentlicht. Der Initialpreis ist keine Ausführungsgarantie.
+4. Gelockt wird das konkrete Uniswap-v4-PositionManager-NFT einer Full-Range-Startposition. Es wird unwiderruflich an einen nicht-upgradebaren LiquidityLock ohne Entnahme-, Collect-, Approval- oder beliebige Call-Funktion übertragen. Es gibt keinen LP-Rug-Key; Gebühren dieser Startposition bleiben dauerhaft unabrufbar. Versehentlich an den Lock gesendete Assets sind ebenfalls unrettbar.
+5. Das Liquiditätsgate simuliert Käufe und Verkäufe von 0,01, 0,025 und 0,05 ETH sowie per Binärsuche die größte empfohlene Launch-Order. Jede veröffentlichte Größe muss außerhalb der ausgewiesenen 1-%-Projekt- und 0,30-%-LP-Gebühr höchstens 2 % Price Impact haben. Der Launch erfordert mindestens 0,05 ETH als größte empfohlene Order.
+6. Das Founder-Budget wird aus der gesamten simulierten Kurve mit 25 % Sicherheitsmarge berechnet und getrennt ausgewiesen als zusätzlicher proportionaler Fünf-Coin-Korb, LP-ETH und Gasreserve. Snapshot und Budget verfallen nach einer Stunde und werden unmittelbar vor `open`, vor `commit` und vor der Founder-Mainnet-Signatur neu berechnet.
+7. Das Receipt weist Genesis-Supply, zusätzlichen gedeckten LP-Mint, endgültige Launch-Supply, im Lock gehaltene mETF und jeden liquiden Founder-mETF-Bestand getrennt aus. Liquide unbesicherte Founder-mETF sind unmöglich.
+8. In `Refund` oder `Recovery` kann nur der festgeschriebene Founder sein ungenutztes Seed-Kapital zurückholen. In `Finalized` besitzt niemand einen Rückholpfad. Der LiquidityLock verhindert LP-Rugging, garantiert aber weder Tiefe, Preis noch die dauerhafte Verfügbarkeit beider Poolseiten. Reicht das Founder-Kapital für das Gate nicht, bleibt Mainnet blockiert.
+
+## 8. Nutzeroberfläche und Offenlegung
+
+Die Oberfläche besitzt drei klar getrennte Aktionen: **mETF kaufen** (Pool oder Mint), **mETF gegen ETH verkaufen** (Pool oder Zap-Out) und **fünf Coins direkt entnehmen** (In-kind-Notausgang). Vor jeder Transaktion zeigt die Website:
+
+- gewählte Route und deren Ausfallverhalten,
+- erwarteten Output und den contractseitig gesetzten Mindestoutput beziehungsweise Maximalinput; der Quote selbst ist bis zur Ausführung nicht garantiert,
+- aktuelle Coin-Mengen pro mETF,
+- Startgewicht und aktuell driftendes Wertgewicht jedes Coins,
+- indikativen Bewertungs-NAV mit Quelle, Block und Zeitstempel,
+- mETF/ETH-Marktpreis und Premium/Discount,
+- geschätzten ausführbaren ETH-Exit für die konkrete Größe,
+- Projekt-, LP-, Underlying-, Price-Impact- und Gas-Kosten,
+- Pausen, Quarantänen und offene Deferred Claims.
+
+Die Genesis-Ansicht zeigt ohne Umdeutung `Configured`, `Open`, `Committed`, `Executing`, `LiquidityPending`, `Finalized`, `Refund` oder `Recovery`, verbleibende Zeit, ausgeführte Tranchen und den konkreten ETH-/Coin-/mETF-Anspruch des verbundenen Nutzers. Falsche Chain, getrennte Wallet, RPC-Ausfall und stale Daten erhalten eigene blockierende Zustände.
+
+Die angezeigten Werte sind eindeutig definiert:
+
+- **On-chain-Korbanspruch:** fünf exakte freie Vault-Mengen pro mETF.
+- **Indikativer NAV:** Summe aus Korbanspruch × blockgepinnter Bewertungspreis; kein garantierter Exitwert.
+- **Ausführbarer ETH-Exit:** aktueller Größenquote nach Underlying-Fees und Price Impact, vor beziehungsweise nach Projektgebühr klar markiert.
+- **Poolmarktpreis:** tatsächlicher Quote des kanonischen Pools für dieselbe Referenzgröße.
+- **Premium/Discount:** `Poolmarktpreis / indikativer NAV − 1`.
+- **Quote-Gültigkeit:** höchstens 15 Sekunden und 200 Chain-Blöcke, je nachdem was zuerst eintritt; danach muss neu quotiert werden. Fehlende oder stale Preise deaktivieren die Transaktion statt Fallback-Zahlen als live auszugeben.
+
+Verbotene Aussagen sind insbesondere „garantierter Preisboden“, „jederzeit ohne Abschlag“, „immer 20 %“, „jede Transaktion zahlt uns 1 %“, „auditiert“ und „kein Smart-Contract-Risiko“. `UNAUDITED` bleibt dauerhaft im Header und erscheint erneut in der Pre-Transaction-Bestätigung. Sichtbar sind acht Projektverträge, fünf Basket-Tokenadressen, der kanonische Pool-Key, Source-Verification-Links und das vollständige Risiko-/Gebührenmodell.
+
+Die permanente Risikoanzeige erklärt zusätzlich:
+
+- In-kind-Redeem garantiert Mengenansprüche, keinen ETH-Wert. Frühe Verkäufer können bessere Underlying-Ausführung erhalten; spätere Exits treffen bereits bewegte Pools.
+- Arbitrage-Redemptions können indikativen NAV und Poolpreis reflexiv drücken.
+- Ein nicht transferierbarer Constituent kann einen Deferred Claim erzeugen; ein nicht handelbarer Constituent kann den ETH-Zap blockieren.
+- Ein 10×-Gewinner kann den ursprünglich gleichgewichteten Korb dominieren, weil Phase 0 nicht rebalanced.
+- Single-Key-Guardian, fehlender externer Audit und fremde Token-/Sequencer-/RPC-Risiken bleiben bestehen.
+- Die Projektgebühr ist Dev-Umsatz und keine Holder-Akkretion.
+
+## 9. Open Source und reproduzierbare Auslieferung
+
+1. Der Release verwendet die MIT-Lizenz. Alle produktiven Contracts, Tests, Deployment-Skripte, Scanner-Regeln, Website-Dateien und Deployment-Receipts werden öffentlich versioniert.
+2. Foundry-Abhängigkeiten werden als commit-gepinnte Git-Submodule plus maschinenlesbares Lock-Manifest eingecheckt und in einem Clean Clone reproduzierbar.
+3. Ein einziger Befehl `./scripts/verify-release.sh` führt Format, Build, Unit/Fuzz/Invariant, Fork-Gates, Scanner-Checks, Website-Checks und Manifest-Validierung aus. Derselbe Befehl läuft in öffentlicher CI.
+4. Jeder Kandidat erhält einen signierten Release-Tag `v1.0.0-rc.N`. Evidence liegt unter `release/evidence/<chainId>/<gitCommit>/`; ein maschinenlesbares Manifest enthält Toolversionen, Dependency-Commits und Hashes aller Evidence-Dateien.
+5. Deployment-Receipts enthalten Chain-ID, Git-Commit, Compiler/EVM-Einstellungen, Constructor-Argumente, Contract-Codehashes, Tx-Hashes, Deployer/Keeper/Guardian/Fee-Empfänger, Pool-Key und Source-Verification-Links.
+6. Der Scanner darf Phase 0 nie automatisch rotieren. Er kann nur Warnungen auslösen und über eine explizite begrenzte Guardian-Transaktion sämtliche neuen Mints pausieren; er besitzt selbst keinen Schlüssel.
+7. Website und Dokumentation werden vollständig an die tatsächlich deployte Semantik angepasst; alte Majors-, Rotation-, 100-%-Backing- und Always-Redeem-Copy wird entfernt.
+
+## 10. Founder Input Manifest
+
+Vor Mainnet wird ein maschinenlesbares und vom Founder bestätigtes Manifest erzeugt. Es enthält:
+
+| Eingabe | Regel |
+|---|---|
+| Deployer | Hardware-Wallet; verliert nach Finalisierung sämtliche Setup-Rechte |
+| Genesis-Keeper | separater Hot-Key; darf nur Tranche-Hashes committen und gedeckelte Tranchen auslösen; besitzt keine Custody |
+| Capacity-Signer | unveränderliche Hardware-Wallet; signiert ausschließlich öffentliche EIP-712-Capacity-Receipts und kann keine Assets bewegen |
+| Guardian | einzelne Hardware-Wallet ohne Custody; Single-Key-Risiko ausdrücklich akzeptiert |
+| Fee-Empfänger | vom Guardian getrennte öffentliche Adresse; unveränderlich |
+| Fee-Begünstigter | vom Founder benannte natürliche oder juristische Person; deckungsgleich mit öffentlicher Gebühren-/Steuerdokumentation |
+| Founder-Kapital | vor `open()` vollständig im LiquiditySeedEscrow hinterlegter Betrag für proportionalen LP-Korb und LP-ETH, plus getrennte Gasreserve gemäß gültigem Budget-Receipt |
+| Launch-Zeit | UTC-Zeitpunkt für `open` und separater UTC-Zeitpunkt für Mainnet-Go |
+| GitHub/Release | öffentliches Repository, signierter Release-Tag und MIT-Lizenz |
+| Domain/Hosting | öffentliches Produktionsziel und DNS-Verantwortlicher |
+| Monitoring | Alarmkanal, Founder als verantwortliche Person, Reaktionsziel 15 Minuten |
+| Distribution | vom Founder festgelegte Zielregionen und öffentliche Disclaimer |
+| Risikoakzeptanz | signierte Akzeptanz von `UNAUDITED`, keinem Multisig, Single-Key, Gebühren, Rest-Risiken und separatem Mainnet-Go |
+
+Private Keys, Seed Phrases und Passwörter sind niemals Teil des Manifests oder der Repo-Artefakte.
+
+## 11. Verifikation und Launch-Gate
+
+Vor dem Founder-Go müssen alle folgenden Gates grün sein:
+
+1. `forge fmt --check`, Static Analysis, Clean-Clone-Build und alle Unit-Tests sind grün. Sicherheitsrelevante Fuzz-Tests laufen mit mindestens 10.000 Cases.
+2. Invariants laufen mit mindestens 500 Runs und Tiefe 128. Ghost-Counter belegen in jedem erfolgreichen Gesamtlauf mindestens einen Bootstrap, Mint, Redeem, Deferred Claim, Claim-Auszahlung, Projektgebühreneinzug und Fee-Flush; `totalSupply > 0`. Ein Run ohne diese Aktionen gilt als vakant und schlägt fehl.
+3. Fünf reale, blockgepinnte Mainnet-Fork-Roundtrips belegen Kauf und Verkauf jedes Basket-Coins. Separate lokale adversariale Suiten testen Fee-on-transfer, malformed/no return, Rebase, Blacklist, Donation, Pool-Ausfall und bösartige Callback-Semantik.
+4. Belegte Tests decken Bootstrap, CREATE2-Berechtigung, sämtliche Genesis-Zustände, Abbruch nach Teil-Ausführung, Rundung, Claims, Gebühren ohne Doppelbelastung, monotone Fee-Reduktion, Route-Finalisierung und PositionManager-NFT-Lock ab.
+5. Ein frisches vollständiges Testnet-Deployment umfasst Token, Vault, Router, Hook, FeeCollector, GenesisEscrow, LiquiditySeedEscrow und LiquidityLock sowie kontrollierte v2/v3-Mock-Routen. Alle Sources sind verifiziert und eine vollständige Test-Genesis, ein Pool-Seed und LP-Lock wurden ausgeführt.
+6. Browser-QA umfasst Desktop 1440 px, Mobile 390 px, falsche Chain, Wallet getrennt/verbunden, stale/fehlende Quotes, alle drei Nutzeraktionen, sämtliche Genesis-Zustände, Pause, Quarantäne, Teil-Claim und Refund. Es gibt keine unerwarteten Console-Fehler.
+7. Scanner und Watchdog verwenden feste Snapshot-Blöcke, deduplizierte/auflösbare Alerts und einen einminütigen Heartbeat; nach drei verpassten Heartbeats wird alarmiert. Für jeden Basket-Coin existiert ein reproduzierbares Admission-Receipt.
+8. Ein interner Mehrfach-Security-Review dokumentiert alle Rest-Risiken; keine **bekannte ungelöste** kritische oder hohe Finding bleibt. Es wird kein externer Audit behauptet oder vorausgesetzt; dies ist die ausdrückliche Founder-Entscheidung.
+9. Das Mainnet-Runbook listet für jede Transaktion Command, erwarteten Output, Evidence-Datei, Verantwortlichen, Signaturart und Abbruchkriterium. Reihenfolge: deployen → Basket/CREATE2-Bootstrap-Rechte setzen → Routen prüfen/finalisieren → Hook/Pool-Key prüfen → Escrows konfigurieren → **alle Sources verifizieren** → Codehash/Rollen/Fee-Empfänger/Parameter prüfen → Founder-Budget im LiquiditySeedEscrow hinterlegen → erst dann `open()` → Genesis ausführen → Vault bootstrappen → atomar `seedAndLockAndFinalize()` ausführen → alle Source-/Codehash-/Rollen-/Balance-Prüfungen wiederholen.
+10. Alle marktständischen Fork-/Quote-/Budget-Gates werden unmittelbar vor der Founder-Signatur live wiederholt und verfallen bei abweichendem Snapshot oder nach einer Stunde.
+11. Kein Mainnet-Broadcast, kein echtes Geld und keine irreversible externe Aktion durch Codex. Der Founder prüft das finale Evidence-Paket, gibt separat Go und signiert selbst.
+
+## 12. Nicht Teil von Phase 0
+
+- wöchentliche oder automatische Rotation,
+- NAV-abhängige Gebühren oder Buybacks,
+- Proxies oder Upgrades,
+- beliebige Admin-Calls,
+- Transfer-Tax auf normale mETF-Transfers,
+- Partnerschaften, Market Maker oder Multisig,
+- Versprechen einer regulatorischen Einordnung,
+- automatische Verwendung der Dev-Gebühren für Vault oder LP.
+
+## 13. Definition von „launch-ready“
+
+„Launch-ready“ bedeutet ausschließlich: technisch und evidenzseitig bereit für eine separate Founder-Risikoentscheidung. Es bedeutet ausdrücklich nicht „sicher“, „auditiert“ oder „regulatorisch freigegeben“. Dieser Zustand ist erst erreicht, wenn ein Dritter aus einem Clean Clone alle Artefakte bauen und prüfen kann, das komplette Produkt auf Testnet nachspielen kann, keine bekannte ungelöste kritische oder hohe technische Finding verbleibt, sämtliche öffentliche Aussagen der deployten Semantik entsprechen und nur noch die im Founder Input Manifest genannten Werte sowie die finalen Mainnet-Signaturen fehlen.
