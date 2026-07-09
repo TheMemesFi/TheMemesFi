@@ -50,9 +50,15 @@ contract BasketVault is ReentrancyGuard, Ownable {
     bool public mintPaused;
     /// @notice Not-Aus für den Ausstieg: NUR zeitlich begrenzt (Exploit-Reaktion) und läuft
     ///         automatisch ab. Konstruktionsziel: Der Betreiber kann Nutzer nie dauerhaft
-    ///         von ihrem Geld trennen — jede Redeem-Pause endet von selbst.
+    ///         von ihrem Geld trennen — jede Redeem-Pause endet von selbst, UND zwischen
+    ///         zwei Pausen liegt ein garantiertes offenes Fenster (Pausen sind nicht
+    ///         verkettbar). Maximale zusammenhängende Sperre daher wirklich MAX_REDEEM_PAUSE.
     uint64 public redeemPausedUntil;
+    /// @notice Frühester Zeitpunkt, ab dem eine NEUE Redeem-Pause gesetzt werden darf.
+    ///         Nach jeder Pause = Pausenende + REDEEM_OPEN_WINDOW (Ausstieg muss offen sein).
+    uint64 public redeemPauseCooldownEnd;
     uint64 public constant MAX_REDEEM_PAUSE = 7 days;
+    uint64 public constant REDEEM_OPEN_WINDOW = 7 days;
 
     /// @notice Für einen fehlgeschlagenen Redeem-Transfer gutgeschriebener Anspruch: user => token => Menge.
     mapping(address => mapping(address => uint256)) public claimable;
@@ -124,6 +130,11 @@ contract BasketVault is ReentrancyGuard, Ownable {
         uint256[] memory received = new uint256[](n);
 
         if (supply == 0) {
+            // Bootstrap NUR durch den Owner (Multisig): verhindert, dass ein Angreifer
+            // im Zeitfenster vor dem Launch den Vault mit manipulierten Start-Ratios
+            // seedet (First-Depositor-/Inflation-Angriff). Der Launch-Ablauf bootstrappt
+            // über den Owner, danach minten Router/Escrow ganz normal.
+            require(msg.sender == owner(), "bootstrap: owner only");
             // Bootstrap: kompletten angebotenen Korb als Startbestand einziehen.
             for (uint256 i; i < n; ++i) {
                 if (quarantined[tokens[i]]) revert Paused();
@@ -194,13 +205,14 @@ contract BasketVault is ReentrancyGuard, Ownable {
             if (amount == 0) continue;
 
             // Versuch, den Coin auszuzahlen; bei Fehlschlag als Anspruch parken.
-            try IERC20(t).transfer(to, amount) returns (bool ok) {
-                if (ok) {
-                    sent[i] = amount;
-                } else {
-                    _defer(to, t, amount);
-                }
-            } catch {
+            // Low-Level-Call statt try/catch: fängt sowohl revert (eingefroren) als auch
+            // Token OHNE Rückgabewert (USDT-Style) korrekt — ein try mit `returns (bool)`
+            // würde bei fehlenden Rückgabedaten selbst reverten und NICHT im catch landen.
+            (bool success, bytes memory ret) =
+                t.call(abi.encodeWithSelector(IERC20.transfer.selector, to, amount));
+            if (success && (ret.length == 0 || abi.decode(ret, (bool)))) {
+                sent[i] = amount;
+            } else {
                 _defer(to, t, amount);
             }
         }
@@ -233,11 +245,22 @@ contract BasketVault is ReentrancyGuard, Ownable {
     }
 
     /// @notice Pausiert den Ausstieg für maximal 7 Tage (Notfall bei aktivem Exploit).
-    ///         Läuft automatisch ab; `pauseRedeem(0)` hebt sofort auf. Jede Nutzung ist
-    ///         on-chain sichtbar — Dauerblockade ist konstruktiv unmöglich.
+    ///         Nicht verkettbar: eine neue Pause darf erst nach dem garantierten offenen
+    ///         Fenster (REDEEM_OPEN_WINDOW) gesetzt werden, und eine laufende Pause kann
+    ///         nicht verlängert werden. Dadurch ist die maximale zusammenhängende Sperre
+    ///         wirklich 7 Tage — der Betreiber kann Nutzer konstruktiv nie dauerhaft
+    ///         aussperren. `pauseRedeem(0)` hebt sofort auf.
     function pauseRedeem(uint64 duration) external onlyOwner {
         require(duration <= MAX_REDEEM_PAUSE, "too long");
-        redeemPausedUntil = uint64(block.timestamp) + duration;
+        if (duration > 0) {
+            // Nicht verlängern (aktive Pause) und nicht verketten (offenes Fenster muss durch sein).
+            require(block.timestamp >= redeemPausedUntil, "active");
+            require(block.timestamp >= redeemPauseCooldownEnd, "cooldown");
+            redeemPausedUntil = uint64(block.timestamp) + duration;
+            redeemPauseCooldownEnd = redeemPausedUntil + REDEEM_OPEN_WINDOW;
+        } else {
+            redeemPausedUntil = uint64(block.timestamp); // sofort aufheben
+        }
         emit RedeemPaused(redeemPausedUntil);
     }
 
