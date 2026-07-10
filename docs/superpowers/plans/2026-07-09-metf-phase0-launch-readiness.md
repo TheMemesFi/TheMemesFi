@@ -688,6 +688,13 @@ feat: calculate bounded genesis and lp capacity
 
 ### Task 14: Make watchdog incidents operational
 
+Completed with a detection-only, exact-route watchdog: incident identity and
+generation are stable across repeat/recovery/recurrence; one flock-guarded,
+atomically replaced runtime file prevents `loop`/`health` lost updates; a
+separate monotonic thread emits the fixed minute heartbeat; unsupported or
+unknown route/honeypot results and excessive structured roundtrip loss alert
+fail-closed. The focused Python 3.9 suite passes 17/17 after independent review.
+
 **Files:**
 - Replace: scanner/watch.py
 - Create: scanner/metf/incidents.py
@@ -699,19 +706,19 @@ feat: calculate bounded genesis and lp capacity
 - Produces stable incidentId, openedAt, lastSeenAt, resolvedAt, severity, gate, token, route and evidence hash.
 - Produces one heartbeat per minute; three missed heartbeats are alertable.
 
-- [ ] **Step 1: Write incident lifecycle tests**
+- [x] **Step 1: Write incident lifecycle tests**
 
 Repeated identical failures update one incident; recovery resolves it; recurrence opens a new generation. Unknown route health, unknown honeypot result and high roundtrip loss all alert.
 
-- [ ] **Step 2: Write heartbeat failures**
+- [x] **Step 2: Write heartbeat failures**
 
 Three consecutive missing intervals create one critical heartbeat incident. A restored interval resolves it. Loop exceptions make the health command non-zero.
 
-- [ ] **Step 3: Implement detection-only watchdog**
+- [x] **Step 3: Implement detection-only watchdog**
 
 No key or transaction code is accepted. The emitted suggested action may name pauseMints, but only the human Guardian can submit it.
 
-- [ ] **Step 4: Run and commit**
+- [x] **Step 4: Run and commit**
 
 ~~~bash
 python3 -m unittest scanner.tests.test_watchdog -v

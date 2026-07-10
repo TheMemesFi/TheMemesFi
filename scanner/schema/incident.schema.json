@@ -1,0 +1,39 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://meme-etf.example/schema/incident.schema.json",
+  "title": "mETF watchdog incident",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "incidentId",
+    "fingerprint",
+    "generation",
+    "openedAt",
+    "lastSeenAt",
+    "resolvedAt",
+    "severity",
+    "gate",
+    "token",
+    "route",
+    "evidenceHash",
+    "detail",
+    "occurrences",
+    "suggestedAction"
+  ],
+  "properties": {
+    "incidentId": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "fingerprint": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "generation": {"type": "integer", "minimum": 1},
+    "openedAt": {"type": "string", "format": "date-time"},
+    "lastSeenAt": {"type": "string", "format": "date-time"},
+    "resolvedAt": {"type": ["string", "null"], "format": "date-time"},
+    "severity": {"enum": ["info", "warning", "critical"]},
+    "gate": {"type": "string", "minLength": 1},
+    "token": {"type": "string"},
+    "route": {"type": "string"},
+    "evidenceHash": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "detail": {"type": "string", "minLength": 1},
+    "occurrences": {"type": "integer", "minimum": 1},
+    "suggestedAction": {"type": "string", "minLength": 1}
+  }
+}
