@@ -586,28 +586,30 @@ feat: deploy deterministic eight-contract system
 **Interfaces:**
 - Produces one route record per constituent with snapshotBlock, snapshotBlockHash, venue, router, pool, fee/path, token codehash and roundtrip evidence.
 
-- [ ] **Step 1: Discover and freeze current routes**
+- [x] **Step 1: Discover and freeze current routes**
 
 At one explicit Mainnet block, independently verify token address, decimals, codehash, v2/v3 venue, pool and router for all five coins. Record sources and on-chain call evidence.
 
-- [ ] **Step 2: Run one exact roundtrip per coin**
+- [x] **Step 2: Run one exact roundtrip per coin**
 
 Each fork test buys with native ETH, transfers the token through a second address, approves, sells and records actual ETH returned. Unknown, honeypot-like or broken legs fail rather than skip.
 
-- [ ] **Step 3: Enforce pinned forks**
+- [x] **Step 3: Enforce pinned forks**
 
 ~~~bash
 cd contracts
-RUN_FORK=true forge test --match-contract BasketRoutesForkTest -vv
+FOUNDRY_PROFILE=routes_fork RUN_FORK=true forge test --force --match-contract BasketRoutesForkTest -vv
 ~~~
 
 Expected: five named passing tests and zero skip.
 
-- [ ] **Step 4: Commit**
+- [x] **Step 4: Commit**
 
 ~~~text
 test: pin five basket route roundtrips
 ~~~
+
+Closed 10 July 2026: 5/5 named block-pinned roundtrips passed with zero failures and zero skips. The gate binds token codehash/decimals/supply, pool facts and every documented v2/v3/v4 infrastructure codehash. Independent re-review approved the evidence. `config/chains/4663.json` intentionally remains a pre-deployment route-candidate manifest: Task 10 must derive the ZapRouter-domain-bound `routeHash` from the real deployment graph before Task 12 can issue an admission receipt.
 
 ### Task 12: Make scanner admissions reproducible and fail-closed
 

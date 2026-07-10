@@ -1,0 +1,87 @@
+{
+  "schemaVersion": 1,
+  "chainId": 4663,
+  "snapshotBlock": 5782662,
+  "snapshotBlockHash": "0xefb5235a3755699a919912888cf1541461fe131079ccdbc722e9bb5ac3cbdf52",
+  "snapshotTimestampUtc": "2026-07-10T04:12:42Z",
+  "nativeInputWei": "10000000000000000",
+  "weth": "0x0bd7d308f8e1639fab988df18a8011f41eacad73",
+  "testCommand": "FOUNDRY_PROFILE=routes_fork RUN_FORK=true forge test --force --match-contract BasketRoutesForkTest -vv",
+  "result": {
+    "passed": 5,
+    "failed": 0,
+    "skipped": 0
+  },
+  "routes": [
+    {
+      "index": 0,
+      "symbol": "CASHCAT",
+      "token": "0x020bfc650a365f8bb26819deaabf3e21291018b4",
+      "tokenCodehash": "0x725781ccca82a0bf9b1f8920b2fe58ea1e4facf46d0db9f50226d6409de890fe",
+      "venue": "v3",
+      "router": "0xcaf681a66d020601342297493863e78c959e5cb2",
+      "pool": "0xa70fc67c9f69da90b63a0e4c05d229954574e313",
+      "poolCodehash": "0xf54b18fdd4021731542b67112c0f0e745ca7ed610df17dae69a13b06dddf92f8",
+      "fee": 10000,
+      "wethOutputWei": "9801000231403938",
+      "lossBps": 198,
+      "secondAddressTransfer": true
+    },
+    {
+      "index": 1,
+      "symbol": "DIH",
+      "token": "0x17bb0c898254406b1ea2e8e99b0c263e26c9e4a4",
+      "tokenCodehash": "0xb545320cf7879a16b93d9c367a381d13e23be9d13d13972a109a3c03a880122e",
+      "venue": "v3",
+      "router": "0xcaf681a66d020601342297493863e78c959e5cb2",
+      "pool": "0x21c37681013d088789c6aed0c0a665cc7b7c1bfb",
+      "poolCodehash": "0xee5880e0485c109dc1c072e9af9b8e2a2404a3bdf3c8662e47cb40c06cb64e9c",
+      "fee": 10000,
+      "wethOutputWei": "9801007940741889",
+      "lossBps": 198,
+      "secondAddressTransfer": true
+    },
+    {
+      "index": 2,
+      "symbol": "ARROW",
+      "token": "0xf2915d1e3c1b0c769d0c756ec43f1c1f6c99cd03",
+      "tokenCodehash": "0x55184cb80614401de6097e224e56f4c60f896ae49d5feea9fcbd6aafcc2ab494",
+      "venue": "v2",
+      "router": "0x89e5db8b5aa49aa85ac63f691524311aeb649eba",
+      "pool": "0xe40d98d88038e0b844f844dce6ae3c79ec01ec53",
+      "poolCodehash": "0x5b83bdbcc56b2e630f2807bbadd2b0c21619108066b92a58de081261089e9ce5",
+      "fee": 0,
+      "wethOutputWei": "9940097924776841",
+      "lossBps": 59,
+      "secondAddressTransfer": true
+    },
+    {
+      "index": 3,
+      "symbol": "MARIAN",
+      "token": "0x01637b14b7378b99de75a64d50656d98488d9a4d",
+      "tokenCodehash": "0x718a4f479ba8f9c463f50a489dfa986462ae04f11f0e0bcae5f352d1fe9f173c",
+      "venue": "v3",
+      "router": "0xcaf681a66d020601342297493863e78c959e5cb2",
+      "pool": "0xfe331fd29b54bce09d52988fa691e3b18b0a4081",
+      "poolCodehash": "0xe6cdd16efcee7bb14009edab3e568965653c17dc182269c757c4396d096a5bd4",
+      "fee": 10000,
+      "wethOutputWei": "9801017384338699",
+      "lossBps": 198,
+      "secondAddressTransfer": true
+    },
+    {
+      "index": 4,
+      "symbol": "4663",
+      "token": "0xd4052415613b34af236024b895574c467f65b6dd",
+      "tokenCodehash": "0x3695ef90d7983f5f386c5d4a1c2a0612a249542cd97fac60d900a80668c534dd",
+      "venue": "v3",
+      "router": "0xcaf681a66d020601342297493863e78c959e5cb2",
+      "pool": "0xa427ad72db4227910805162ffae9d9b0c87bd1b5",
+      "poolCodehash": "0xc7f469505cec278e701871c92857b6b7aa39e5424146b7ab5c3337a7fd29f612",
+      "fee": 10000,
+      "wethOutputWei": "9801024453589118",
+      "lossBps": 198,
+      "secondAddressTransfer": true
+    }
+  ]
+}

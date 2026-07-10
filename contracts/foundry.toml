@@ -42,6 +42,11 @@ src = "test/adversarial"
 test = "test/adversarial"
 script = "test/adversarial"
 
+[profile.routes_fork]
+src = "test/fork"
+test = "test/fork"
+script = "test/fork"
+
 [rpc_endpoints]
 robinhood_testnet = "https://rpc.testnet.chain.robinhood.com"
 robinhood_mainnet = "https://rpc.mainnet.chain.robinhood.com"

@@ -1,0 +1,188 @@
+{
+  "schemaVersion": 1,
+  "manifestType": "metf.phase0.predeployment-route-candidate",
+  "chainId": 4663,
+  "chainName": "Robinhood Chain",
+  "rpcUrl": "https://rpc.mainnet.chain.robinhood.com",
+  "snapshot": {
+    "blockNumber": 5782662,
+    "blockHash": "0xefb5235a3755699a919912888cf1541461fe131079ccdbc722e9bb5ac3cbdf52",
+    "timestampUtc": "2026-07-10T04:12:42Z"
+  },
+  "admissionStatus": "pending",
+  "routeHashStatus": "pending-task10-deployment-graph",
+  "automatedForkGate": "passed",
+  "forkTest": {
+    "path": "contracts/test/fork/BasketRoutesFork.t.sol",
+    "command": "FOUNDRY_PROFILE=routes_fork RUN_FORK=true forge test --force --match-contract BasketRoutesForkTest -vv",
+    "passed": 5,
+    "failed": 0,
+    "skipped": 0
+  },
+  "policy": {
+    "minimumTwalUsd": 150000,
+    "minimumAgeSeconds": 432000,
+    "maxHolderShareBps": 1000,
+    "maximumRoundtripLossBps": 3000
+  },
+  "infrastructure": {
+    "weth": {
+      "address": "0x0bd7d308f8e1639fab988df18a8011f41eacad73",
+      "codehash": "0x5706be52f64875fee65a2cec0d80e47a23d8793cbe85d214b48445e2d05f5353"
+    },
+    "v2": {
+      "router": "0x89e5db8b5aa49aa85ac63f691524311aeb649eba",
+      "routerCodehash": "0xbd55ea26b2f8d42a8ff151511cef92a326a9817686899fe96a8a8f81ee7fc55e",
+      "factory": "0x8bceaa40b9acdfaedf85adf4ff01f5ad6517937f",
+      "factoryCodehash": "0xbab145d02e7005f0d84c6c1639d39b799b0ea16df99ebbdaf5a14d9da820b4e0"
+    },
+    "v3": {
+      "router": "0xcaf681a66d020601342297493863e78c959e5cb2",
+      "routerCodehash": "0x6f36c378e272c6324c48f045182bcb54bd8ad654cf9ebd42e8893d52c4cb25dc",
+      "factory": "0x1f7d7550b1b028f7571e69a784071f0205fd2efa",
+      "factoryCodehash": "0xec72b1abd1f2faee020cfea9c646bd8994f9fb389054f6e574f103a895091739"
+    },
+    "v4": {
+      "officialDeployments": "https://developers.uniswap.org/docs/protocols/v4/deployments",
+      "poolManager": "0x8366a39cc670b4001a1121b8f6a443a643e40951",
+      "poolManagerCodehash": "0xbd3881180b547f5fe817545743cfb4343e96b1bc6640dcd70c106b0066e95626",
+      "positionManager": "0x58daec3116aae6d93017baaea7749052e8a04fa7",
+      "positionManagerCodehash": "0xc873e135dc9aaec88489cfbad146b4cb49d6a32e0d80326377784b7ba17670b2",
+      "quoter": "0x8dc178efb8111bb0973dd9d722ebeff267c98f94",
+      "quoterCodehash": "0xd707b1da8cb165e5ea35a3b4450d971eb562ec171e23492aa117036b78a868f6",
+      "stateView": "0xf3334192d15450cdd385c8b70e03f9a6bd9e673b",
+      "stateViewCodehash": "0x7d9c591e0956fd89d98feb4ffcfe8bf1f7a62bd485edd979fa21d104b49878a6",
+      "universalRouter": "0x8876789976decbfcbbbe364623c63652db8c0904",
+      "universalRouterCodehash": "0x2ce6aaaf9f4151f5e1cbf774668772f17f532ae11b15e9284fd0a072a8b0fbde",
+      "permit2": "0x000000000022d473030f116ddee9f6b43ac78ba3",
+      "permit2Codehash": "0x5208783f52488f7d3493e5e38311ab707c1d75457fe472a19b0b4d57d66a7fca"
+    }
+  },
+  "tokens": [
+    {
+      "index": 0,
+      "symbol": "CASHCAT",
+      "address": "0x020bfc650a365f8bb26819deaabf3e21291018b4",
+      "decimals": 18,
+      "totalSupply": "1000000000000000000000000000",
+      "tokenCodehash": "0x725781ccca82a0bf9b1f8920b2fe58ea1e4facf46d0db9f50226d6409de890fe",
+      "pool": "0xa70fc67c9f69da90b63a0e4c05d229954574e313",
+      "router": "0xcaf681a66d020601342297493863e78c959e5cb2",
+      "route": {
+        "venue": "v3",
+        "router": "0xcaf681a66d020601342297493863e78c959e5cb2",
+        "factory": "0x1f7d7550b1b028f7571e69a784071f0205fd2efa",
+        "pool": "0xa70fc67c9f69da90b63a0e4c05d229954574e313",
+        "fee": 10000,
+        "poolCodehash": "0xf54b18fdd4021731542b67112c0f0e745ca7ed610df17dae69a13b06dddf92f8"
+      },
+      "preliminaryRoundtrip": {
+        "method": "local-anvil-fork",
+        "nativeInputWei": "10000000000000000",
+        "wethOutputWei": "9801000231403938",
+        "lossBps": 198,
+        "secondAddressTransfer": true
+      }
+    },
+    {
+      "index": 1,
+      "symbol": "DIH",
+      "address": "0x17bb0c898254406b1ea2e8e99b0c263e26c9e4a4",
+      "decimals": 18,
+      "totalSupply": "1000000000000000000000000000",
+      "tokenCodehash": "0xb545320cf7879a16b93d9c367a381d13e23be9d13d13972a109a3c03a880122e",
+      "pool": "0x21c37681013d088789c6aed0c0a665cc7b7c1bfb",
+      "router": "0xcaf681a66d020601342297493863e78c959e5cb2",
+      "route": {
+        "venue": "v3",
+        "router": "0xcaf681a66d020601342297493863e78c959e5cb2",
+        "factory": "0x1f7d7550b1b028f7571e69a784071f0205fd2efa",
+        "pool": "0x21c37681013d088789c6aed0c0a665cc7b7c1bfb",
+        "fee": 10000,
+        "poolCodehash": "0xee5880e0485c109dc1c072e9af9b8e2a2404a3bdf3c8662e47cb40c06cb64e9c"
+      },
+      "preliminaryRoundtrip": {
+        "method": "local-anvil-fork",
+        "nativeInputWei": "10000000000000000",
+        "wethOutputWei": "9801007940741889",
+        "lossBps": 198,
+        "secondAddressTransfer": true
+      }
+    },
+    {
+      "index": 2,
+      "symbol": "ARROW",
+      "address": "0xf2915d1e3c1b0c769d0c756ec43f1c1f6c99cd03",
+      "decimals": 18,
+      "totalSupply": "10000000000000000000000000",
+      "tokenCodehash": "0x55184cb80614401de6097e224e56f4c60f896ae49d5feea9fcbd6aafcc2ab494",
+      "pool": "0xe40d98d88038e0b844f844dce6ae3c79ec01ec53",
+      "router": "0x89e5db8b5aa49aa85ac63f691524311aeb649eba",
+      "route": {
+        "venue": "v2",
+        "router": "0x89e5db8b5aa49aa85ac63f691524311aeb649eba",
+        "factory": "0x8bceaa40b9acdfaedf85adf4ff01f5ad6517937f",
+        "pool": "0xe40d98d88038e0b844f844dce6ae3c79ec01ec53",
+        "fee": 0,
+        "poolCodehash": "0x5b83bdbcc56b2e630f2807bbadd2b0c21619108066b92a58de081261089e9ce5"
+      },
+      "preliminaryRoundtrip": {
+        "method": "local-anvil-fork",
+        "nativeInputWei": "10000000000000000",
+        "wethOutputWei": "9940097924776841",
+        "lossBps": 59,
+        "secondAddressTransfer": true
+      }
+    },
+    {
+      "index": 3,
+      "symbol": "MARIAN",
+      "address": "0x01637b14b7378b99de75a64d50656d98488d9a4d",
+      "decimals": 18,
+      "totalSupply": "1000000000000000000000000000",
+      "tokenCodehash": "0x718a4f479ba8f9c463f50a489dfa986462ae04f11f0e0bcae5f352d1fe9f173c",
+      "pool": "0xfe331fd29b54bce09d52988fa691e3b18b0a4081",
+      "router": "0xcaf681a66d020601342297493863e78c959e5cb2",
+      "route": {
+        "venue": "v3",
+        "router": "0xcaf681a66d020601342297493863e78c959e5cb2",
+        "factory": "0x1f7d7550b1b028f7571e69a784071f0205fd2efa",
+        "pool": "0xfe331fd29b54bce09d52988fa691e3b18b0a4081",
+        "fee": 10000,
+        "poolCodehash": "0xe6cdd16efcee7bb14009edab3e568965653c17dc182269c757c4396d096a5bd4"
+      },
+      "preliminaryRoundtrip": {
+        "method": "local-anvil-fork",
+        "nativeInputWei": "10000000000000000",
+        "wethOutputWei": "9801017384338699",
+        "lossBps": 198,
+        "secondAddressTransfer": true
+      }
+    },
+    {
+      "index": 4,
+      "symbol": "4663",
+      "address": "0xd4052415613b34af236024b895574c467f65b6dd",
+      "decimals": 18,
+      "totalSupply": "1000000000000000000000000000",
+      "tokenCodehash": "0x3695ef90d7983f5f386c5d4a1c2a0612a249542cd97fac60d900a80668c534dd",
+      "pool": "0xa427ad72db4227910805162ffae9d9b0c87bd1b5",
+      "router": "0xcaf681a66d020601342297493863e78c959e5cb2",
+      "route": {
+        "venue": "v3",
+        "router": "0xcaf681a66d020601342297493863e78c959e5cb2",
+        "factory": "0x1f7d7550b1b028f7571e69a784071f0205fd2efa",
+        "pool": "0xa427ad72db4227910805162ffae9d9b0c87bd1b5",
+        "fee": 10000,
+        "poolCodehash": "0xc7f469505cec278e701871c92857b6b7aa39e5424146b7ab5c3337a7fd29f612"
+      },
+      "preliminaryRoundtrip": {
+        "method": "local-anvil-fork",
+        "nativeInputWei": "10000000000000000",
+        "wethOutputWei": "9801024453589118",
+        "lossBps": 198,
+        "secondAddressTransfer": true
+      }
+    }
+  ]
+}
