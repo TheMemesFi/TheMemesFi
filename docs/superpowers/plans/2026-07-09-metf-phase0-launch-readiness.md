@@ -824,15 +824,15 @@ Closed 10 July 2026 after independent re-review: deterministic install, 77/77 un
 - Consumes: deterministic injected EIP-1193 fixture and deployment receipt.
 - Produces screenshots and Playwright report under release/evidence/46630/<commit>/browser.
 
-- [ ] **Step 1: Cover all required states**
+- [x] **Step 1: Cover all required states**
 
 Test 1440 px and 390 px, disconnected, wrong chain, connected, RPC failure, stale quote, missing quote, buy through both route winners, sell through both route winners, in-kind redeem, all eight Genesis states, pause, quarantine, deferred claim and Refund.
 
-- [ ] **Step 2: Enforce console cleanliness**
+- [x] **Step 2: Enforce console cleanliness**
 
 Fail on unexpected console error, unhandled rejection, failed resource or accessibility-critical violation.
 
-- [ ] **Step 3: Run and commit**
+- [x] **Step 3: Run and commit**
 
 ~~~bash
 cd website
@@ -844,6 +844,8 @@ Commit:
 ~~~text
 test: verify every launch browser state
 ~~~
+
+Closed 10 July 2026 in `8534890f82dec0da5cd52ac80a5fa799aeec8392` after independent re-review: 79/79 unit/component tests and 50/50 Playwright cases pass. Twenty-five deterministic EIP-1193/ABI flows run at both 1440 × 1100 and 390 × 844, execute both Pool/Zap buy and sell winners, enforce approval → fresh requote where required, cover all eight Genesis states and every specified failure/degraded mode, and block console/page/resource/HTTP errors, horizontal overflow plus Axe `serious`/`critical` findings. The run found and fixed an invalid confirmation timestamp formatter and incomplete ARIA table roles. The complete report and 50 screenshots are archived under `release/evidence/46630/8534890f82dec0da5cd52ac80a5fa799aeec8392/browser`.
 
 ### Task 17: Create the single clean-clone release gate
 
