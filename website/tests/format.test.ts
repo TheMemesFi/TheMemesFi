@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { formatBps, formatTokenAmount, formatWeightBps, shortAddress } from "../src/format";
+import { formatBps, formatTimestamp, formatTokenAmount, formatWeightBps, shortAddress } from "../src/format";
 
 describe("display formatting", () => {
   it("formats token base units without floating-point conversion", () => {
@@ -17,5 +17,10 @@ describe("display formatting", () => {
 
   it("middle-truncates addresses", () => {
     expect(shortAddress("0x1111111111111111111111111111111111111111")).toBe("0x1111…1111");
+  });
+
+  it("formats quote evidence timestamps without an invalid Intl option combination", () => {
+    expect(() => formatTimestamp(1_800_000_000_000)).not.toThrow();
+    expect(formatTimestamp(1_800_000_000_000)).toMatch(/2027/);
   });
 });

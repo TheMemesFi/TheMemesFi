@@ -100,6 +100,24 @@ describe("TradePanel", () => {
     expect(html).not.toContain("LP / underlying fees");
   });
 
+  it("provides complete ARIA table roles for the route comparison", () => {
+    const html = renderToStaticMarkup(
+      <TradePanel
+        action="buy"
+        amount=""
+        quote={{ status: "idle" }}
+        blocker="Enter an amount"
+        transactionStatus={null}
+        onAction={() => undefined}
+        onAmount={() => undefined}
+        onReview={() => undefined}
+        onRefresh={() => undefined}
+      />,
+    );
+    expect(html.match(/role="columnheader"/g)).toHaveLength(4);
+    expect(html.match(/role="cell"/g)).toHaveLength(8);
+  });
+
   it("labels the absent canonical pool honestly in Recovery Zap-only mode", () => {
     const zapRoute = {
       route: "zap",

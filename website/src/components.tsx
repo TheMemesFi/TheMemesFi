@@ -98,8 +98,8 @@ export function Header(props: {
   );
 }
 
-function StatusValue({ children, tone }: { children: ReactNode; tone?: "ok" | "warn" | "bad" }) {
-  return <span className={tone ? `status-value ${tone}` : "status-value"}>{children}</span>;
+function StatusValue({ children, tone, role }: { children: ReactNode; tone?: "ok" | "warn" | "bad"; role?: "cell" }) {
+  return <span className={tone ? `status-value ${tone}` : "status-value"} role={role}>{children}</span>;
 }
 
 function amountForAction(action: TradeAction, value: bigint) {
@@ -165,7 +165,7 @@ function RouteRows({
     "routes" in quote ? quote.routes.find((route) => route.route === name) : undefined;
   return (
     <div className="route-table" role="table" aria-label="Complete route comparison">
-      <div className="route-head" role="row"><span>Route</span><span>Expected output</span><span>Minimum output</span><span>Status</span></div>
+      <div className="route-head" role="row"><span role="columnheader">Route</span><span role="columnheader">Expected output</span><span role="columnheader">Minimum output</span><span role="columnheader">Status</span></div>
       {(["pool", "zap"] as const).map((routeName) => {
         const route = routeByName(routeName);
         const selected = quote.status === "fresh" && quote.selected.route === routeName;
@@ -174,7 +174,7 @@ function RouteRows({
         const runtimeEnabled = routeCapabilities?.[routeName] ?? true;
         return (
           <div className={`route-row${selected ? " selected" : ""}`} role="row" key={routeName}>
-            <span className="route-name">
+            <span className="route-name" role="cell">
               <span className="route-radio" aria-hidden="true" />
               <span>{routeName === "pool" ? "Canonical v4 pool" : "Zap"}{recoveryPoolUnavailable
                 ? <small>Launch pool not finalized</small>
@@ -182,9 +182,9 @@ function RouteRows({
                   ? <small>System verification degraded</small>
                   : null}</span>
             </span>
-            <span>{route ? amountForAction(action, route.expectedOutput) : DASH}</span>
-            <span>{route ? amountForAction(action, route.minimumOutput) : DASH}</span>
-            <StatusValue tone={route?.complete && runtimeEnabled ? "ok" : undefined}>{route
+            <span role="cell">{route ? amountForAction(action, route.expectedOutput) : DASH}</span>
+            <span role="cell">{route ? amountForAction(action, route.minimumOutput) : DASH}</span>
+            <StatusValue role="cell" tone={route?.complete && runtimeEnabled ? "ok" : undefined}>{route
               ? !runtimeEnabled
                 ? "Runtime blocked"
                 : selected
