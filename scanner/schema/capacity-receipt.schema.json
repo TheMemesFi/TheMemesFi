@@ -1,0 +1,633 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "capacity-receipt.schema.json",
+  "title": "mETF Phase-0 unsigned capacity receipt",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "receiptType", "schemaVersion", "launchable", "status", "blockers",
+    "chainId", "snapshot", "bindings", "policy", "formulaVersion",
+    "livePolicy", "forkSimulation", "legCapacities", "weakestLeg", "raise",
+    "quoteLadder", "gasEvidence", "configuredValidatedOperationalReserve", "supplySplit", "receiptData", "typedData",
+    "eip712Digest", "reproduceCommand"
+  ],
+  "properties": {
+    "receiptType": {"const": "metf.phase0.capacity"},
+    "schemaVersion": {"const": 1},
+    "launchable": {"type": "boolean"},
+    "status": {"enum": ["PASS", "UNKNOWN"]},
+    "blockers": {
+      "type": "array", "uniqueItems": true,
+      "items": {"type": "string", "minLength": 1}
+    },
+    "chainId": {"const": 4663},
+    "snapshot": {"$ref": "#/$defs/snapshot"},
+    "bindings": {
+      "type": "object", "additionalProperties": false,
+      "required": ["capacityPolicy", "routeCandidate", "deploymentReceipt", "admissionReceipt"],
+      "properties": {
+        "capacityPolicy": {"$ref": "#/$defs/artifact"},
+        "routeCandidate": {"$ref": "#/$defs/artifact"},
+        "deploymentReceipt": {"$ref": "#/$defs/artifact"},
+        "admissionReceipt": {"$ref": "#/$defs/artifact"},
+        "predeployOperationalReserve": {"$ref": "#/$defs/artifact"}
+      }
+    },
+    "policy": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/policy"}]},
+    "formulaVersion": {"const": "metf-capacity-v3"},
+    "livePolicy": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/livePolicy"}]},
+    "forkSimulation": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/forkSimulation"}]},
+    "legCapacities": {
+      "type": "array", "maxItems": 5,
+      "items": {"$ref": "#/$defs/leg"}
+    },
+    "weakestLeg": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/weakest"}]},
+    "raise": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/raise"}]},
+    "quoteLadder": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/quoteLadder"}]},
+    "gasEvidence": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/gasEvidence"}]},
+    "configuredValidatedOperationalReserve": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/configuredReserve"}]},
+    "supplySplit": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/supplySplit"}]},
+    "receiptData": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/receiptData"}]},
+    "typedData": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/typedData"}]},
+    "eip712Digest": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/nonZeroBytes32"}]},
+    "reproduceCommand": {"oneOf": [{"type": "null"}, {"type": "string", "minLength": 1}]}
+  },
+  "allOf": [
+    {
+      "if": {"properties": {"launchable": {"const": true}}, "required": ["launchable"]},
+      "then": {
+        "properties": {
+          "status": {"const": "PASS"},
+          "blockers": {"maxItems": 0},
+          "bindings": {
+            "required": ["capacityPolicy", "routeCandidate", "deploymentReceipt", "admissionReceipt", "predeployOperationalReserve"]
+          },
+          "policy": {"$ref": "#/$defs/policy"},
+          "livePolicy": {"$ref": "#/$defs/livePolicy"},
+          "forkSimulation": {"$ref": "#/$defs/forkSimulation"},
+          "legCapacities": {"minItems": 5, "maxItems": 5},
+          "weakestLeg": {"$ref": "#/$defs/weakest"},
+          "raise": {"$ref": "#/$defs/raise"},
+          "quoteLadder": {"$ref": "#/$defs/quoteLadder"},
+          "gasEvidence": {"$ref": "#/$defs/gasEvidence"},
+          "configuredValidatedOperationalReserve": {"$ref": "#/$defs/configuredReserve"},
+          "supplySplit": {"$ref": "#/$defs/supplySplit"},
+          "receiptData": {"$ref": "#/$defs/receiptData"},
+          "typedData": {"$ref": "#/$defs/typedData"},
+          "eip712Digest": {"$ref": "#/$defs/nonZeroBytes32"},
+          "reproduceCommand": {"type": "string", "minLength": 1}
+        }
+      },
+      "else": {
+        "properties": {
+          "status": {"const": "UNKNOWN"},
+          "blockers": {"minItems": 1},
+          "receiptData": {"type": "null"},
+          "typedData": {"type": "null"},
+          "eip712Digest": {"type": "null"}
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "nonZeroBytes32": {"type": "string", "pattern": "^(?!0x0{64}$)0x[0-9a-f]{64}$"},
+    "address": {"type": "string", "pattern": "^0x[0-9a-f]{40}$"},
+    "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "uintString": {"type": "string", "pattern": "^(0|[1-9][0-9]*)$"},
+    "positiveUintString": {"type": "string", "pattern": "^[1-9][0-9]*$"},
+    "artifact": {
+      "type": "object", "additionalProperties": false,
+      "required": ["file", "sha256"],
+      "properties": {
+        "file": {"type": "string", "minLength": 1, "pattern": "^(?!/)(?!.*(?:^|/)\\.\\.(?:/|$)).+$"},
+        "sha256": {"$ref": "#/$defs/sha256"}
+      }
+    },
+    "snapshot": {
+      "type": "object", "additionalProperties": false,
+      "required": ["blockNumber", "blockHash", "timestamp"],
+      "properties": {
+        "blockNumber": {"type": "integer", "minimum": 1},
+        "blockHash": {"$ref": "#/$defs/nonZeroBytes32"},
+        "timestamp": {"type": "integer", "minimum": 1}
+      }
+    },
+    "policy": {
+      "type": "object", "additionalProperties": false,
+      "required": [
+        "sha256", "chainId", "basketSize", "projectFeeBps", "canonicalPoolLpFeePips",
+        "maximumModeledPriceImpactBps", "maximumTwalAllocationBps", "quoteSizesWei",
+        "minimumRecommendedOrderWei", "safetyMarginBps", "receiptFreshnessSeconds",
+        "genesisTrancheCount", "genesisCommitmentGranularityWei", "tenTrancheCapGranularityWei",
+        "binarySearchIterations", "gasReserveMultiplierBps", "maximumTransactionExecutionGasUnits"
+      ],
+      "properties": {
+        "sha256": {"$ref": "#/$defs/sha256"},
+        "chainId": {"const": 4663},
+        "basketSize": {"const": 5},
+        "projectFeeBps": {"const": 100},
+        "canonicalPoolLpFeePips": {"const": 3000},
+        "maximumModeledPriceImpactBps": {"const": 200},
+        "maximumTwalAllocationBps": {"const": 1000},
+        "quoteSizesWei": {
+          "type": "array", "minItems": 3, "maxItems": 3,
+          "prefixItems": [
+            {"const": "10000000000000000"},
+            {"const": "25000000000000000"},
+            {"const": "50000000000000000"}
+          ],
+          "items": false
+        },
+        "minimumRecommendedOrderWei": {"const": "50000000000000000"},
+        "safetyMarginBps": {"const": 2500},
+        "receiptFreshnessSeconds": {"const": 3600},
+        "genesisTrancheCount": {"const": 10},
+        "genesisCommitmentGranularityWei": {"const": "500"},
+        "tenTrancheCapGranularityWei": {"const": "5000"},
+        "binarySearchIterations": {"const": 64},
+        "gasReserveMultiplierBps": {"const": 20000},
+        "maximumTransactionExecutionGasUnits": {"const": "15000000"}
+      }
+    },
+    "livePolicy": {
+      "type": "object", "additionalProperties": false,
+      "required": [
+        "deploymentFactory", "genesisEscrow", "liquiditySeedEscrow", "feeHook", "metf",
+        "liquidityLock", "minExecutableTrancheWei", "minRaiseWei", "maxRaiseWei",
+        "perWalletCapWei", "basketEthWei", "lpNativeBudgetWei", "requiredFounderNotionalWei",
+        "routeHash", "seedConfigHash", "projectFeeBps", "lpFeePips", "canonicalPoolId"
+      ],
+      "properties": {
+        "deploymentFactory": {"$ref": "#/$defs/address"},
+        "genesisEscrow": {"$ref": "#/$defs/address"},
+        "liquiditySeedEscrow": {"$ref": "#/$defs/address"},
+        "feeHook": {"$ref": "#/$defs/address"},
+        "metf": {"$ref": "#/$defs/address"},
+        "liquidityLock": {"$ref": "#/$defs/address"},
+        "minExecutableTrancheWei": {"type": "integer", "minimum": 1},
+        "minRaiseWei": {"type": "integer", "minimum": 1},
+        "maxRaiseWei": {"type": "integer", "minimum": 1},
+        "perWalletCapWei": {"type": "integer", "minimum": 1},
+        "basketEthWei": {"type": "integer", "minimum": 1},
+        "lpNativeBudgetWei": {"type": "integer", "minimum": 1},
+        "requiredFounderNotionalWei": {"type": "integer", "minimum": 1},
+        "routeHash": {"$ref": "#/$defs/nonZeroBytes32"},
+        "seedConfigHash": {"$ref": "#/$defs/nonZeroBytes32"},
+        "projectFeeBps": {"const": 100},
+        "lpFeePips": {"const": 3000},
+        "canonicalPoolId": {"$ref": "#/$defs/nonZeroBytes32"}
+      }
+    },
+    "forkSimulation": {
+      "type": "object", "additionalProperties": false,
+      "required": [
+        "source", "persistentFork", "cleanGit", "observedHeadBlock", "observedHeadTimestamp",
+        "trancheCount", "binarySearchIterations"
+      ],
+      "properties": {
+        "source": {"const": "forge-persistent-mainnet-fork"},
+        "persistentFork": {"const": true},
+        "cleanGit": {"const": true},
+        "observedHeadBlock": {"type": "integer", "minimum": 1},
+        "observedHeadTimestamp": {"type": "integer", "minimum": 1},
+        "trancheCount": {"const": 10},
+        "binarySearchIterations": {"const": 64}
+      }
+    },
+    "leg": {
+      "type": "object", "additionalProperties": false,
+      "required": [
+        "index", "symbol", "capacityNetRaiseWei", "capacityCandidatePassed",
+        "nextCandidateNetRaiseWei", "nextCandidatePassed", "boundaryReason",
+        "twal24hNativeWei", "genesisLegInputWei",
+        "founderLegInputWei", "maxTrancheImpactBps", "founderLegImpactBps", "cumulativeImpactBps",
+        "trancheCount", "binarySearchIterations", "twalEvidenceSha256", "launchAllocationWei", "twalLimitWei"
+      ],
+      "properties": {
+        "index": {"type": "integer", "minimum": 0, "maximum": 4},
+        "symbol": {"enum": ["CASHCAT", "DIH", "ARROW", "MARIAN", "4663"]},
+        "capacityNetRaiseWei": {"$ref": "#/$defs/positiveUintString"},
+        "capacityCandidatePassed": {"const": true},
+        "nextCandidateNetRaiseWei": {"$ref": "#/$defs/uintString"},
+        "nextCandidatePassed": {"const": false},
+        "boundaryReason": {
+          "enum": [
+            "NEXT_CANDIDATE_FAILS_IMPACT",
+            "TWAL_CEILING",
+            "DEPLOYED_MAX_CEILING"
+          ]
+        },
+        "twal24hNativeWei": {"$ref": "#/$defs/positiveUintString"},
+        "genesisLegInputWei": {"$ref": "#/$defs/uintString"},
+        "founderLegInputWei": {"$ref": "#/$defs/uintString"},
+        "maxTrancheImpactBps": {"type": "integer", "minimum": 0},
+        "founderLegImpactBps": {"type": "integer", "minimum": 0},
+        "cumulativeImpactBps": {"type": "integer", "minimum": 0},
+        "trancheCount": {"const": 10},
+        "binarySearchIterations": {"const": 64},
+        "twalEvidenceSha256": {
+          "type": "array", "minItems": 1, "uniqueItems": true,
+          "items": {"$ref": "#/$defs/sha256"}
+        },
+        "launchAllocationWei": {"$ref": "#/$defs/uintString"},
+        "twalLimitWei": {"$ref": "#/$defs/uintString"}
+      }
+    },
+    "weakest": {
+      "type": "object", "additionalProperties": false,
+      "required": ["index", "symbol", "capacityNetRaiseWei"],
+      "properties": {
+        "index": {"type": "integer", "minimum": 0, "maximum": 4},
+        "symbol": {"enum": ["CASHCAT", "DIH", "ARROW", "MARIAN", "4663"]},
+        "capacityNetRaiseWei": {"$ref": "#/$defs/positiveUintString"}
+      }
+    },
+    "raise": {
+      "type": "object", "additionalProperties": false,
+      "required": [
+        "weakestCapacityNetRaiseWei", "rawCapacityMaxRaiseWei", "executableCapWei",
+        "minExecutableTrancheWei", "minRaiseWei", "maxRaiseWei", "perWalletCapWei"
+      ],
+      "properties": {
+        "weakestCapacityNetRaiseWei": {"$ref": "#/$defs/positiveUintString"},
+        "rawCapacityMaxRaiseWei": {"$ref": "#/$defs/positiveUintString"},
+        "executableCapWei": {"$ref": "#/$defs/positiveUintString"},
+        "minExecutableTrancheWei": {"$ref": "#/$defs/positiveUintString"},
+        "minRaiseWei": {"$ref": "#/$defs/positiveUintString"},
+        "maxRaiseWei": {"$ref": "#/$defs/positiveUintString"},
+        "perWalletCapWei": {"$ref": "#/$defs/positiveUintString"}
+      }
+    },
+    "quoteLadder": {
+      "type": "object", "additionalProperties": false,
+      "required": [
+        "passed", "blockers", "maximumBuyNativeWei", "maximumSellNativeWei",
+        "maximumRecommendedOrderWei", "searchCeilingNativeWei", "buyBoundary",
+        "sellBoundary", "binarySearchIterations", "quotes"
+      ],
+      "properties": {
+        "passed": {"type": "boolean"},
+        "blockers": {"type": "array", "uniqueItems": true, "items": {"type": "string", "minLength": 1}},
+        "maximumBuyNativeWei": {"$ref": "#/$defs/uintString"},
+        "maximumSellNativeWei": {"$ref": "#/$defs/uintString"},
+        "maximumRecommendedOrderWei": {"$ref": "#/$defs/uintString"},
+        "searchCeilingNativeWei": {"$ref": "#/$defs/positiveUintString"},
+        "buyBoundary": {"$ref": "#/$defs/quoteBoundary"},
+        "sellBoundary": {"$ref": "#/$defs/quoteBoundary"},
+        "binarySearchIterations": {"const": 64},
+        "quotes": {"type": "array", "minItems": 6, "maxItems": 6, "items": {"$ref": "#/$defs/quote"}}
+      }
+    },
+    "quote": {
+      "type": "object", "additionalProperties": false,
+      "required": [
+        "direction", "nativeNotionalWei", "inputCurrency", "inputAmount", "poolSpecifiedInput",
+        "feeExclusiveCurveInput", "outputCurrency", "grossOutputAmount", "netOutputAmount",
+        "projectFeeNativeWei", "lpFeeCurrency", "lpFeeAmount", "feeExcludedReferenceOutput",
+        "actualOutputExcludingProjectFee", "priceImpactBps"
+      ],
+      "properties": {
+        "direction": {"enum": ["BUY", "SELL"]},
+        "nativeNotionalWei": {"$ref": "#/$defs/positiveUintString"},
+        "inputCurrency": {"enum": ["NATIVE", "METF"]},
+        "inputAmount": {"$ref": "#/$defs/positiveUintString"},
+        "poolSpecifiedInput": {"$ref": "#/$defs/positiveUintString"},
+        "feeExclusiveCurveInput": {"$ref": "#/$defs/positiveUintString"},
+        "outputCurrency": {"enum": ["NATIVE", "METF"]},
+        "grossOutputAmount": {"$ref": "#/$defs/positiveUintString"},
+        "netOutputAmount": {"$ref": "#/$defs/positiveUintString"},
+        "projectFeeNativeWei": {"$ref": "#/$defs/uintString"},
+        "lpFeeCurrency": {"enum": ["NATIVE", "METF"]},
+        "lpFeeAmount": {"$ref": "#/$defs/positiveUintString"},
+        "feeExcludedReferenceOutput": {"$ref": "#/$defs/positiveUintString"},
+        "actualOutputExcludingProjectFee": {"$ref": "#/$defs/positiveUintString"},
+        "priceImpactBps": {"type": "integer", "minimum": 0}
+      },
+      "allOf": [
+        {
+          "if": {"properties": {"direction": {"const": "BUY"}}, "required": ["direction"]},
+          "then": {
+            "properties": {
+              "inputCurrency": {"const": "NATIVE"},
+              "outputCurrency": {"const": "METF"},
+              "lpFeeCurrency": {"const": "NATIVE"}
+            }
+          },
+          "else": {
+            "properties": {
+              "inputCurrency": {"const": "METF"},
+              "outputCurrency": {"const": "NATIVE"},
+              "lpFeeCurrency": {"const": "METF"}
+            }
+          }
+        }
+      ]
+    },
+    "quoteBoundary": {
+      "type": "object", "additionalProperties": false,
+      "required": [
+        "lastPassNativeWei", "lastPassImpactBps", "lastPassCandidatePassed",
+        "nextCandidateNativeWei", "nextCandidateImpactBps", "nextCandidatePassed",
+        "boundaryReason"
+      ],
+      "properties": {
+        "lastPassNativeWei": {"$ref": "#/$defs/positiveUintString"},
+        "lastPassImpactBps": {"type": "integer", "minimum": 0, "maximum": 200},
+        "lastPassCandidatePassed": {"const": true},
+        "nextCandidateNativeWei": {"$ref": "#/$defs/uintString"},
+        "nextCandidateImpactBps": {"type": "integer", "minimum": 0},
+        "nextCandidatePassed": {"const": false},
+        "boundaryReason": {"enum": ["NEXT_CANDIDATE_FAILS_IMPACT", "LP_NATIVE_HALF_CEILING"]}
+      }
+    },
+    "gasEvidence": {
+      "type": "object", "additionalProperties": false,
+      "required": [
+        "classification", "source", "lifecycleChainId", "shadowLifecycleBinding", "payers",
+        "deploymentTransactionCount", "lifecycleTransactionCount", "transactionCount",
+        "statefulRehearsalArchive", "orbitRpcArchive", "pricing",
+        "transactions", "payerGas", "reproduceCommand"
+      ],
+      "properties": {
+        "classification": {"const": "configured-validated-operational-reserve-not-global-minimum"},
+        "source": {"const": "exact-target-deployment-plus-gas-only-shadow-lifecycle-and-pinned-orbit-rpc"},
+        "lifecycleChainId": {"const": 4663},
+        "shadowLifecycleBinding": {"$ref": "#/$defs/shadowLifecycleBinding"},
+        "payers": {"$ref": "#/$defs/gasPayers"},
+        "deploymentTransactionCount": {"const": 24},
+        "lifecycleTransactionCount": {"enum": [24, 26]},
+        "transactionCount": {"enum": [48, 50]},
+        "statefulRehearsalArchive": {"$ref": "#/$defs/artifact"},
+        "orbitRpcArchive": {"$ref": "#/$defs/artifact"},
+        "pricing": {"$ref": "#/$defs/gasPricing"},
+        "transactions": {
+          "type": "array", "minItems": 48, "maxItems": 50,
+          "items": {"$ref": "#/$defs/gasTransaction"}
+        },
+        "payerGas": {"$ref": "#/$defs/payerGasMap"},
+        "reproduceCommand": {"type": "string", "minLength": 1}
+      }
+    },
+    "gasPayer": {
+      "type": "object", "additionalProperties": false,
+      "required": ["address", "startNonce"],
+      "properties": {
+        "address": {"$ref": "#/$defs/address"},
+        "startNonce": {"$ref": "#/$defs/uintString"}
+      }
+    },
+    "shadowLifecycleBinding": {
+      "type": "object", "additionalProperties": false,
+      "required": [
+        "scope", "targetDeploymentReceiptSha256", "shadowDeploymentReceiptSha256",
+        "targetGraphHash", "shadowGraphHash", "targetCapacitySigner", "shadowCapacitySigner",
+        "compilerInputSha256", "compilerOutputSha256", "bytecodeManifestSha256",
+        "maskedRuntimeSha256",
+        "openDigest", "commitDigest", "openRecoveredSigner", "commitRecoveredSigner"
+      ],
+      "properties": {
+        "scope": {"const": "gas-only-shadow-lifecycle-not-production-security-proof"},
+        "targetDeploymentReceiptSha256": {"$ref": "#/$defs/sha256"},
+        "shadowDeploymentReceiptSha256": {"$ref": "#/$defs/sha256"},
+        "targetGraphHash": {"$ref": "#/$defs/nonZeroBytes32"},
+        "shadowGraphHash": {"$ref": "#/$defs/nonZeroBytes32"},
+        "targetCapacitySigner": {"$ref": "#/$defs/address"},
+        "shadowCapacitySigner": {"$ref": "#/$defs/address"},
+        "compilerInputSha256": {"$ref": "#/$defs/sha256"},
+        "compilerOutputSha256": {"$ref": "#/$defs/sha256"},
+        "bytecodeManifestSha256": {"$ref": "#/$defs/sha256"},
+        "maskedRuntimeSha256": {"$ref": "#/$defs/maskedRuntimeSha256"},
+        "openDigest": {"$ref": "#/$defs/nonZeroBytes32"},
+        "commitDigest": {"$ref": "#/$defs/nonZeroBytes32"},
+        "openRecoveredSigner": {"$ref": "#/$defs/address"},
+        "commitRecoveredSigner": {"$ref": "#/$defs/address"}
+      }
+    },
+    "maskedRuntimeSha256": {
+      "type": "object", "additionalProperties": false,
+      "required": [
+        "deploymentFactory", "genesisSystemValidation", "genesisVerification",
+        "liquiditySeedValidation", "metf", "basketVault", "zapRouter", "feeCollector",
+        "feeHook", "genesisEscrow", "liquiditySeedEscrow", "liquidityLock"
+      ],
+      "properties": {
+        "deploymentFactory": {"$ref": "#/$defs/sha256"},
+        "genesisSystemValidation": {"$ref": "#/$defs/sha256"},
+        "genesisVerification": {"$ref": "#/$defs/sha256"},
+        "liquiditySeedValidation": {"$ref": "#/$defs/sha256"},
+        "metf": {"$ref": "#/$defs/sha256"},
+        "basketVault": {"$ref": "#/$defs/sha256"},
+        "zapRouter": {"$ref": "#/$defs/sha256"},
+        "feeCollector": {"$ref": "#/$defs/sha256"},
+        "feeHook": {"$ref": "#/$defs/sha256"},
+        "genesisEscrow": {"$ref": "#/$defs/sha256"},
+        "liquiditySeedEscrow": {"$ref": "#/$defs/sha256"},
+        "liquidityLock": {"$ref": "#/$defs/sha256"}
+      }
+    },
+    "gasPayers": {
+      "type": "object", "additionalProperties": false,
+      "required": ["deploymentSigner", "operational", "founder", "opener", "keeper"],
+      "properties": {
+        "deploymentSigner": {"$ref": "#/$defs/gasPayer"},
+        "operational": {"$ref": "#/$defs/gasPayer"},
+        "founder": {"$ref": "#/$defs/gasPayer"},
+        "opener": {"$ref": "#/$defs/gasPayer"},
+        "keeper": {"$ref": "#/$defs/gasPayer"}
+      }
+    },
+    "gasPricing": {
+      "type": "object", "additionalProperties": false,
+      "required": [
+        "rpcUrl", "nodeInterface", "ethGasPriceWei", "blockBaseFeePerGasWei",
+        "configuredL2GasPriceWei", "nodeInterfaceBaseFeeWei", "l1BaseFeeEstimateWei", "pricingBlockNumber",
+        "pricingBlockHash", "pricingBlockTimestamp"
+      ],
+      "properties": {
+        "rpcUrl": {"const": "https://rpc.mainnet.chain.robinhood.com"},
+        "nodeInterface": {"const": "0x00000000000000000000000000000000000000c8"},
+        "ethGasPriceWei": {"$ref": "#/$defs/positiveUintString"},
+        "blockBaseFeePerGasWei": {"$ref": "#/$defs/positiveUintString"},
+        "configuredL2GasPriceWei": {"$ref": "#/$defs/positiveUintString"},
+        "nodeInterfaceBaseFeeWei": {"$ref": "#/$defs/positiveUintString"},
+        "l1BaseFeeEstimateWei": {"$ref": "#/$defs/uintString"},
+        "pricingBlockNumber": {"type": "integer", "minimum": 1},
+        "pricingBlockHash": {"$ref": "#/$defs/nonZeroBytes32"},
+        "pricingBlockTimestamp": {"type": "integer", "minimum": 1}
+      }
+    },
+    "gasTransaction": {
+      "type": "object", "additionalProperties": false,
+      "required": [
+        "sequence", "phase", "action", "payerRole", "payer", "nonce", "calldataMode", "calldataSha256",
+        "pricingCalldataSha256", "l2ReplayGasUnits", "ethEstimateGasUnits",
+        "budgetedL2ExecutionGasUnits", "posterGasUnits"
+      ],
+      "properties": {
+        "sequence": {"type": "integer", "minimum": 1, "maximum": 50},
+        "phase": {"enum": ["DEPLOYMENT", "LIFECYCLE"]},
+        "action": {"type": "string", "minLength": 1},
+        "payerRole": {"enum": ["deploymentSigner", "operational", "founder", "opener", "keeper"]},
+        "payer": {"$ref": "#/$defs/address"},
+        "nonce": {"$ref": "#/$defs/uintString"},
+        "calldataMode": {
+          "enum": [
+            "EXACT",
+            "RUNTIME_HIGH_ENTROPY_UNKNOWN_BYTES",
+            "RUNTIME_HIGH_ENTROPY_UNKNOWN_RECEIPT_AND_SIGNATURE"
+          ]
+        },
+        "calldataSha256": {"$ref": "#/$defs/sha256"},
+        "pricingCalldataSha256": {"$ref": "#/$defs/sha256"},
+        "l2ReplayGasUnits": {"$ref": "#/$defs/positiveUintString"},
+        "ethEstimateGasUnits": {"$ref": "#/$defs/positiveUintString"},
+        "budgetedL2ExecutionGasUnits": {"$ref": "#/$defs/positiveUintString"},
+        "posterGasUnits": {"$ref": "#/$defs/uintString"}
+      }
+    },
+    "payerGas": {
+      "type": "object", "additionalProperties": false,
+      "required": ["transactionCount", "l2ExecutionGasUnits", "l1PosterGasUnits"],
+      "properties": {
+        "transactionCount": {"type": "integer", "minimum": 0},
+        "l2ExecutionGasUnits": {"$ref": "#/$defs/uintString"},
+        "l1PosterGasUnits": {"$ref": "#/$defs/uintString"}
+      }
+    },
+    "payerGasMap": {
+      "type": "object", "additionalProperties": false,
+      "required": ["deploymentSigner", "operational", "founder", "opener", "keeper"],
+      "properties": {
+        "deploymentSigner": {"$ref": "#/$defs/payerGas"},
+        "operational": {"$ref": "#/$defs/payerGas"},
+        "founder": {"$ref": "#/$defs/payerGas"},
+        "opener": {"$ref": "#/$defs/payerGas"},
+        "keeper": {"$ref": "#/$defs/payerGas"}
+      }
+    },
+    "configuredReserve": {
+      "type": "object", "additionalProperties": false,
+      "required": [
+        "founderBasketNotionalWei", "lpNativeBudgetWei", "seedEscrowPrefundWei",
+        "deploymentTransactionCount", "lifecycleTransactionCount", "totalTransactionCount",
+        "l2ExecutionGasUnits", "l1PosterGasUnits", "ethGasPriceWei",
+        "nodeInterfaceBaseFeeWei", "l2ExecutionReserveWei", "l1PosterReserveWei",
+        "rawGasReserveWei", "gasReserveMultiplierBps", "configuredGasReserveWei",
+        "subtotalWei", "safetyMarginBps", "safetyMarginWei",
+        "configuredValidatedOperationalReserveWei", "walletReserveWei", "walletDistribution"
+      ],
+      "properties": {
+        "founderBasketNotionalWei": {"$ref": "#/$defs/positiveUintString"},
+        "lpNativeBudgetWei": {"$ref": "#/$defs/positiveUintString"},
+        "seedEscrowPrefundWei": {"$ref": "#/$defs/positiveUintString"},
+        "deploymentTransactionCount": {"const": "24"},
+        "lifecycleTransactionCount": {"enum": ["24", "26"]},
+        "totalTransactionCount": {"enum": ["48", "50"]},
+        "l2ExecutionGasUnits": {"$ref": "#/$defs/positiveUintString"},
+        "l1PosterGasUnits": {"$ref": "#/$defs/uintString"},
+        "ethGasPriceWei": {"$ref": "#/$defs/positiveUintString"},
+        "nodeInterfaceBaseFeeWei": {"$ref": "#/$defs/positiveUintString"},
+        "l2ExecutionReserveWei": {"$ref": "#/$defs/positiveUintString"},
+        "l1PosterReserveWei": {"$ref": "#/$defs/uintString"},
+        "rawGasReserveWei": {"$ref": "#/$defs/positiveUintString"},
+        "gasReserveMultiplierBps": {"const": "20000"},
+        "configuredGasReserveWei": {"$ref": "#/$defs/positiveUintString"},
+        "subtotalWei": {"$ref": "#/$defs/positiveUintString"},
+        "safetyMarginBps": {"const": "2500"},
+        "safetyMarginWei": {"$ref": "#/$defs/positiveUintString"},
+        "configuredValidatedOperationalReserveWei": {"$ref": "#/$defs/positiveUintString"},
+        "walletReserveWei": {"$ref": "#/$defs/positiveUintString"},
+        "walletDistribution": {
+          "type": "array", "minItems": 5, "maxItems": 5,
+          "items": {"$ref": "#/$defs/walletReserve"}
+        }
+      }
+    },
+    "walletReserve": {
+      "type": "object", "additionalProperties": false,
+      "required": [
+        "payerRole", "address", "transactionCount", "l2ExecutionGasUnits",
+        "l1PosterGasUnits", "rawGasReserveWei", "configuredGasReserveWei",
+        "safetyMarginWei", "walletReserveWei"
+      ],
+      "properties": {
+        "payerRole": {"enum": ["deploymentSigner", "operational", "founder", "opener", "keeper"]},
+        "address": {"$ref": "#/$defs/address"},
+        "transactionCount": {"$ref": "#/$defs/uintString"},
+        "l2ExecutionGasUnits": {"$ref": "#/$defs/uintString"},
+        "l1PosterGasUnits": {"$ref": "#/$defs/uintString"},
+        "rawGasReserveWei": {"$ref": "#/$defs/uintString"},
+        "configuredGasReserveWei": {"$ref": "#/$defs/uintString"},
+        "safetyMarginWei": {"$ref": "#/$defs/uintString"},
+        "walletReserveWei": {"$ref": "#/$defs/uintString"}
+      }
+    },
+    "supplySplit": {
+      "type": "object", "additionalProperties": false,
+      "required": [
+        "genesisSupply", "additionalCoveredLpMint", "finalLaunchSupply", "positionMetf",
+        "lockBalanceMetf", "liquidFounderMetf", "liveTotalSupply"
+      ],
+      "properties": {
+        "genesisSupply": {"const": "1000000000000000000000000000"},
+        "additionalCoveredLpMint": {"$ref": "#/$defs/uintString"},
+        "finalLaunchSupply": {"$ref": "#/$defs/positiveUintString"},
+        "positionMetf": {"$ref": "#/$defs/uintString"},
+        "lockBalanceMetf": {"$ref": "#/$defs/positiveUintString"},
+        "liquidFounderMetf": {"const": "0"},
+        "liveTotalSupply": {"$ref": "#/$defs/positiveUintString"}
+      }
+    },
+    "receiptData": {
+      "type": "object", "additionalProperties": false,
+      "required": [
+        "chainId", "genesis", "routesHash", "seedConfigHash", "snapshotBlock",
+        "snapshotTimestamp", "cap", "founderNotional", "expiresAt", "nonce"
+      ],
+      "properties": {
+        "chainId": {"const": "4663"},
+        "genesis": {"$ref": "#/$defs/address"},
+        "routesHash": {"$ref": "#/$defs/nonZeroBytes32"},
+        "seedConfigHash": {"$ref": "#/$defs/nonZeroBytes32"},
+        "snapshotBlock": {"$ref": "#/$defs/positiveUintString"},
+        "snapshotTimestamp": {"$ref": "#/$defs/positiveUintString"},
+        "cap": {"$ref": "#/$defs/positiveUintString"},
+        "founderNotional": {"$ref": "#/$defs/positiveUintString"},
+        "expiresAt": {"$ref": "#/$defs/positiveUintString"},
+        "nonce": {"$ref": "#/$defs/uintString"}
+      }
+    },
+    "typedField": {
+      "type": "object", "additionalProperties": false,
+      "required": ["name", "type"],
+      "properties": {"name": {"type": "string", "minLength": 1}, "type": {"type": "string", "minLength": 1}}
+    },
+    "typedData": {
+      "type": "object", "additionalProperties": false,
+      "required": ["types", "primaryType", "domain", "message", "digest"],
+      "properties": {
+        "types": {
+          "type": "object", "additionalProperties": false,
+          "required": ["EIP712Domain", "CapacityReceiptData"],
+          "properties": {
+            "EIP712Domain": {"type": "array", "minItems": 4, "maxItems": 4, "items": {"$ref": "#/$defs/typedField"}},
+            "CapacityReceiptData": {"type": "array", "minItems": 10, "maxItems": 10, "items": {"$ref": "#/$defs/typedField"}}
+          }
+        },
+        "primaryType": {"const": "CapacityReceiptData"},
+        "domain": {
+          "type": "object", "additionalProperties": false,
+          "required": ["name", "version", "chainId", "verifyingContract"],
+          "properties": {
+            "name": {"const": "mETF Capacity Receipt"},
+            "version": {"const": "1"},
+            "chainId": {"const": "4663"},
+            "verifyingContract": {"$ref": "#/$defs/address"}
+          }
+        },
+        "message": {"$ref": "#/$defs/receiptData"},
+        "digest": {"$ref": "#/$defs/nonZeroBytes32"}
+      }
+    }
+  }
+}

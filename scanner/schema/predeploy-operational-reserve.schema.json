@@ -1,0 +1,111 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "predeploy-operational-reserve.schema.json",
+  "title": "mETF Phase-0 predeployment operational reserve",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "receiptType", "schemaVersion", "status", "launchable", "blockers", "chainId",
+    "snapshot", "expiresAt", "bindings", "deploymentPlanIdentity", "sourceReplayIdentity", "policy",
+    "gasEvidence", "configuredValidatedOperationalReserve", "typedData",
+    "eip712Digest", "reproduceCommand"
+  ],
+  "properties": {
+    "receiptType": {"const": "metf.phase0.predeploy-operational-reserve"},
+    "schemaVersion": {"const": 1},
+    "status": {"const": "PREDEPLOY_ONLY"},
+    "launchable": {"const": false},
+    "blockers": {
+      "type": "array", "minItems": 1, "uniqueItems": true,
+      "contains": {"const": "live_finalized_graph_and_admission_not_yet_verified"},
+      "items": {"type": "string", "minLength": 1}
+    },
+    "chainId": {"const": 4663},
+    "snapshot": {
+      "$ref": "capacity-receipt.schema.json#/$defs/snapshot"
+    },
+    "expiresAt": {
+      "$ref": "capacity-receipt.schema.json#/$defs/positiveUintString"
+    },
+    "bindings": {
+      "type": "object", "additionalProperties": false,
+      "required": [
+        "capacityPolicy", "deploymentPlan", "shadowDeploymentPlan",
+        "deploymentBuildInfo", "founderGasEvidence"
+      ],
+      "properties": {
+        "capacityPolicy": {
+          "$ref": "capacity-receipt.schema.json#/$defs/artifact"
+        },
+        "deploymentPlan": {
+          "$ref": "capacity-receipt.schema.json#/$defs/artifact"
+        },
+        "shadowDeploymentPlan": {
+          "$ref": "capacity-receipt.schema.json#/$defs/artifact"
+        },
+        "deploymentBuildInfo": {
+          "$ref": "capacity-receipt.schema.json#/$defs/artifact"
+        },
+        "founderGasEvidence": {
+          "$ref": "capacity-receipt.schema.json#/$defs/artifact"
+        }
+      }
+    },
+    "deploymentPlanIdentity": {"$ref": "#/$defs/deploymentPlanIdentity"},
+    "sourceReplayIdentity": {"$ref": "#/$defs/sourceReplayIdentity"},
+    "policy": {
+      "$ref": "capacity-receipt.schema.json#/$defs/policy"
+    },
+    "gasEvidence": {
+      "$ref": "capacity-receipt.schema.json#/$defs/gasEvidence"
+    },
+    "configuredValidatedOperationalReserve": {
+      "$ref": "capacity-receipt.schema.json#/$defs/configuredReserve"
+    },
+    "typedData": {"type": "null"},
+    "eip712Digest": {"type": "null"},
+    "reproduceCommand": {"type": "string", "minLength": 1}
+  },
+  "$defs": {
+    "roles": {
+      "type": "object", "additionalProperties": false,
+      "required": ["guardian", "feeRecipient", "opener", "keeper", "capacitySigner", "founder"],
+      "properties": {
+        "guardian": {"$ref": "capacity-receipt.schema.json#/$defs/address"},
+        "feeRecipient": {"$ref": "capacity-receipt.schema.json#/$defs/address"},
+        "opener": {"$ref": "capacity-receipt.schema.json#/$defs/address"},
+        "keeper": {"$ref": "capacity-receipt.schema.json#/$defs/address"},
+        "capacitySigner": {"$ref": "capacity-receipt.schema.json#/$defs/address"},
+        "founder": {"$ref": "capacity-receipt.schema.json#/$defs/address"}
+      }
+    },
+    "sourceReplayIdentity": {
+      "type": "object", "additionalProperties": false,
+      "required": ["attestationSha256", "compilerInputSha256", "compilerOutputSha256"],
+      "properties": {
+        "attestationSha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+        "compilerInputSha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+        "compilerOutputSha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+      }
+    },
+    "deploymentPlanIdentity": {
+      "type": "object", "additionalProperties": false,
+      "required": [
+        "gitCommit", "graphHash", "routeHash", "seedConfigHash",
+        "requiredFounderNotionalWei", "deploymentSigner", "deploymentNonce",
+        "roles", "hasV2Routes"
+      ],
+      "properties": {
+        "gitCommit": {"type": "string", "pattern": "^[0-9a-f]{40}$"},
+        "graphHash": {"$ref": "capacity-receipt.schema.json#/$defs/nonZeroBytes32"},
+        "routeHash": {"$ref": "capacity-receipt.schema.json#/$defs/nonZeroBytes32"},
+        "seedConfigHash": {"$ref": "capacity-receipt.schema.json#/$defs/nonZeroBytes32"},
+        "requiredFounderNotionalWei": {"$ref": "capacity-receipt.schema.json#/$defs/positiveUintString"},
+        "deploymentSigner": {"$ref": "capacity-receipt.schema.json#/$defs/address"},
+        "deploymentNonce": {"$ref": "capacity-receipt.schema.json#/$defs/uintString"},
+        "roles": {"$ref": "#/$defs/roles"},
+        "hasV2Routes": {"type": "boolean"}
+      }
+    }
+  }
+}

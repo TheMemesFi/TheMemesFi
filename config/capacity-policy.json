@@ -1,0 +1,24 @@
+{
+  "schemaVersion": 1,
+  "policyType": "metf.phase0.capacity-policy",
+  "chainId": 4663,
+  "basketSize": 5,
+  "projectFeeBps": 100,
+  "canonicalPoolLpFeePips": 3000,
+  "maximumModeledPriceImpactBps": 200,
+  "maximumTwalAllocationBps": 1000,
+  "quoteSizesWei": [
+    "10000000000000000",
+    "25000000000000000",
+    "50000000000000000"
+  ],
+  "minimumRecommendedOrderWei": "50000000000000000",
+  "safetyMarginBps": 2500,
+  "receiptFreshnessSeconds": 3600,
+  "genesisTrancheCount": 10,
+  "genesisCommitmentGranularityWei": "500",
+  "tenTrancheCapGranularityWei": "5000",
+  "binarySearchIterations": 64,
+  "gasReserveMultiplierBps": 20000,
+  "maximumTransactionExecutionGasUnits": "15000000"
+}
