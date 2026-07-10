@@ -405,15 +405,15 @@ Completed in `25145f9` with deployment hardening in `5b4a642`: 9 canonical unit 
 - Produces: v2 checkpoint and fixed-window rate calculation.
 - Produces: v3 observe-based fixed-window rate calculation.
 
-- [ ] **Step 1: Write signature failures**
+- [x] **Step 1: Write signature failures**
 
 Reject wrong chain, escrow, routes hash, signer, nonce, expired signature, future timestamp, snapshot older than one hour, cap above immutable maxRaise and founder notional not fully prefunded.
 
-- [ ] **Step 2: Write deterministic TWAP vector tests**
+- [x] **Step 2: Write deterministic TWAP vector tests**
 
-V2 uses cumulative price differences across at least 30 minutes and requires the pre-window checkpoint. V3 uses observe at 1800 seconds and zero. Neither source may ratchet to current spot or silently fall back.
+V2 uses two stored cumulative observations over a bounded 30-to-60-minute interval and rejects reversed chronology, impossible UQ112x112 averages, malformed endpoints and returndata bombs. Task 8 must store the latest eligible start observation and a genuine end observation at the fundraising window close. V3 queries the exact delayed interval `[windowEnd - 1800, windowEnd]` via `observe([endSecondsAgo + 1800,endSecondsAgo])`, including canonical negative-tick rounding and both ratio branches. Neither source may ratchet to current spot or silently fall back.
 
-- [ ] **Step 3: Implement libraries and pass tests**
+- [x] **Step 3: Implement libraries and pass tests**
 
 ~~~bash
 cd contracts
@@ -421,11 +421,13 @@ forge test --match-path 'test/unit/CapacityReceipt.t.sol' -vv
 forge test --match-path 'test/unit/GenesisTwap.t.sol' -vv
 ~~~
 
-- [ ] **Step 4: Commit**
+- [x] **Step 4: Commit**
 
 ~~~text
-feat: verify pinned capacity and twap references
+feat: pin genesis capacity and twap receipts
 ~~~
+
+Completed in `5cae76b`: 22 CapacityReceipt and 29 deterministic/adversarial TWAP tests passed. The EIP-712 receipt binds all nine fields and a fixed domain, accepts only canonical low-s 65-byte signatures, enforces one-hour snapshot/expiry freshness and leaves nonce consumption to Genesis after successful validation.
 
 ### Task 8: Rebuild the complete Genesis state machine
 
