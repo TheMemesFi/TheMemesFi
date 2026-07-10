@@ -29,26 +29,36 @@ contract ZapRouterFeesTest is ZapExecutionFixture {
         assertEq(address(collector).balance, fee);
     }
 
-    function test_seedMintIsRestrictedAndProjectFeeFree() public {
+    function test_seedBasketIsRestrictedEqualSplitAndProjectFeeFree() public {
         uint256 gross = 10 ether;
-        uint256[5] memory splits = _equalSplits(gross);
+        uint256[5] memory vaultBefore;
+        for (uint256 i; i < 5; ++i) {
+            vaultBefore[i] = tokens[i].balanceOf(address(vault));
+        }
+        uint256[5] memory received = seed.executeSeed{value: gross}(address(zap), _zeros());
 
-        uint256 shares = seed.executeSeed{value: gross}(address(zap), splits, _zeros(), 0, address(seed));
-
-        assertEq(shares, gross / 5);
-        assertEq(metf.balanceOf(address(seed)), shares);
+        for (uint256 i; i < 5; ++i) {
+            assertEq(received[i], gross / 5);
+            assertEq(tokens[i].balanceOf(address(seed)), gross / 5);
+            assertEq(tokens[i].balanceOf(address(zap)), 0);
+            assertEq(tokens[i].balanceOf(address(vault)), vaultBefore[i]);
+        }
         assertEq(collector.totalProjectFeesReceived(), 0);
         assertEq(address(collector).balance, 0);
 
         vm.expectRevert();
-        _surface().seedMint{value: gross}(splits, _zeros(), 0, receiver);
+        _surface().executeSeedBasket{value: gross}(_zeros());
     }
 
-    function test_seedMintCannotDivertFeeExemptShares() public {
+    function test_seedBasketRejectsUnequalSplitAndStaleAdverseMinimum() public {
         uint256 gross = 10 ether;
-        uint256[5] memory splits = _equalSplits(gross);
         vm.expectRevert();
-        seed.executeSeed{value: gross}(address(zap), splits, _zeros(), 0, receiver);
+        seed.executeSeed{value: gross + 1}(address(zap), _zeros());
+
+        uint256[5] memory staleMinimum;
+        staleMinimum[0] = gross / 5 + 1;
+        vm.expectRevert();
+        seed.executeSeed{value: gross}(address(zap), staleMinimum);
     }
 
     function test_genesisBuysExactlyEqualLegsDirectlyWithoutSecondFee() public {

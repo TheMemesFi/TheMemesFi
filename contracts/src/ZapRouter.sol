@@ -190,7 +190,7 @@ contract ZapRouter is ReentrancyGuard {
         address indexed caller, address indexed receiver, uint256 grossEth, uint256 projectFee, uint256 shares
     );
     event GenesisBasketExecuted(uint256 grossEth, uint256[5] received);
-    event SeedMinted(address indexed receiver, uint256 grossEth, uint256 shares);
+    event SeedBasketExecuted(uint256 grossEth, uint256[5] received);
     event ZappedOut(
         address indexed caller,
         address indexed receiver,
@@ -360,24 +360,30 @@ contract ZapRouter is ReentrancyGuard {
         emit ZappedIn(msg.sender, receiver, msg.value, fee, shares);
     }
 
-    function seedMint(
-        uint256[5] calldata ethSplits,
-        uint256[5] calldata minTokenOut,
-        uint256 minShares,
-        address receiver
-    ) external payable nonReentrant returns (uint256 shares) {
+    function executeSeedBasket(uint256[5] calldata minTokenOut)
+        external
+        payable
+        nonReentrant
+        returns (uint256[5] memory received)
+    {
         if (msg.sender != liquiditySeedEscrow) revert OnlyLiquiditySeedEscrow();
-        if (receiver != liquiditySeedEscrow) revert InvalidReceiver();
         _requireExecutableRoutes();
+        if (msg.value == 0 || msg.value % 5 != 0) revert InvalidEthSplit();
 
-        uint256 splitTotal;
+        uint256 ethPerLeg = msg.value / 5;
+        uint256[5] memory balancesBefore;
         for (uint256 i; i < 5; ++i) {
-            splitTotal += ethSplits[i];
+            balancesBefore[i] = MeasuredTransfer.balanceOf(_basket[i], msg.sender);
         }
-        if (splitTotal != msg.value) revert InvalidEthSplit();
+        for (uint256 i; i < 5; ++i) {
+            received[i] = _swapEthForToken(uint8(i), ethPerLeg, minTokenOut[i], msg.sender);
+        }
+        for (uint256 i; i < 5; ++i) {
+            balancesBefore[i] += received[i];
+        }
+        _requireTokenBalancesAt(msg.sender, balancesBefore);
 
-        shares = _buyAndMint(ethSplits, minTokenOut, minShares, receiver, msg.sender);
-        emit SeedMinted(receiver, msg.value, shares);
+        emit SeedBasketExecuted(msg.value, received);
     }
 
     function executeGenesisBasket(uint256[5] calldata minTokenOut)

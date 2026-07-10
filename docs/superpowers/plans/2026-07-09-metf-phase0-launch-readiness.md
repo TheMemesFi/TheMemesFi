@@ -496,37 +496,47 @@ feat: close genesis launch state machine
 ### Task 9: Atomically seed and permanently lock the canonical pool
 
 **Files:**
+- Modify: contracts/foundry.toml
+- Modify: contracts/src/BasketVault.sol
+- Modify: contracts/src/ZapRouter.sol
 - Create: contracts/src/LiquiditySeedEscrow.sol
+- Create: contracts/src/libraries/LiquiditySeedValidation.sol
 - Create: contracts/test/unit/LiquiditySeedEscrow.t.sol
+- Create: contracts/test/unit/LiquiditySeedMathProperties.t.sol
 - Create: contracts/test/integration/SeedLockFinalize.t.sol
+- Create: contracts/test/integration/SeedRealVault.t.sol
 - Create: contracts/test/mocks/MockV4PositionManager.sol
 
 **Interfaces:**
 - Produces: constructor that deploys LiquidityLock(positionManager,address(this)) and exposes lock()
 - Produces: fund() payable
-- Produces: seedAndLockAndFinalize(SeedParams calldata)
+- Produces: seedAndLockAndFinalize() with no caller-controlled execution parameters
 - Produces: recoverFounderSeed(address receiver)
-- Consumes: ZapRouter.seedMint, LiquidityLock and Genesis finalization callback.
+- Consumes: ZapRouter.executeSeedBasket, BasketVault.seedMint, LiquidityLock and Genesis finalization callback.
 
-- [ ] **Step 1: Write atomicity failures**
+- [x] **Step 1: Write atomicity failures**
 
 Revert all state if proportional mint, pool initialization, full-range NFT mint, NFT transfer, ownerOf(lock) verification or Genesis finalization fails.
 
-- [ ] **Step 2: Write custody-boundary failures**
+- [x] **Step 2: Write custody-boundary failures**
 
-Only Founder can prefund and only in Configured/Open before execution. The Escrow constructor deploys the unique LiquidityLock bound to itself and the immutable PositionManager. The Escrow cannot receive participant assets, change recipients or recover in Finalized. Recovery is Founder-only and sends only unused seed balances.
+Only Founder can prefund before `open()`. The Escrow constructor deploys the unique LiquidityLock bound to itself and the immutable PositionManager. The Escrow cannot receive participant assets, change recipients or recover in Finalized. Recovery exists only in `Refund` or `Recovery`, is Founder-only and sends only tracked unused seed ETH; forced ETH and foreign tokens are never swept.
 
-- [ ] **Step 3: Implement full-range seed**
+- [x] **Step 3: Implement full-range seed**
 
-Use protocol minimum and maximum usable ticks for spacing 60. The resulting PositionManager tokenId is stored once, transferred directly to LiquidityLock and verified through ownerOf before Genesis.finalize.
+Commit only the graph, Founder basket ETH and LP-native budget. Atomically derive five 3-percent-haircut minimums from measured Genesis execution, buy equal ETH legs, mint against the real Vault ratios, cap donation recognition, apply the conservative valuation haircut, initialize the canonical pool and calculate full-range liquidity at the protocol usable ticks for spacing 60. The resulting PositionManager tokenId is stored once, transferred directly to LiquidityLock and verified through ownerOf before Genesis.finalize; surplus seed mETF is locked with it.
 
-- [ ] **Step 4: Run and commit**
+- [x] **Step 4: Run and commit**
 
 ~~~bash
 cd contracts
-forge test --match-path 'test/unit/LiquiditySeedEscrow.t.sol' -vv
-forge test --match-path 'test/integration/SeedLockFinalize.t.sol' -vv
+FOUNDRY_PROFILE=task5_unit forge test --match-path 'test/unit/LiquiditySeedEscrow.t.sol' -vv
+FOUNDRY_PROFILE=task5_unit forge test --match-path 'test/unit/LiquiditySeedMathProperties.t.sol' --fuzz-runs 10000 -vv
+FOUNDRY_PROFILE=task9_integration forge test --match-path 'test/integration/SeedRealVault.t.sol' -vv
+FOUNDRY_PROFILE=task9_integration forge test --match-path 'test/integration/SeedLockFinalize.t.sol' -vv
 ~~~
+
+Closed 10 July 2026 after independent re-review: the unit gate passes 314/314 with each of seven seed-math properties at 10,000 runs; the actual BasketVault/METF integration passes 2/2; the upstream real-v4 PositionManager settlement, immediate buy/sell, NFT lock and Finalized path pass 1/1 under the isolated `task9_integration` via-IR profile. The rounding counterexample is fixed with ceil/ceil arithmetic, failed redeem legs remain claimable despite positive minimums, State 5 has no Founder recovery path, States 6/7 recover only tracked seed ETH, and production size/build checks remain below EIP-170.
 
 Commit:
 

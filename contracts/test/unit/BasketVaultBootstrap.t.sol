@@ -12,10 +12,15 @@ contract MockSystemEndpoint {}
 contract MockGenesisEndpoint {
     address public immutable vault;
     address public immutable metf;
+    uint8 public state = 5;
 
     constructor(address vault_, address metf_) {
         vault = vault_;
         metf = metf_;
+    }
+
+    function setState(uint8 state_) external {
+        state = state_;
     }
 }
 

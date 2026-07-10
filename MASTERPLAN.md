@@ -1,4 +1,4 @@
-# mETF — Masterplan v2.0 (Stand: 9. Juli 2026, Founder-freigegeben)
+# mETF — Masterplan v2.0 (Stand: 10. Juli 2026, Founder-freigegeben)
 
 > Vollständige Dokumentation des Projekts: On-Chain-Memecoin-Index auf der Robinhood Chain.
 > v2.0: Das verbindliche Phase-0-Launch-Design wurde vom Founder ausdrücklich freigegeben. Die vollständige technische Spezifikation ist Bestandteil dieses Masterplans: [`docs/superpowers/specs/2026-07-09-metf-phase0-launch-design.md`](./docs/superpowers/specs/2026-07-09-metf-phase0-launch-design.md). Bei einem Widerspruch zu älteren, historisch erhaltenen Abschnitten gilt ausschließlich diese freigegebene Spezifikation.
@@ -76,6 +76,7 @@ Der gesamte bestätigte Phase-0-Korb ist Robinhood-Chain-nativ. „100x" bleibt 
   - „Alle zum selben Kurs" gilt für den (kosteninklusiven) Durchschnittskurs der Ausführung.
 - Der kanonische mETF/native-ETH-Pool akzeptiert nur Exact-Input, verwendet 0,30 % statische LP-Fee und startet mit 1 % Hook-Projektgebühr. Keine Sniper-/Decay-Tax; der Guardian kann die Projektgebühr ausschließlich irreversibel senken, bis auf 0 %.
 - Founder-Kapital wird ausschließlich für den proportionalen Seed-Mint, die native ETH-Seite der Full-Range-v4-Position und Gas benötigt. Die konkrete Mindesthöhe folgt aus dem frischen Kapazitäts-Receipt; Vault-Backing und Pool-ETH werden niemals doppelt gezählt.
+- Der `LiquiditySeedEscrow` schreibt vorab nur Systemgraph, zusätzlichen Korb-ETH und maximales LP-ETH fest. Beim Ausführen leitet er Mindestmengen, gedeckte Seed-mETF, konservativen Startpreis und Full-Range-Liquidität atomar aus den tatsächlich gemessenen Genesis-/Seed-Beständen ab; positive Donations werden für den Startpreis gedeckelt, negative Abweichungen nicht versteckt. LP-NFT und ungenutzte Seed-mETF bleiben dauerhaft im Lock. In `Finalized` gibt es keinen Founder-Rückholpfad; nur ein fehlgeschlagener Launch in `Refund`/`Recovery` gibt getrenntes, nachweislich ungenutztes Seed-ETH zurück.
 
 ---
 
@@ -89,12 +90,15 @@ Der gesamte bestätigte Phase-0-Korb ist Robinhood-Chain-nativ. „100x" bleibt 
 - ⏰ Gas-Sponsoring (Robinhood Wallet) endet ~29.09.2026.
 - **Noch live zu verifizieren:** Robinhood Connect als Ziel-Chain-Onramp für dApps. Basket-Assets werden in Phase 0 nicht gebridgt.
 
-### Contracts v1 (Review-Anpassungen fett)
+### Contracts v1 (acht feste Deployments, keine Proxies)
 1. **mETF Token** — ERC-20, Mint/Burn nur Vault.
 2. **BasketVault** — In-Kind-Mint/Redeem; Virtual Shares + tote Start-Shares; balanceOf-Delta-Messung; Quarantäne = **nur Kauf-Freeze** (kein Auto-Verkauf); try/catch-Redeem **mit pro Coin anteilsbasierter Claim-Unit-Registry für übersprungene Coins**. Es gibt keine nominal reservierten Senior-Claims: Ein fehlgeschlagenes Leg wandelt die verbrannten mETF-Units 1:1 in Claim-Units dieses Coins um; Claim-Auszahlung und spätere Mints verwenden denselben per-Coin Nenner. Claim-Units sind in frei wählbaren Teilmengen einlösbar, damit permanente Anti-Whale-/Max-Transfer-Limits eines fremden Coins keinen großen Anspruch dauerhaft sperren.
 3. **ZapRouter** — fünf einmalig domain-/codehash-gebundene v2/v3-Routen; explizite proportionale ETH-Splits; exakt eine 1-%-Gebühr; fünfteilige Balance-Integritätschecks; isolierte Zap-Out-Legs; direkte Coin-Rückgabe oder anteilige, teilbare Inventory-Units mit `minNet`. Keine Adminroute und kein Sweep fremder Bestände.
-4. **FeeHook v1 — OHNE NAV-Logik:** nur kanonischer native-ETH/mETF-Key, 0,30 % statische LP-Fee, Exact-Input-only und 1 % ETH-seitige Projektgebühr direkt an den FeeCollector. Keine Sniper-, Decay-, Buyback- oder Basket-Logik. Circuit Breaker kann die Gebühr nur irreversibel senken.
-5. **GenesisEscrow** — geschlossene State Machine mit Refund/Recovery, TWAP-/Capacity-Receipts und ohne Custody-Ausweg; vollständiger interner Security-Scope.
+4. **FeeCollector** — unveränderlicher Empfängerpfad für die einmalige Projektgebühr je offiziellem Zap-/Pool-Trade; keine Vault-Verbindung und kein austauschbarer Begünstigter.
+5. **FeeHook v1 — OHNE NAV-Logik:** nur kanonischer native-ETH/mETF-Key, 0,30 % statische LP-Fee, Exact-Input-only und 1 % ETH-seitige Projektgebühr direkt an den FeeCollector. Keine Sniper-, Decay-, Buyback- oder Basket-Logik. Circuit Breaker kann die Gebühr nur irreversibel senken.
+6. **GenesisEscrow** — geschlossene State Machine mit Refund/Recovery, TWAP-/Capacity-Receipts und ohne Custody-Ausweg; vollständiger interner Security-Scope.
+7. **LiquiditySeedEscrow** — hält nur getracktes Founder-ETH, leitet Seed-/Preis-/LP-Werte atomar aus Live-Beständen ab und kann einen erfolgreichen Launch nicht rückabwickeln.
+8. **LiquidityLock** — wird vom SeedEscrow erzeugt und hält das kanonische PositionManager-NFT plus überschüssige gedeckte Seed-mETF permanent ohne Transfer-/Withdraw-Pfad.
 - Templates: v4-template (HookMiner), OpenZeppelin uniswap-hooks, reserve-index-dtf als Referenz.
 
 ---
@@ -148,13 +152,12 @@ Generischer „erster Meme-ETF"-Claim tot (MEMEETF seit 2023, METF-Leiche auf So
 
 ## 11. Nächste Schritte
 
-1. Token, Vault und ZapRouter sind implementiert; Task-5-Gate: 53 fokussierte Tests plus 10.000 Fee-Fuzz-Cases, ZapRouter 22.246 Bytes Runtime.
-2. FeeHook v1 inklusive echtem CREATE2-`0x20cc`-Deploy-Gate ist implementiert: 22/22 fokussierte Tests, echter PoolManager und 5.331 Bytes Runtime. CapacityReceipt sowie gepinnte v2/v3-TWAP-Adapter sind ebenfalls implementiert und mit 53/53 Tests geprüft; Signaturauthentizität wird vor jeder live-state Refund-Entscheidung bewiesen. Als Nächstes folgt GenesisEscrow; der vollständige Gesamtbuild folgt nach Migration aller Legacy-Consumer.
-3. Launch-Day-Token-/Pool-Gates und stateful Pool-Tiefen-Rechnung für Genesis-Cap und Founder-Seedbudget.
-4. Backtest (Startkorb UND Rotation; vorregistriert).
-5. Website-MVP (Live-Split, Zähler, ehrliche Risiko-Zeile).
-6. FINMA-Voranfrage (präzisierte Frage aus §7), Entity, Handles.
-7. Interne Security-Gates → frisches vollständiges Robinhood-Testnet → öffentliche Unaudited-Kennzeichnung → Founder-signierter Mainnet-Launch ohne künstliches Wunschdatum.
+1. Die acht Contract-Bausteine inklusive geschlossener Genesis-State-Machine und atomarem Seed-/Full-Range-v4-/Permanent-Lock-Pfad sind implementiert. Seed-Mathematik läuft über sieben Properties mit je 10.000 Fuzz-Runs; echter BasketVault/METF- und upstream-v4-PositionManager-Pfad sind grün. In `Finalized` existiert ausdrücklich kein Founder-Recovery-Pfad.
+2. Die fünf festen Mainnet-Routen sind an Block 5.782.662 mit Token-/Pool-/Infrastruktur-Codehashes und 5/5 vollständigen Buy-Transfer-Sell-Roundtrips bewiesen. Sie bleiben bis zum echten Deployment nur Kandidaten; der domain-gebundene `routeHash` entsteht erst mit Task 10.
+3. Als Nächstes: deterministischer Acht-Contract-Deploygraph samt gelinkter Seed-Validation-Library, Setup-Erasure und Deployment-Receipt; danach Scanner-Live-Collectors sowie stateful Kapazitäts-/Founder-Budget-Rechnung.
+4. Die typed Wallet-App befindet sich im finalen unabhängigen Review; vollständige Playwright-Zustandsmatrix und Release-Gate folgen getrennt.
+5. Danach: Clean-Clone-Gesamtgate, frische vollständige Robinhood-Testnet-Generalprobe, Source-Verifikation, interne Mehrfachprüfung und Founder-Handoff. Mainnet, echtes Geld, DNS und Founder-Signaturen bleiben gestoppt.
+6. Außerhalb der technischen Umsetzung offen: FINMA-Voranfrage, Entity/Handles, Zielregionen und abschließende Founder-Risikoentscheidung.
 
 ## 12. Schlüssel-Links
 

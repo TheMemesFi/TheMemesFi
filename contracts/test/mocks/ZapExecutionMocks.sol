@@ -17,12 +17,7 @@ interface IZapExecutionSurface {
 
     function executeGenesisBasket(uint256[5] calldata minTokenOut) external payable returns (uint256[5] memory received);
 
-    function seedMint(
-        uint256[5] calldata ethSplits,
-        uint256[5] calldata minTokenOut,
-        uint256 minShares,
-        address receiver
-    ) external payable returns (uint256 shares);
+    function executeSeedBasket(uint256[5] calldata minTokenOut) external payable returns (uint256[5] memory received);
 
     function claimFailedLeg(address token, uint256 units, address receiver, uint256 minNet)
         external
@@ -237,14 +232,12 @@ contract ZapExecutionCaller {
         return IZapExecutionSurface(router).executeGenesisBasket{value: msg.value}(minTokenOut);
     }
 
-    function executeSeed(
-        address router,
-        uint256[5] calldata ethSplits,
-        uint256[5] calldata minTokenOut,
-        uint256 minShares,
-        address receiver
-    ) external payable returns (uint256 shares) {
-        return IZapExecutionSurface(router).seedMint{value: msg.value}(ethSplits, minTokenOut, minShares, receiver);
+    function executeSeed(address router, uint256[5] calldata minTokenOut)
+        external
+        payable
+        returns (uint256[5] memory received)
+    {
+        return IZapExecutionSurface(router).executeSeedBasket{value: msg.value}(minTokenOut);
     }
 }
 

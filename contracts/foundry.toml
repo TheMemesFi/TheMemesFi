@@ -42,6 +42,15 @@ src = "test/adversarial"
 test = "test/adversarial"
 script = "test/adversarial"
 
+# The upstream v4 PositionManager test graph needs IR compilation. Keeping the
+# integration roots isolated also prevents retired pre-plan tests from entering
+# the launch-seed gate.
+[profile.task9_integration]
+src = "test/integration"
+test = "test/integration"
+script = "test/integration"
+via_ir = true
+
 [profile.routes_fork]
 src = "test/fork"
 test = "test/fork"

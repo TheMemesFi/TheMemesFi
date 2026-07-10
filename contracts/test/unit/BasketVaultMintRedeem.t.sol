@@ -18,6 +18,22 @@ contract BasketVaultMintRedeemTest is BasketVaultTestBase {
         _fundAndApprove(alice, 1_000 ether);
     }
 
+    function test_AttackerCannotMintOrRedeemBeforeGenesisFinalized() public {
+        genesisEndpoint.setState(4);
+        uint256[5] memory offered = _amounts(1 ether, 2 ether, 3 ether, 4 ether, 5 ether);
+
+        vm.prank(alice);
+        vm.expectRevert();
+        vault.mint(offered, 0, alice);
+
+        vm.prank(address(genesisEndpoint));
+        metf.transfer(alice, 1 ether);
+        uint256[5] memory minimums;
+        vm.prank(alice);
+        vm.expectRevert();
+        vault.redeem(1 ether, minimums, alice, alice);
+    }
+
     function test_PreviewMintUsesMinimumVirtualRatioAndCeilingNeededAmounts() public view {
         uint256[5] memory received = _amounts(1 ether, 3 ether, 6 ether, 10 ether, 15 ether);
         (uint256 shares, uint256[5] memory used) = vault.previewMint(received);
@@ -410,6 +426,26 @@ contract BasketVaultMintRedeemTest is BasketVaultTestBase {
         assertEq(vault.deferredUnits(bob, address(coins[0])), 0);
     }
 
+    function test_FailedLegDefersDespitePositivePreviewMinimumWhileHealthyLegsHonorMinimums() public {
+        uint256[5] memory offered = _amounts(1 ether, 2 ether, 3 ether, 4 ether, 5 ether);
+        vm.prank(alice);
+        (uint256 shares,) = vault.mint(offered, 1, alice);
+
+        uint256[5] memory minimums = vault.previewRedeem(shares);
+        coins[0].setPushReverts(true);
+
+        vm.prank(alice);
+        (uint256[5] memory paid, uint256[5] memory deferred) = vault.redeem(shares, minimums, bob, bob);
+
+        assertEq(paid[0], 0);
+        assertEq(deferred[0], shares);
+        assertEq(vault.deferredUnits(bob, address(coins[0])), shares);
+        for (uint256 i = 1; i < 5; ++i) {
+            assertGe(paid[i], minimums[i]);
+            assertEq(deferred[i], 0);
+        }
+    }
+
     function test_RedeemRevertsWhenLaterLegDonatesEarlierConstituent() public {
         uint256[5] memory offered = _amounts(1 ether, 2 ether, 3 ether, 4 ether, 5 ether);
         vm.prank(alice);
@@ -512,7 +548,7 @@ contract BasketVaultMintRedeemTest is BasketVaultTestBase {
         vault.executeClaimLeg(address(coins[0]), outsider, 1);
     }
 
-    function test_RedeemMinimumAppliesToRecipientCreditAndRevertsBurnAtomically() public {
+    function test_RedeemMinimumDoesNotBlockIncompleteDebitDeferral() public {
         uint256[5] memory offered = _amounts(1 ether, 2 ether, 3 ether, 4 ether, 5 ether);
         vm.prank(alice);
         (uint256 shares,) = vault.mint(offered, 1, alice);
@@ -523,11 +559,12 @@ contract BasketVaultMintRedeemTest is BasketVaultTestBase {
         minimums[0] = entitlement[0];
 
         vm.prank(alice);
-        vm.expectRevert(BasketVault.SlippageAmount.selector);
-        vault.redeem(shares, minimums, bob, bob);
+        (uint256[5] memory paid, uint256[5] memory deferred) = vault.redeem(shares, minimums, bob, bob);
 
-        assertEq(metf.balanceOf(alice), shares);
-        assertEq(vault.deferredUnits(bob, address(coins[0])), 0);
+        assertEq(metf.balanceOf(alice), 0);
+        assertEq(paid[0], 0);
+        assertEq(deferred[0], shares);
+        assertEq(vault.deferredUnits(bob, address(coins[0])), shares);
         assertEq(coins[0].balanceOf(bob), 0);
     }
 

@@ -6,6 +6,10 @@ import {ReentrancyGuard} from "@openzeppelin/contracts/utils/ReentrancyGuard.sol
 import {METF} from "./METF.sol";
 import {MeasuredTransfer} from "./libraries/MeasuredTransfer.sol";
 
+interface IBasketVaultGenesisState {
+    function state() external view returns (uint8);
+}
+
 /// @title BasketVault
 /// @notice Permanent five-asset, in-kind accounting for Phase-0 mETF.
 /// @dev There is no owner, upgrade path, rotation, rebalancing, NAV fee or asset rescue surface.
@@ -63,9 +67,12 @@ contract BasketVault is ReentrancyGuard {
     mapping(address user => mapping(address token => uint256 units)) public deferredUnits;
     mapping(address token => uint256 units) public totalDeferredUnits;
     mapping(address token => uint256 amount) public accountedBalance;
+    mapping(address token => uint256 amount) public bootstrapReceived;
+    bool public seedMinted;
 
     event SystemConfigured(address indexed metf, address indexed genesisEscrow, address indexed liquidityLock);
     event Bootstrapped(uint256[5] received, uint256 genesisShares, uint256 lockedShares);
+    event SeedMinted(uint256 shares, uint256[5] received, uint256[5] proportionalAmounts);
     event Minted(address indexed caller, address indexed receiver, uint256 shares, uint256[5] usedAmounts);
     event Redeemed(
         address indexed caller, address indexed receiver, uint256 shares, uint256[5] paid, uint256[5] deferredUnitsAdded
@@ -97,7 +104,9 @@ contract BasketVault is ReentrancyGuard {
     error InvalidMetfVault();
     error NotConfigured();
     error OnlyGenesis();
+    error OnlyLiquiditySeedEscrow();
     error AlreadyBootstrapped();
+    error SeedAlreadyMinted();
     error UnexpectedSupply();
     error BootstrapAssetTooSmall();
     error NotBootstrapped();
@@ -122,6 +131,7 @@ contract BasketVault is ReentrancyGuard {
     error RedeemPaused();
     error InvalidPauseDuration();
     error RedeemPauseCooldown();
+    error WrongGenesisState();
 
     modifier onlyGuardian() {
         if (msg.sender != guardian || guardian == address(0)) revert OnlyGuardian();
@@ -218,6 +228,7 @@ contract BasketVault is ReentrancyGuard {
         for (uint256 i; i < 5; ++i) {
             if (expectedBalances[i] < MIN_BOOTSTRAP_ASSET) revert BootstrapAssetTooSmall();
             accountedBalance[_basket[i]] = expectedBalances[i];
+            bootstrapReceived[_basket[i]] = received[i];
         }
 
         bootstrapped = true;
@@ -234,6 +245,7 @@ contract BasketVault is ReentrancyGuard {
         returns (uint256 shares, uint256[5] memory usedAmounts)
     {
         _requireBootstrapped();
+        _requireNormalMintOpen();
         _requireReceiver(receiver);
         if (mintPaused()) revert MintPaused();
 
@@ -275,6 +287,55 @@ contract BasketVault is ReentrancyGuard {
         emit Minted(msg.sender, receiver, shares, usedAmounts);
     }
 
+    /// @notice One atomic pre-finalization proportional mint reserved for LiquiditySeedEscrow.
+    /// @dev Positive donations are excluded from the pricing balances; every measured seed token remains in the Vault.
+    function seedMint(uint256[5] calldata maxAmounts, address receiver)
+        external
+        nonReentrant
+        returns (uint256 shares, uint256[5] memory received, uint256[5] memory proportionalAmounts)
+    {
+        _requireBootstrapped();
+        _requireCommittedCodehashes();
+        if (msg.sender != liquiditySeedEscrow || receiver != liquiditySeedEscrow) {
+            revert OnlyLiquiditySeedEscrow();
+        }
+        if (IBasketVaultGenesisState(genesisEscrow).state() != 4) revert WrongGenesisState();
+        if (seedMinted) revert SeedAlreadyMinted();
+        if (mintPaused()) revert MintPaused();
+
+        uint256[5] memory liveBalances = _snapshotBalances();
+        uint256[5] memory pricingBalances;
+        uint256[5] memory effectiveSupply;
+        uint256 supply = metf.totalSupply();
+        for (uint256 i; i < 5; ++i) {
+            address token = _basket[i];
+            pricingBalances[i] = Math.min(liveBalances[i], bootstrapReceived[token]);
+            effectiveSupply[i] = supply + totalDeferredUnits[token];
+            accountedBalance[token] = liveBalances[i];
+        }
+
+        seedMinted = true;
+        for (uint256 i; i < 5; ++i) {
+            if (maxAmounts[i] == 0) revert ZeroAmount();
+            received[i] = MeasuredTransfer.pull(_basket[i], msg.sender, maxAmounts[i]).received;
+            if (received[i] == 0) revert ZeroAmount();
+        }
+        (shares, proportionalAmounts) = _quoteMint(received, pricingBalances, effectiveSupply);
+
+        uint256[5] memory expectedBalances;
+        for (uint256 i; i < 5; ++i) {
+            if (proportionalAmounts[i] > received[i]) revert BalanceIntegrityCheckFailed();
+            expectedBalances[i] = liveBalances[i] + received[i];
+        }
+        _requireExactBalances(expectedBalances);
+        for (uint256 i; i < 5; ++i) {
+            accountedBalance[_basket[i]] = expectedBalances[i];
+        }
+
+        metf.mint(receiver, shares);
+        emit SeedMinted(shares, received, proportionalAmounts);
+    }
+
     /// @notice Quotes a mint from already-measured receipts and per-token effective supply.
     function previewMint(uint256[5] calldata received)
         external
@@ -282,6 +343,7 @@ contract BasketVault is ReentrancyGuard {
         returns (uint256 shares, uint256[5] memory usedAmounts)
     {
         _requireBootstrapped();
+        _requireNormalMintOpen();
         uint256[5] memory balancesBefore;
         uint256[5] memory effectiveSupply;
         uint256 supply = metf.totalSupply();
@@ -299,6 +361,7 @@ contract BasketVault is ReentrancyGuard {
         returns (uint256[5] memory paid, uint256[5] memory deferredUnitsAdded)
     {
         _requireBootstrapped();
+        _requireNormalRedeemOpen();
         _requireReceiver(assetReceiver);
         _requireReceiver(claimOwner);
         if (block.timestamp < redeemPausedUntil) revert RedeemPaused();
@@ -324,7 +387,7 @@ contract BasketVault is ReentrancyGuard {
                     settled = true;
                 } catch {}
             }
-            if (credit < minAmounts[i]) revert SlippageAmount();
+            if (settled && credit < minAmounts[i]) revert SlippageAmount();
             if (credit < debit) emit TransferLoss(_basket[i], assetReceiver, debit, credit);
 
             paid[i] = credit;
@@ -389,6 +452,7 @@ contract BasketVault is ReentrancyGuard {
     /// @notice Quotes token amounts at current live balances, or telemetry only while a leg is unqueryable.
     function previewRedeem(uint256 shares) external view returns (uint256[5] memory amounts) {
         _requireBootstrapped();
+        _requireNormalRedeemOpen();
         if (shares == 0) return amounts;
         uint256 supply = metf.totalSupply();
         for (uint256 i; i < 5; ++i) {
@@ -562,6 +626,17 @@ contract BasketVault is ReentrancyGuard {
 
     function _requireBootstrapped() internal view {
         if (!bootstrapped) revert NotBootstrapped();
+    }
+
+    function _requireNormalMintOpen() internal view {
+        _requireCommittedCodehashes();
+        if (IBasketVaultGenesisState(genesisEscrow).state() != 5) revert WrongGenesisState();
+    }
+
+    function _requireNormalRedeemOpen() internal view {
+        _requireCommittedCodehashes();
+        uint8 genesisState = IBasketVaultGenesisState(genesisEscrow).state();
+        if (genesisState != 5 && genesisState != 7) revert WrongGenesisState();
     }
 
     function _requireReceiver(address receiver) internal view {

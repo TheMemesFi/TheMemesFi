@@ -81,6 +81,7 @@ abstract contract AdversarialVaultBase is Test {
         uint256[5] memory genesisAmounts = _sameAmounts(100 ether);
         vm.prank(address(genesis));
         vault.bootstrap(genesisAmounts);
+        genesis.setState(5);
     }
 
     function _fundAndApprove(address account, uint256 amount) internal {
@@ -163,6 +164,20 @@ abstract contract AdversarialVaultBase is Test {
 }
 
 contract BasketVaultAdversarialTest is AdversarialVaultBase {
+    function test_PreFinalPublicMintAndRedeemRemainClosed() public {
+        genesis.setState(4);
+        uint256[5] memory offered = _sameAmounts(1 ether);
+        vm.prank(alice);
+        vm.expectRevert(BasketVault.WrongGenesisState.selector);
+        vault.mint(offered, 0, alice);
+
+        uint256 shares = _giveGenesisShares(alice, 1 ether);
+        uint256[5] memory minimums;
+        vm.prank(alice);
+        vm.expectRevert(BasketVault.WrongGenesisState.selector);
+        vault.redeem(shares, minimums, alice, alice);
+    }
+
     function test_HostileModelPauseSwitchIsObservable() public {
         AdversarialToken token = new AdversarialToken("Observable", "OBS");
         token.mint(address(this), 1 ether);
