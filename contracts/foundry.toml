@@ -30,6 +30,18 @@ depth = 128
 fail_on_revert = true
 show_metrics = true
 
+# Task 5 compiles only the migrated unit/adversarial suites while the pre-plan
+# Hook and Genesis consumers still target the retired ZapRouter ABI.
+[profile.task5_unit]
+src = "test/unit"
+test = "test/unit"
+script = "test/unit"
+
+[profile.task5_adversarial]
+src = "test/adversarial"
+test = "test/adversarial"
+script = "test/adversarial"
+
 [rpc_endpoints]
 robinhood_testnet = "https://rpc.testnet.chain.robinhood.com"
 robinhood_mainnet = "https://rpc.mainnet.chain.robinhood.com"
