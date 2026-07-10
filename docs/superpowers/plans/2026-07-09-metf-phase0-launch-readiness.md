@@ -440,26 +440,28 @@ Completed in `5cae76b` with two-phase authentication hardening in `2594703`: 24 
 
 **Interfaces:**
 - Produces enum State Configured,Open,Committed,Executing,LiquidityPending,Finalized,Refund,Recovery.
+- Produces graph-independent constructor plus one-shot configureSystem(SystemConfig) with reciprocal codehash checks and setup erasure.
 - Produces: open(CapacityReceiptData,bytes signature)
 - Produces: deposit(), withdraw(uint256)
-- Produces: checkpointV2(uint8 leg)
+- Produces: checkpointV2Start(), checkpointV2End()
 - Produces: commit(CapacityReceiptData,bytes signature)
 - Produces: commitTranche(bytes32 commitment)
 - Produces: executeTranche(uint256 amount,uint256[5] minOut,bytes32 salt)
 - Produces: expireTranche(), enterRefund(), enterRecovery()
-- Produces independent claimRefundETH(), claimRefundToken(uint8,address), claimMETF(address), claimRecoveryFee(address).
+- Produces: previewRefundToken(address,uint8,uint256)
+- Produces independent claimRefundETH(address), claimRefundToken(uint8,uint256,address,uint256), claimMETF(address), claimRecoveryFee(address).
 
 - [ ] **Step 1: Encode every state transition as a failing table test**
 
-Every action is tested from every state. open starts exactly 72 hours; execution deadline is window end plus seven days. Terminal states cannot leave.
+Every action is tested from every state. open starts exactly 72 hours; commit deadline is window end plus one hour and the shared execution/liquidity deadline is window end plus seven days. Terminal states cannot leave. The graph-independent Genesis/Seed CREATE2 constructors plus deterministic SystemDeployer CREATE nonces for Vault/METF must be proven without an initcode fixed point.
 
 - [ ] **Step 2: Test participant and reserved-fee accounting**
 
-Deposits and withdrawals are permitted only in Open. The 1 percent fee is reserved once. Refund snapshots remaining ETH and five token balances. Each user owns six floor-rounded independent claims; effects precede calls and a failed token claim remains open.
+Deposits and withdrawals are permitted only in Open and only in 500-wei increments. The 1 percent fee is reserved once and the net budget is exactly divisible by five. Refund uses tracked remaining ETH plus five live Remaining-Unit ledgers with selected partial token units, exact debit, positive credit and minNet; no nominal Snapshot/Senior claims. Effects precede calls and a failed token claim remains open.
 
 - [ ] **Step 3: Test tranche commit/reveal**
 
-Commit delay is 50 blocks, expiry 1200 blocks, successful-tranche cooldown 12 minutes, first-to-last execution at least two hours, normal tranche 5 to 10 percent, final remainder exempt from minimum and every leg exactly 20 percent. Each minOut is at least floor(leg ETH * immutable reference rate * 97 / 100).
+Commit delay is inclusive at +50 blocks, expiry exclusive at +1200, successful-tranche cooldown 12 minutes, first-to-last execution at least two hours, normal tranche 5 to 10 percent, final remainder exempt only from the 5-percent floor but never from minExecutable/max, and every leg exactly 20 percent. A tranche may not create an unexecutable remainder. Each minOut uses one rounding and is at least `floor(leg ETH * immutable referenceRateX18 * 97 / 1e20)`.
 
 - [ ] **Step 4: Implement state machine and one-time bootstrap**
 
