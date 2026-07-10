@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   classifyQuoteState,
+  fetchTradeQuoteBundle,
   isQuoteFresh,
   parseTradeQuoteBundle,
   selectBestRoute,
@@ -20,6 +21,7 @@ function route(routeName: "pool" | "zap", output: bigint, overrides: Partial<Rou
     minimumOutput: output - 1n,
     quotedAtMs: nowMs,
     blockNumber: currentBlock,
+    blockHash: `0x${"f".repeat(64)}`,
     costs: {
       projectFee: 1n,
       lpFee: 1n,
@@ -219,6 +221,12 @@ describe("trade quote receipt binding", () => {
         codehash: `0x${"c".repeat(64)}`,
       },
     },
+    quoteService: {
+      endpoint: "https://thememeetf.com/api/quote",
+      serviceVersion: "a".repeat(40),
+      serviceIdentitySha256: "b".repeat(64),
+      serviceArtifactSha256: "c".repeat(64),
+    },
   } as unknown as DeploymentReceipt;
 
   function bundle(): unknown {
@@ -233,12 +241,16 @@ describe("trade quote receipt binding", () => {
     return {
       schemaVersion: 1,
       chainId: 46630,
+      serviceVersion: receipt.quoteService.serviceVersion,
+      serviceIdentitySha256: receipt.quoteService.serviceIdentitySha256,
+      serviceArtifactSha256: receipt.quoteService.serviceArtifactSha256,
       action: "buy",
       amountIn: "1000",
       routeHash: receipt.routeHash,
       poolId: receipt.canonicalPoolKey.poolId,
       quotedAtMs: nowMs,
       blockNumber: currentBlock.toString(),
+      blockHash: `0x${"d".repeat(64)}`,
       routes: [
         {
           route: "pool",
@@ -265,6 +277,7 @@ describe("trade quote receipt binding", () => {
             kind: "zapIn",
             ethSplits: ["198", "198", "198", "198", "198"],
             minTokenOut: ["1", "2", "3", "4", "5"],
+            expectedTokenRefunds: ["0", "1", "0", "2", "0"],
             minShares: "960",
             value: "1000",
           },
@@ -293,6 +306,7 @@ describe("trade quote receipt binding", () => {
       routes: unknown[];
     };
     candidate.action = "sellToETH";
+    (candidate as { market?: unknown }).market = null;
     candidate.routes = [{
       route: "zap",
       complete: true,
@@ -320,7 +334,7 @@ describe("trade quote receipt binding", () => {
   function degradedPoolBundle(): unknown {
     const candidate = bundle() as { action: string; routes: unknown[]; market?: unknown; routeHash?: unknown };
     candidate.action = "sellToETH";
-    delete candidate.market;
+    candidate.market = null;
     delete candidate.routeHash;
     candidate.routes = [{
       route: "pool",
@@ -357,6 +371,45 @@ describe("trade quote receipt binding", () => {
     expect(() => parseTradeQuoteBundle(bundle(), receipt, "buy", 999n, 5)).toThrow(/input amount/i);
   });
 
+  it("rejects quote-service version, identity or artifact drift", () => {
+    const wrongVersion = bundle() as { serviceVersion: string };
+    wrongVersion.serviceVersion = "d".repeat(40);
+    expect(() => parseTradeQuoteBundle(wrongVersion, receipt, "buy", 1000n, 5)).toThrow(/service version/i);
+
+    const wrongEvidence = bundle() as { serviceIdentitySha256: string };
+    wrongEvidence.serviceIdentitySha256 = "d".repeat(64);
+    expect(() => parseTradeQuoteBundle(wrongEvidence, receipt, "buy", 1000n, 5)).toThrow(/service identity/i);
+
+    const wrongArtifact = bundle() as { serviceArtifactSha256: string };
+    wrongArtifact.serviceArtifactSha256 = "d".repeat(64);
+    expect(() => parseTradeQuoteBundle(wrongArtifact, receipt, "buy", 1000n, 5)).toThrow(/service artifact/i);
+  });
+
+  it("binds one non-zero block hash and rejects response extensions", () => {
+    const parsed = parseTradeQuoteBundle(bundle(), receipt, "buy", 1000n, 5);
+    expect(parsed.blockHash).toBe(`0x${"d".repeat(64)}`);
+    expect(parsed.routes.every((route) => route.blockHash === parsed.blockHash)).toBe(true);
+
+    const zeroBlock = bundle() as { blockHash: string };
+    zeroBlock.blockHash = `0x${"0".repeat(64)}`;
+    expect(() => parseTradeQuoteBundle(zeroBlock, receipt, "buy", 1000n, 5)).toThrow(/blockHash/i);
+
+    const extended = bundle() as Record<string, unknown>;
+    extended.rpcUrl = "https://attacker.invalid";
+    expect(() => parseTradeQuoteBundle(extended, receipt, "buy", 1000n, 5)).toThrow(/exactly/i);
+  });
+
+  it("parses the five expected Zap-in token refunds and rejects hidden execution fields", () => {
+    const parsed = parseTradeQuoteBundle(bundle(), receipt, "buy", 1000n, 5);
+    expect(parsed.routes[1].execution).toMatchObject({
+      kind: "zapIn",
+      expectedTokenRefunds: [0n, 1n, 0n, 2n, 0n],
+    });
+    const extended = bundle() as { routes: Array<{ execution: Record<string, unknown> }> };
+    extended.routes[1].execution.hiddenRefund = "1";
+    expect(() => parseTradeQuoteBundle(extended, receipt, "buy", 1000n, 5)).toThrow(/execution must contain exactly/i);
+  });
+
   it("rejects pool execution amounts that diverge from the request or disclosure", () => {
     const badAmount = bundle() as { routes: Array<{ execution: { amountIn?: string } }> };
     badAmount.routes[0].execution.amountIn = "999";
@@ -388,6 +441,7 @@ describe("trade quote receipt binding", () => {
     const parsed = parseTradeQuoteBundle(recoveryBundle(), receipt, "sellToETH", 1000n, 7);
     expect(parsed.routes).toHaveLength(1);
     expect(parsed.routes[0]).toMatchObject({ route: "zap", execution: { kind: "zapOut" } });
+    expect(parsed.market).toBeNull();
 
     const missing = recoveryBundle() as { routes: unknown[] };
     missing.routes = [];
@@ -409,7 +463,30 @@ describe("trade quote receipt binding", () => {
     const extra = degradedPoolBundle() as { routes: unknown[] };
     extra.routes.push((recoveryBundle() as { routes: unknown[] }).routes[0]);
     expect(() => parseTradeQuoteBundle(extra, receipt, "sellToETH", 1000n, null, true)).toThrow(/exactly one.*pool/i);
-    expect(() => parseTradeQuoteBundle(recoveryBundle(), receipt, "sellToETH", 1000n, null, true)).toThrow(/exactly one.*pool/i);
+    expect(() => parseTradeQuoteBundle(recoveryBundle(), receipt, "sellToETH", 1000n, null, true)).toThrow(/exactly one.*pool|must contain exactly/i);
     expect(() => parseTradeQuoteBundle(bundle(), receipt, "buy", 1000n, null, true)).toThrow(/degraded.*sell/i);
+  });
+
+  it("sends the complete receipt-bound service identity to the quote endpoint", async () => {
+    let observed: Record<string, unknown> | undefined;
+    const fetcher = async (_input: RequestInfo | URL, init?: RequestInit) => {
+      observed = JSON.parse(String(init?.body)) as Record<string, unknown>;
+      return new Response(JSON.stringify(bundle()), { status: 200, headers: { "content-type": "application/json" } });
+    };
+    await fetchTradeQuoteBundle({
+      receipt,
+      action: "buy",
+      amountIn: 1000n,
+      genesisState: 5,
+      account: "0x1111111111111111111111111111111111111111",
+      fetcher: fetcher as typeof fetch,
+    });
+    expect(observed).toMatchObject({
+      serviceVersion: receipt.quoteService.serviceVersion,
+      serviceIdentitySha256: receipt.quoteService.serviceIdentitySha256,
+      serviceArtifactSha256: receipt.quoteService.serviceArtifactSha256,
+      routeHash: receipt.routeHash,
+      poolId: receipt.canonicalPoolKey.poolId,
+    });
   });
 });

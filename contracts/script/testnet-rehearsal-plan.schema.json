@@ -1,0 +1,448 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://thememeetf.com/schemas/testnet-rehearsal-plan.schema.json",
+  "title": "mETF Robinhood 46630 rehearsal plan",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "receiptType",
+    "schemaVersion",
+    "chainId",
+    "network",
+    "mode",
+    "status",
+    "broadcastAuthorized",
+    "deployer",
+    "walletBinding",
+    "preflight",
+    "budget",
+    "lanes",
+    "controlledInfrastructure",
+    "simulationEvidenceComplete",
+    "transactions",
+    "lifecycleSteps",
+    "sourceVerificationCommands",
+    "abortCriteria"
+  ],
+  "properties": {
+    "receiptType": {"const": "metf.phase0.testnet-rehearsal-plan"},
+    "schemaVersion": {"const": 1},
+    "chainId": {"const": 46630},
+    "network": {"const": "Robinhood Chain Testnet"},
+    "mode": {"const": "dry-run-no-broadcast"},
+    "status": {
+      "enum": [
+        "BLOCKED_FUNDS_AND_SIMULATION",
+        "BLOCKED_FUNDS",
+        "BLOCKED_SIMULATION",
+        "BLOCKED_GAS_BUDGET",
+        "READY_FOR_SEPARATE_BROADCAST_REVIEW"
+      ]
+    },
+    "broadcastAuthorized": {"const": false},
+    "deployer": {"$ref": "#/$defs/address"},
+    "walletBinding": {"const": "encrypted-web3-v3"},
+    "preflight": {"$ref": "#/$defs/preflight"},
+    "budget": {"$ref": "#/$defs/budget"},
+    "lanes": {"$ref": "#/$defs/lanes"},
+    "controlledInfrastructure": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["label", "routeMix", "officialV4InfrastructureUsed", "sharedByBothLanes"],
+      "properties": {
+        "label": {"const": "controlled-testnet-only"},
+        "routeMix": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["v2", "v3"],
+          "properties": {"v2": {"const": 2}, "v3": {"const": 3}}
+        },
+        "officialV4InfrastructureUsed": {"const": true},
+        "sharedByBothLanes": {"const": true}
+      }
+    },
+    "simulationEvidenceComplete": {"type": "boolean"},
+    "transactions": {
+      "type": "array",
+      "minItems": 114,
+      "maxItems": 114,
+      "items": {"$ref": "#/$defs/transaction"}
+    },
+    "lifecycleSteps": {
+      "type": "array",
+      "minItems": 37,
+      "maxItems": 37,
+      "uniqueItems": true,
+      "items": {"type": "string", "minLength": 8}
+    },
+    "sourceVerificationCommands": {
+      "type": "array",
+      "minItems": 8,
+      "items": {"$ref": "#/$defs/verification"}
+    },
+    "abortCriteria": {
+      "type": "array",
+      "minItems": 10,
+      "uniqueItems": true,
+      "items": {"type": "string", "minLength": 8}
+    }
+  },
+  "$defs": {
+    "address": {"type": "string", "pattern": "^0x[0-9a-f]{40}$"},
+    "hash": {"type": "string", "pattern": "^0x[0-9a-f]{64}$"},
+    "nullableAddress": {
+      "oneOf": [{"type": "null"}, {"$ref": "#/$defs/address"}]
+    },
+    "nullableHash": {
+      "oneOf": [{"type": "null"}, {"$ref": "#/$defs/hash"}]
+    },
+    "binding": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["address", "available", "runtimeCodehash"],
+      "properties": {
+        "address": {"$ref": "#/$defs/address"},
+        "available": {"const": true},
+        "runtimeCodehash": {"$ref": "#/$defs/hash"}
+      }
+    },
+    "optionalBinding": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["address", "available", "runtimeCodehash"],
+      "properties": {
+        "address": {"$ref": "#/$defs/address"},
+        "available": {"type": "boolean"},
+        "runtimeCodehash": {"$ref": "#/$defs/nullableHash"}
+      }
+    },
+    "preflight": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "chainId",
+        "rpcUrl",
+        "blockNumber",
+        "blockHash",
+        "blockTimestamp",
+        "balanceWei",
+        "pendingNonce",
+        "gasPriceWei",
+        "baseFeePerGasWei",
+        "explorerApi",
+        "sourceVerifier",
+        "poolManager",
+        "positionManager",
+        "permit2",
+        "universalRouter",
+        "quoter",
+        "stateView"
+      ],
+      "properties": {
+        "chainId": {"const": 46630},
+        "rpcUrl": {"const": "https://rpc.testnet.chain.robinhood.com"},
+        "blockNumber": {"type": "integer", "minimum": 1},
+        "blockHash": {"$ref": "#/$defs/hash"},
+        "blockTimestamp": {"type": "integer", "minimum": 1},
+        "balanceWei": {"type": "integer", "minimum": 0},
+        "pendingNonce": {"type": "integer", "minimum": 0},
+        "gasPriceWei": {"type": "integer", "minimum": 1},
+        "baseFeePerGasWei": {"type": "integer", "minimum": 0},
+        "explorerApi": {"const": true},
+        "sourceVerifier": {"const": true},
+        "poolManager": {"$ref": "#/$defs/binding"},
+        "positionManager": {"$ref": "#/$defs/binding"},
+        "permit2": {"$ref": "#/$defs/binding"},
+        "universalRouter": {"$ref": "#/$defs/optionalBinding"},
+        "quoter": {"$ref": "#/$defs/optionalBinding"},
+        "stateView": {"$ref": "#/$defs/optionalBinding"}
+      }
+    },
+    "contractNode": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["address", "runtimeCodehash"],
+      "properties": {
+        "address": {"$ref": "#/$defs/nullableAddress"},
+        "runtimeCodehash": {"$ref": "#/$defs/nullableHash"}
+      }
+    },
+    "contractNodes": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "metf",
+        "basketVault",
+        "zapRouter",
+        "feeCollector",
+        "feeHook",
+        "genesisEscrow",
+        "liquiditySeedEscrow",
+        "liquidityLock"
+      ],
+      "properties": {
+        "metf": {"$ref": "#/$defs/contractNode"},
+        "basketVault": {"$ref": "#/$defs/contractNode"},
+        "zapRouter": {"$ref": "#/$defs/contractNode"},
+        "feeCollector": {"$ref": "#/$defs/contractNode"},
+        "feeHook": {"$ref": "#/$defs/contractNode"},
+        "genesisEscrow": {"$ref": "#/$defs/contractNode"},
+        "liquiditySeedEscrow": {"$ref": "#/$defs/contractNode"},
+        "liquidityLock": {"$ref": "#/$defs/contractNode"}
+      }
+    },
+    "harnessIdentity": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "productionContract",
+        "harnessContract",
+        "semanticDeltaCount",
+        "semanticDelta",
+        "productionSourceSha256",
+        "sourceSha256",
+        "generatedSourcePath"
+      ],
+      "properties": {
+        "productionContract": {"const": "GenesisEscrow"},
+        "harnessContract": {"const": "GenesisEscrowLowRaiseHarness"},
+        "semanticDeltaCount": {"const": 1},
+        "semanticDelta": {"const": "minRaise floor: Math.max(1 ether, requiredRaise) -> requiredRaise"},
+        "productionSourceSha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+        "sourceSha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+        "generatedSourcePath": {"const": "script/task18/GenesisEscrowLowRaiseHarness.sol"}
+      }
+    },
+    "harnessEconomics": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "minExecutableTrancheWei",
+        "derivedMinRaiseFormula",
+        "derivedMinRaiseWei",
+        "genesisCapitalWei",
+        "reservedFeeWei",
+        "basketBudgetWei",
+        "trancheCount",
+        "trancheWei",
+        "legCountPerTranche",
+        "legWei",
+        "founderBasketWei",
+        "lpNativeWei",
+        "founderSeedWei",
+        "zapBuyWei",
+        "zapBuyFundingSource",
+        "allTenTranchesNonzero",
+        "allDivisibilityChecksPass"
+      ],
+      "properties": {
+        "minExecutableTrancheWei": {"const": 594000000000000},
+        "derivedMinRaiseFormula": {"const": "alignUp(ceil(minExecutableTrancheWei*1000/99),500)"},
+        "derivedMinRaiseWei": {"const": 6000000000000000},
+        "genesisCapitalWei": {"const": 6000000000000000},
+        "reservedFeeWei": {"const": 60000000000000},
+        "basketBudgetWei": {"const": 5940000000000000},
+        "trancheCount": {"const": 10},
+        "trancheWei": {"const": 594000000000000},
+        "legCountPerTranche": {"const": 5},
+        "legWei": {"const": 118800000000000},
+        "founderBasketWei": {"const": 5},
+        "lpNativeWei": {"const": 1},
+        "founderSeedWei": {"const": 6},
+        "zapBuyWei": {"const": 500},
+        "zapBuyFundingSource": {"const": "recycled-genesis-fee"},
+        "allTenTranchesNonzero": {"const": true},
+        "allDivisibilityChecksPass": {"const": true}
+      }
+    },
+    "lanes": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["exactProduction", "testnetHarness"],
+      "properties": {
+        "exactProduction": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "label",
+            "productionEquivalent",
+            "contractCount",
+            "genesisImplementation",
+            "minRaiseWei",
+            "seedPolicy",
+            "contracts",
+            "setupErasureEvidenceRequired",
+            "setupErasureStatus",
+            "lifecycleCapitalBlocked",
+            "lifecycleExecuted",
+            "blockReason",
+            "localExactProductionLifecycleEvidence"
+          ],
+          "properties": {
+            "label": {"const": "exact-production-bytecode"},
+            "productionEquivalent": {"const": true},
+            "contractCount": {"const": 8},
+            "genesisImplementation": {"const": "GenesisEscrow"},
+            "minRaiseWei": {"const": 1000000000000000000},
+            "seedPolicy": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["basketWei", "lpNativeWei"],
+              "properties": {"basketWei": {"const": 5}, "lpNativeWei": {"const": 1}}
+            },
+            "contracts": {"$ref": "#/$defs/contractNodes"},
+            "setupErasureEvidenceRequired": {"const": true},
+            "setupErasureStatus": {"enum": ["REQUIRED", "PASS"]},
+            "lifecycleCapitalBlocked": {"const": true},
+            "lifecycleExecuted": {"const": false},
+            "blockReason": {"const": "unchanged production GenesisEscrow enforces minRaise >= 1 ether"},
+            "localExactProductionLifecycleEvidence": {"const": "script/RehearseGenesis.s.sol"}
+          }
+        },
+        "testnetHarness": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "label",
+            "productionEquivalent",
+            "contractCount",
+            "genesisImplementation",
+            "semanticDelta",
+            "isolatedValidationLibraries",
+            "contracts",
+            "setupErasureEvidenceRequired",
+            "setupErasureStatus",
+            "lifecycleCapitalBlocked",
+            "lifecycleExecuted",
+            "economics"
+          ],
+          "properties": {
+            "label": {"const": "testnet-harness-only"},
+            "productionEquivalent": {"const": false},
+            "contractCount": {"const": 8},
+            "genesisImplementation": {"const": "GenesisEscrowLowRaiseHarness"},
+            "semanticDelta": {"$ref": "#/$defs/harnessIdentity"},
+            "isolatedValidationLibraries": {"const": true},
+            "contracts": {"$ref": "#/$defs/contractNodes"},
+            "setupErasureEvidenceRequired": {"const": true},
+            "setupErasureStatus": {"enum": ["REQUIRED", "PASS"]},
+            "lifecycleCapitalBlocked": {"const": false},
+            "lifecycleExecuted": {"type": "boolean"},
+            "economics": {"$ref": "#/$defs/harnessEconomics"}
+          }
+        }
+      }
+    },
+    "budget": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "exactProductionLifecycleCapitalBlockedWei",
+        "harnessGenesisCapitalWei",
+        "harnessFounderBasketWei",
+        "harnessLpNativeWei",
+        "harnessFounderSeedWei",
+        "harnessZapBuyWei",
+        "zapBuyFundingSource",
+        "zapBuyContingencyCountedAgain",
+        "externalProtocolCapitalWei",
+        "gasUnitsEvidence",
+        "gasUnitsEvidenceScope",
+        "controlledInfrastructureAndContingencyGasUnits",
+        "gasUnitsUpperBound",
+        "conservativeGasPriceWei",
+        "gasSafetyMultiplier",
+        "maxGasWei",
+        "executionUpperBoundWei",
+        "targetExecutionCeilingWei",
+        "withinNineMillietherTarget",
+        "oneFaucetClaimWei",
+        "recommendedFaucetWei",
+        "oneFaucetClaimEnough",
+        "reserveAfterExecutionUpperBoundWei"
+      ],
+      "properties": {
+        "exactProductionLifecycleCapitalBlockedWei": {"const": 1000000000000000000},
+        "harnessGenesisCapitalWei": {"const": 6000000000000000},
+        "harnessFounderBasketWei": {"const": 5},
+        "harnessLpNativeWei": {"const": 1},
+        "harnessFounderSeedWei": {"const": 6},
+        "harnessZapBuyWei": {"const": 500},
+        "zapBuyFundingSource": {"const": "recycled-genesis-fee"},
+        "zapBuyContingencyCountedAgain": {"const": true},
+        "externalProtocolCapitalWei": {"const": 6000000000000506},
+        "gasUnitsEvidence": {"const": 47124297},
+        "gasUnitsEvidenceScope": {"const": "existing exact-production local lifecycle baseline"},
+        "controlledInfrastructureAndContingencyGasUnits": {"const": 52875703},
+        "gasUnitsUpperBound": {"const": 100000000},
+        "conservativeGasPriceWei": {"type": "integer", "minimum": 1},
+        "gasSafetyMultiplier": {"const": "2.5x"},
+        "maxGasWei": {"type": "integer", "minimum": 1},
+        "executionUpperBoundWei": {"type": "integer", "minimum": 6000000000000507},
+        "targetExecutionCeilingWei": {"const": 9000000000000000},
+        "withinNineMillietherTarget": {"type": "boolean"},
+        "oneFaucetClaimWei": {"const": 10000000000000000},
+        "recommendedFaucetWei": {"const": 10000000000000000},
+        "oneFaucetClaimEnough": {"type": "boolean"},
+        "reserveAfterExecutionUpperBoundWei": {"type": "integer", "minimum": 0}
+      }
+    },
+    "transaction": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "sequence",
+        "phase",
+        "action",
+        "sender",
+        "nonce",
+        "callTarget",
+        "calldataKeccak",
+        "valueWei",
+        "gasLimitCeiling",
+        "expectedAddress",
+        "expectedRuntimeCodehash",
+        "simulationStatus"
+      ],
+      "properties": {
+        "sequence": {"type": "integer", "minimum": 1, "maximum": 114},
+        "phase": {
+          "enum": [
+            "controlled-testnet-only",
+            "exact-production-graph",
+            "testnet-harness-only",
+            "harness-lifecycle"
+          ]
+        },
+        "action": {"type": "string", "minLength": 6},
+        "sender": {"$ref": "#/$defs/address"},
+        "nonce": {"type": "integer", "minimum": 0},
+        "callTarget": {"$ref": "#/$defs/nullableAddress"},
+        "calldataKeccak": {"$ref": "#/$defs/nullableHash"},
+        "valueWei": {"type": "integer", "minimum": 0},
+        "gasLimitCeiling": {"type": "integer", "minimum": 21000},
+        "expectedAddress": {"$ref": "#/$defs/nullableAddress"},
+        "expectedRuntimeCodehash": {"$ref": "#/$defs/nullableHash"},
+        "simulationStatus": {"enum": ["REQUIRED", "PASS"]},
+        "gasUsed": {"type": "integer", "minimum": 1}
+      }
+    },
+    "verification": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["lane", "contract", "address", "argv"],
+      "properties": {
+        "lane": {
+          "enum": ["controlled-testnet-only", "exact-production-graph", "testnet-harness-only"]
+        },
+        "contract": {"type": "string", "minLength": 3},
+        "address": {"$ref": "#/$defs/nullableAddress"},
+        "argv": {
+          "type": "array",
+          "minItems": 10,
+          "items": {"type": "string", "minLength": 1}
+        }
+      }
+    }
+  }
+}

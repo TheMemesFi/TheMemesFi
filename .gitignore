@@ -3,9 +3,11 @@
 /contracts/out-task10-runtime/
 /contracts/out-task10-deployment/
 /contracts/out-task13/
+/contracts/out-task18/
 /contracts/cache/
 /contracts/cache-task10-deployment/
 /contracts/cache-task13/
+/contracts/cache-task18/
 /contracts/broadcast/
 /deployments/.tmp/
 # Python runtime artifacts

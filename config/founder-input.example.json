@@ -1,0 +1,74 @@
+{
+  "manifestType": "metf.phase0.founder-input",
+  "schemaVersion": 2,
+  "mode": "EXAMPLE_DO_NOT_USE",
+  "chainId": 4663,
+  "release": {
+    "sourceCommit": "0000000000000000000000000000000000000000",
+    "sourceTree": "0000000000000000000000000000000000000000",
+    "evidenceArchiveCommit": "0000000000000000000000000000000000000000",
+    "evidenceArchiveTree": "0000000000000000000000000000000000000000",
+    "tag": "v1.0.0-rc.0",
+    "tagSigner": {
+      "format": "ssh",
+      "principal": "REPLACE_WITH_RELEASE_SIGNER_PRINCIPAL",
+      "fingerprint": "SHA256:REPLACE_WITH_SSH_KEY_FINGERPRINT",
+      "publicKey": "ssh-ed25519 REPLACE_WITH_PUBLIC_SIGNING_KEY"
+    },
+    "repository": "https://example.invalid/REPLACE_WITH_PUBLIC_REPOSITORY",
+    "remoteRef": "refs/heads/main",
+    "remoteRefCommit": "0000000000000000000000000000000000000000",
+    "remoteTagObject": "0000000000000000000000000000000000000000",
+    "license": "MIT",
+    "releaseManifestSha256": "0000000000000000000000000000000000000000000000000000000000000000"
+  },
+  "deployment": {
+    "intentReceiptSha256": "0000000000000000000000000000000000000000000000000000000000000000"
+  },
+  "roles": {
+    "deployer": "0x0000000000000000000000000000000000000000",
+    "opener": "0x0000000000000000000000000000000000000000",
+    "keeper": "0x0000000000000000000000000000000000000000",
+    "capacitySigner": "0x0000000000000000000000000000000000000000",
+    "guardian": "0x0000000000000000000000000000000000000000",
+    "feeRecipient": "0x0000000000000000000000000000000000000000",
+    "founder": "0x0000000000000000000000000000000000000000"
+  },
+  "feeBeneficiary": {
+    "publicName": "REPLACE_WITH_PUBLIC_BENEFICIARY_IDENTITY",
+    "jurisdiction": "CH",
+    "feeRecipient": "0x0000000000000000000000000000000000000000",
+    "taxDisclosureUrl": "https://example.invalid/REPLACE_WITH_DISCLOSURE"
+  },
+  "domain": {
+    "productionUrl": "https://example.invalid/REPLACE_WITH_DOMAIN",
+    "dnsResponsiblePublicName": "REPLACE_WITH_RESPONSIBLE_PERSON",
+    "deploymentReceiptUrl": "https://example.invalid/REPLACE_WITH_RECEIPT"
+  },
+  "monitoring": {
+    "publicStatusUrl": "https://example.invalid/REPLACE_WITH_STATUS_PAGE",
+    "alarmChannelReference": "REPLACE_WITH_NON_SECRET_CHANNEL_REFERENCE",
+    "responsiblePublicName": "REPLACE_WITH_RESPONSIBLE_PERSON",
+    "responseTargetMinutes": 15
+  },
+  "distribution": {
+    "targetRegions": ["REPLACE_WITH_COUNSEL_APPROVED_REGION"],
+    "excludedRegions": ["REPLACE_WITH_COUNSEL_EXCLUDED_REGION"],
+    "disclaimerUrl": "https://example.invalid/REPLACE_WITH_DISCLAIMER"
+  },
+  "riskAcceptance": {
+    "unauditedAccepted": false,
+    "noMultisigAccepted": false,
+    "singleKeyGuardianAccepted": false,
+    "feeModelAccepted": false,
+    "foreignTokenAndTotalLossRiskAccepted": false,
+    "noPriceFloorAccepted": false,
+    "durableReleaseOnlyAccepted": false,
+    "freshPhaseAuthorizationRequired": true,
+    "signedAt": "1970-01-01T00:00:00Z",
+    "signer": "0x0000000000000000000000000000000000000000",
+    "signatureType": "EIP-191",
+    "digest": "0x0000000000000000000000000000000000000000000000000000000000000000",
+    "signature": "0x0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+  }
+}

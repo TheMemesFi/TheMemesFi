@@ -1,0 +1,107 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:metf:schema:phase0-public-launch-attestation-v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "attestationType", "schemaVersion", "status", "chainId", "gitCommit",
+    "startedAtUtc", "completedAtUtc", "candidateReceipt", "candidateReceiptIdentitySha256", "canonicalCheckpoint", "liveCheckpoint",
+    "blockscoutResponse", "l1ConfirmationReceipt", "liveChallengeSetSha256",
+    "liveProbes", "liveProbeBlocks", "liveQuoteVerification", "gateSources"
+  ],
+  "properties": {
+    "attestationType": {"const": "metf.phase0.public-launch-gate"},
+    "schemaVersion": {"const": 1},
+    "status": {"const": "passed"},
+    "chainId": {"enum": [4663, 46630]},
+    "gitCommit": {"$ref": "public-deployment.schema.json#/$defs/commit"},
+    "startedAtUtc": {"type": "string", "format": "date-time"},
+    "completedAtUtc": {"type": "string", "format": "date-time"},
+    "candidateReceipt": {"$ref": "#/$defs/artifact"},
+    "candidateReceiptIdentitySha256": {"$ref": "public-deployment.schema.json#/$defs/sha256"},
+    "canonicalCheckpoint": {"$ref": "#/$defs/artifact"},
+    "liveCheckpoint": {"$ref": "#/$defs/artifact"},
+    "blockscoutResponse": {"$ref": "#/$defs/artifact"},
+    "l1ConfirmationReceipt": {"$ref": "#/$defs/artifact"},
+    "liveChallengeSetSha256": {"$ref": "public-deployment.schema.json#/$defs/sha256"},
+    "liveProbes": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["finalizedBuy", "recoverySell", "degradedSell"],
+      "properties": {
+        "finalizedBuy": {"$ref": "#/$defs/probe"},
+        "recoverySell": {"$ref": "#/$defs/probe"},
+        "degradedSell": {"$ref": "#/$defs/probe"}
+      }
+    },
+    "liveProbeBlocks": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["finalizedBuy", "recoverySell", "degradedSell"],
+      "properties": {
+        "finalizedBuy": {"$ref": "#/$defs/artifact"},
+        "recoverySell": {"$ref": "#/$defs/artifact"},
+        "degradedSell": {"$ref": "#/$defs/artifact"}
+      }
+    },
+    "liveQuoteVerification": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["status", "challengeSetSha256", "verifierSourceSha256"],
+      "properties": {
+        "status": {"const": "passed"},
+        "challengeSetSha256": {"$ref": "public-deployment.schema.json#/$defs/sha256"},
+        "verifierSourceSha256": {"$ref": "public-deployment.schema.json#/$defs/sha256"}
+      }
+    },
+    "gateSources": {
+      "type": "array",
+      "minItems": 9,
+      "maxItems": 9,
+      "prefixItems": [
+        {"allOf": [{"$ref": "#/$defs/source"}, {"properties": {"path": {"const": "scripts/build_canonical_checkpoint.py"}}}]},
+        {"allOf": [{"$ref": "#/$defs/source"}, {"properties": {"path": {"const": "scripts/collect_live_quote_probes.py"}}}]},
+        {"allOf": [{"$ref": "#/$defs/source"}, {"properties": {"path": {"const": "scripts/validate_public_deployment.py"}}}]},
+        {"allOf": [{"$ref": "#/$defs/source"}, {"properties": {"path": {"const": "scripts/verify_public_launch.py"}}}]},
+        {"allOf": [{"$ref": "#/$defs/source"}, {"properties": {"path": {"const": "release/public-deployment.schema.json"}}}]},
+        {"allOf": [{"$ref": "#/$defs/source"}, {"properties": {"path": {"const": "release/public-deployment-candidate.schema.json"}}}]},
+        {"allOf": [{"$ref": "#/$defs/source"}, {"properties": {"path": {"const": "release/public-launch-attestation.schema.json"}}}]},
+        {"allOf": [{"$ref": "#/$defs/source"}, {"properties": {"path": {"const": "website/tests/live-quote-attestation.test.ts"}}}]},
+        {"allOf": [{"$ref": "#/$defs/source"}, {"properties": {"path": {"const": ".github/workflows/verify-public-launch.yml"}}}]}
+      ],
+      "items": false
+    }
+  },
+  "$defs": {
+    "artifact": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "sha256"],
+      "properties": {
+        "path": {"$ref": "public-deployment.schema.json#/$defs/relativePath"},
+        "sha256": {"$ref": "public-deployment.schema.json#/$defs/sha256"}
+      }
+    },
+    "probe": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["status", "observedBlock", "request", "response", "passedAtUtc"],
+      "properties": {
+        "status": {"const": "passed"},
+        "observedBlock": {"$ref": "public-deployment.schema.json#/$defs/block"},
+        "request": {"$ref": "#/$defs/artifact"},
+        "response": {"$ref": "#/$defs/artifact"},
+        "passedAtUtc": {"type": "string", "format": "date-time"}
+      }
+    },
+    "source": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "sha256"],
+      "properties": {
+        "path": {"type": "string", "minLength": 1},
+        "sha256": {"$ref": "public-deployment.schema.json#/$defs/sha256"}
+      }
+    }
+  }
+}

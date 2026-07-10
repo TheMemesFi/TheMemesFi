@@ -12,8 +12,8 @@ Du arbeitest am Projekt **mETF**: ein Memecoin-Index-Token auf der Robinhood Cha
 - Wohnt in der **Schweiz** → FINMA-Recht, nicht BaFin. Siehe Masterplan §7.
 
 ## Harte Regeln für diese Codebase
-- **Phase 0 = fester Korb, KEINE Rotation, KEINE NAV-abhängige Fee-Logik.** Die schlaue Auswahl-/Fee-Automatik kommt erst in Phase 1/v2 nach Audit. Grund: Rechtsverteidigung („keine Verwaltung") + Bunni-Exploit-Klasse. Nicht vorziehen.
-- **Sicherheit ist nicht optional:** Virtual Shares gegen First-Depositor-Angriff, `balanceOf`-Delta-Messung gegen Fee-on-Transfer, try/catch-Redeem mit Claim-Registry, Circuit Breaker im Hook ab Tag 1 (Hooks sind pro Pool unveränderlich!), GenesisEscrow im Audit-Scope.
+- **Phase 0 = fester Korb, KEINE Rotation, KEINE NAV-abhängige Fee-Logik.** Eine schlaue Auswahl-/Fee-Automatik wäre eine separate Phase-1/v2-Entscheidung nach Phase-0-Evidence und neuem Security-Review. Grund: Rechtsverteidigung („keine Verwaltung") + Bunni-Exploit-Klasse. Nicht vorziehen.
+- **Sicherheit ist nicht optional:** Virtual Shares gegen First-Depositor-Angriff, `balanceOf`-Delta-Messung gegen Fee-on-Transfer, try/catch-Redeem mit Claim-Registry, Circuit Breaker im Hook ab Tag 1 (Hooks sind pro Pool unveränderlich!), GenesisEscrow im internen Security-Scope. Kein externes Audit behaupten.
 - **Nichts überversprechen im Code/Kommentar/UI:** kein „nie unter Korbwert", keine „Deckung >100 %". Preis ist an NAV *in einem Kostenband* gekoppelt.
 - Zielchain: Robinhood Chain (4663 Mainnet / 46630 Testnet). Erst immer aufs Testnet.
 - Stack: Foundry + Solidity ^0.8.26. Uniswap v4 (`v4-template`, `OpenZeppelin/uniswap-hooks`). PoolManager 4663: `0x8366a39cc670b4001a1121b8f6a443a643e40951`.

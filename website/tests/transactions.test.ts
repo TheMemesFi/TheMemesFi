@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 
-import { buildTransactionPlan, buildTransactionSequence } from "../src/transactions";
+import { decodeFunctionData, toFunctionSelector } from "viem";
+
+import { buildDeferredClaimPlan, buildTransactionPlan, buildTransactionSequence } from "../src/transactions";
 import type { DeploymentReceipt } from "../src/config";
 import type { SelectedQuote } from "../src/quotes";
 
@@ -24,6 +26,13 @@ const receipt = {
     basketVault: { address: vault },
     metf: { address: "0x6666666666666666666666666666666666666666" },
   },
+  tokens: [
+    { symbol: "CASHCAT", address: "0x8888888888888888888888888888888888888888", decimals: 18 },
+    { symbol: "DIH", address: "0x9999999999999999999999999999999999999999", decimals: 18 },
+    { symbol: "ARROW", address: "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", decimals: 18 },
+    { symbol: "MARIAN", address: "0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", decimals: 18 },
+    { symbol: "4663", address: "0xcccccccccccccccccccccccccccccccccccccccc", decimals: 18 },
+  ],
   infrastructure: {
     universalRouter: { address: router, codehash: `0x${"1".repeat(64)}` },
     permit2: { address: permit2, codehash: `0x${"2".repeat(64)}` },
@@ -52,6 +61,46 @@ function selected(execution: SelectedQuote["execution"]): SelectedQuote {
 }
 
 describe("buildTransactionPlan", () => {
+  it("encodes an exact partial deferred-unit claim and rejects over-claiming", () => {
+    const plan = buildDeferredClaimPlan({
+      account,
+      receipt,
+      token: receipt.tokens[1].address,
+      availableUnits: 1n * 10n ** 18n,
+      units: 4n * 10n ** 17n,
+      minNetAmount: 77n,
+    });
+    expect(plan.to).toBe(vault);
+    expect(plan.value).toBe(0n);
+    expect(plan.data.slice(0, 10)).toBe(toFunctionSelector("claim(address,uint256,address,uint256)"));
+    expect(decodeFunctionData({
+      abi: [{
+        type: "function",
+        name: "claim",
+        stateMutability: "nonpayable",
+        inputs: [
+          { name: "token", type: "address" },
+          { name: "units", type: "uint256" },
+          { name: "receiver", type: "address" },
+          { name: "minNetAmount", type: "uint256" },
+        ],
+        outputs: [
+          { name: "debit", type: "uint256" },
+          { name: "credit", type: "uint256" },
+        ],
+      }] as const,
+      data: plan.data,
+    }).args).toEqual([receipt.tokens[1].address, 4n * 10n ** 17n, account, 77n]);
+    expect(() => buildDeferredClaimPlan({
+      account,
+      receipt,
+      token: receipt.tokens[1].address,
+      availableUnits: 1n,
+      units: 2n,
+      minNetAmount: 1n,
+    })).toThrow(/available deferred units/i);
+  });
+
   it("binds a Zap-in to the immutable ZapRouter and receiver", () => {
     const plan = buildTransactionPlan({
       action: "buy",
@@ -61,6 +110,7 @@ describe("buildTransactionPlan", () => {
         kind: "zapIn",
         ethSplits: [198n, 198n, 198n, 198n, 198n],
         minTokenOut: [1n, 2n, 3n, 4n, 5n],
+        expectedTokenRefunds: [0n, 0n, 0n, 0n, 0n],
         minShares: 95n,
         value: 1_000n,
       }),
@@ -80,6 +130,7 @@ describe("buildTransactionPlan", () => {
           kind: "zapIn",
           ethSplits: [199n, 198n, 198n, 198n, 198n],
           minTokenOut: [1n, 2n, 3n, 4n, 5n],
+          expectedTokenRefunds: [0n, 0n, 0n, 0n, 0n],
           minShares: 95n,
           value: 1_000n,
         }),

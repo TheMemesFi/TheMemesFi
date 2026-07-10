@@ -38,6 +38,11 @@ meme-etf/
 2. **Phase 0 = fester Korb, keine Rotation.** Erst nicht mehr versprechen, als Phase 0 liefert.
 3. **Das System ist extern unauditiert.** Der Founder hat keinen externen Audit eingeplant; deshalb sind Testnet, adversariale Tests, Source-Verifikation und der dauerhafte `UNAUDITED`-Hinweis harte Gates.
 
+**Pflicht-Offenlegung:** extern unauditiert; keine Preis- oder Ausführungsgarantie;
+Fremdtoken-, Liquiditäts-, Sequencer- und RPC-Risiko. Projektgebühren sind Entwickler-Umsatz,
+kein Zuwachs für Holder. Genesis reserviert einmalig 1 % der Einzahlungen; verdient wird die
+Gebühr nur bei `Finalized`, bei `Refund` oder `Recovery` geht sie anteilig an Teilnehmer zurück.
+
 ## 🔗 Wichtigste technische Fakten
 
 - Chain: Robinhood Chain (Arbitrum-Orbit-L2), **Chain-ID 4663** (Mainnet), **46630** (Testnet)

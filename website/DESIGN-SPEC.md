@@ -36,6 +36,9 @@ Permanent bottom risk band (exact public copy):
 
 `UNAUDITED · Foreign-token, liquidity, sequencer and RPC risk · No guaranteed price floor · Project fees are developer revenue, not holder accrual.`
 
+Genesis reserves 1% of participant ETH exactly once. It is earned only after `Finalized`;
+`Refund` or `Recovery` returns it pro rata, and Genesis basket execution adds no second Zap fee.
+
 The expanded risk copy also states: in-kind redeem guarantees quantity claims rather than ETH value; early exits can receive better underlying execution than later exits; arbitrage can reflexively move NAV and pool price; an untransferable constituent can create a deferred claim; an untradeable constituent can block ETH Zap-out; Phase 0 never rebalances; and the single-key Guardian remains a risk.
 
 ## Component and state inventory

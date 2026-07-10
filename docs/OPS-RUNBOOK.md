@@ -1,91 +1,83 @@
-# Ops-Runbook — mETF Betrieb
+# Ops-Runbook — mETF Phase 0
 
-> **GESPERRTER ALTENTWURF:** Dieses Dokument beschreibt noch die verworfene
-> Multisig-/Owner-/Rotationsarchitektur und enthält nicht die finalen Contract-ABIs.
-> Keine darin gezeigte Transaktion ausführen. Es wird erst nach dem vollständigen
-> deterministischen Testnet-Deployment durch das receipt-gebundene Phase-0-Runbook
-> ersetzt. Verbindlich sind bis dahin ausschließlich `MASTERPLAN.md` und die freigegebene
-> Phase-0-Spezifikation.
+> Dieses Runbook gilt erst zusammen mit dem verifizierten Deployment-Receipt des konkreten
+> Release-Commits. Adressen niemals aus Chat, Screenshots oder alten Dokumenten übernehmen.
 
-> Was nach dem Launch wöchentlich und im Notfall zu tun ist. Für den Founder / das Ops-Team.
-> Grundsatz: Das Protokoll läuft ohne Betreiber. Ops ist **Überwachung + Negativ-Eingriffe**,
-> nie Geldbewegung. Es gibt keine Funktion, die Nutzergeld entnimmt — auch nicht für uns.
+Phase 0 verwaltet keinen Korb: keine Rotation, kein Rebalancing und keine Entnahme von Vault-
+oder Nutzervermögen. Ops beobachtet und kann nur die begrenzten Guardian-Negativrechte ausüben.
 
-## 0. Rollen & Schlüssel
+## Rollen
 
-| Rolle | Wer | Kann |
-|-------|-----|------|
-| Owner (Launch) | **Multisig** (mind. 2-von-3) | Quarantäne, Mint-Pause, Redeem-Pause (max 7d), Routen setzen, FeeHook-Breaker |
-| Owner (später) | **Timelock** vor Multisig | dasselbe, aber 48h vorangekündigt |
-| Owner (Endziel) | Governance / verbrannt | Abgabe der Restrechte |
-| Deployer-EOA | Einzelschlüssel | NUR bis Ownership-Transfer; danach entwertet |
+| Rolle | Dauerhafte Möglichkeiten |
+|---|---|
+| Vault-Guardian | Mint pausieren/öffnen, einen festen Korb-Coin quarantänen/freigeben, Redeem höchstens 24 h pausieren, früh öffnen, alle Guardian-Rechte endgültig abgeben. |
+| Hook-Guardian | Projektgebühr des kanonischen Pools nur senken; Rechte endgültig abgeben. Null Prozent ist terminal. |
+| Fee-Empfänger | Empfängt ausschließlich `FeeCollector.flush()`; kann keine Assets aus Vault, Router, Genesis oder Lock ziehen. |
+| Keeper | Führt nur bereits committed Genesis-Tranchen innerhalb der festen Grenzen aus. |
+| Opener/Capacity-Signer/Founder | Nur Launch-Sequenz; kein späterer Korb- oder Nutzerasset-Zugriff. |
 
-**Owner-Rechte sind ausschließlich Negativ-Rechte.** Kein Mint über den Vault hinaus, kein
-Blacklist, kein Geldzugriff, kein Contract-Upgrade (Contracts sind unveränderlich).
+Es gibt keinen Owner, kein Multisig-/Timelock-Versprechen, keinen Upgradepfad und keine
+`transferOwnership`-Sequenz. Eine Änderung dieser Rollen erfordert einen neuen Contractgraph.
 
-Ownership-Übergabe direkt nach Launch:
-```bash
-MULTISIG=0x<safe> VAULT=0x<vault> ROUTER=0x<router> FEEHOOK=0x<hook> \
-forge script script/TransferOwnership.s.sol --tc TransferOwnership \
-  --rpc-url robinhood_mainnet --private-key $DEPLOYER_KEY --broadcast
-```
-Das Skript prüft, dass der Transfer wirksam wurde. Danach den Deployer-Schlüssel als
-entwertet behandeln (nichts mehr besitzt er).
+## Täglicher Read-only-Check
 
-## 1. Wöchentlicher Ablauf (Phase 1+, sobald Rotation aktiv)
+1. Exakten Release-Commit und Deployment-Receipt laden; Receipt- und Runtime-Codehashes verifizieren.
+2. Watchdog-Heartbeat, letzten erfolgreichen Scan, offene Incidents und RPC-/Sequencer-Status prüfen.
+3. On-chain prüfen:
+   - `BasketVault.mintPaused()` und `manualMintPaused()`;
+   - alle fünf `quarantined(token)`;
+   - `redeemPausedUntil()` und `nextRedeemPauseAllowedAt()`;
+   - `FeeHook.projectFeeBps()` und beide Guardian-Adressen;
+   - `GenesisEscrow.state()`, offene Deferred Claims und Refund/Recovery-Ansprüche;
+   - `FeeCollector.recordedUnflushedFees()` gegen den tatsächlichen ETH-Bestand;
+   - `LiquidityLock.lockedTokenId()` gegen `PositionManager.ownerOf(tokenId)`;
+   - fünf reale Vault-Bestände, `accountedBalance(token)`, mETF-Supply und Deferred Units.
+4. DEX- und Vault-Zahlen getrennt melden: mETF/ETH-LP-Liquidität ist nicht der Korbwert.
+5. Beobachtungen mit Blocknummer, Blockhash, UTC-Zeit und Receipt-Hash archivieren.
 
-> Phase 0 hat KEINE Rotation — dann ist der wöchentliche Teil nur „Scan lesen + Health-Check".
+Read-only-Kommandos dürfen nur Adressen aus dem Receipt verwenden. Der vollständige automatisierte
+Pfad ist der versionierte Watchdog; spontane Shell-Schleifen sind kein Release-Beleg.
 
-1. **Scanner laufen lassen** (Freitag):
-   ```bash
-   cd scanner && python3 scan.py
-   ```
-   Liest `reports/scan-<datum>.md`. Prüfen:
-   - Bestehen alle 5 aktuellen Korb-Coins weiterhin die Gates? (Abschnitt „Abgleich")
-   - Neue Flags (Honeypot, Konzentration, Owner nicht renounced)?
-   - Gibt es einen Herausforderer, der ein Mitglied klar schlägt?
-2. **Rotations-Entscheidung** trifft der ALGORITHMUS, nicht der Mensch. Ops verifiziert nur,
-   dass die On-Chain-Ausführung dem Scanner-Ergebnis entspricht, und beobachtet das
-   48h-Einspruchsfenster. Kein diskretionäres Eingreifen — sonst „Verwaltung" (Rechtsrisiko §7).
-3. **Health-Check** (jederzeit, siehe Abschnitt 3).
-4. **NAV-Ticker / Vault-Report** posten (Transparenz): Bestände + Coins-pro-Token + Explorer-Link.
+## Incident-Entscheidung
 
-## 2. Notfall-Playbook
+| Beobachtung | Zulässige Sofortmaßnahme | Grenze |
+|---|---|---|
+| Korb-Coin oder seine Liquidität wirkt kompromittiert | Coin im Vault quarantänen; dadurch stoppt neues Minting. | Coin bleibt Teil des unveränderlichen Korbs. Redeem/Claims werden nicht umgedeutet. |
+| Verdacht auf aktiven Vault-/Router-Exploit | Mint pausieren; nur bei begründetem aktivem Risiko Redeem pausieren. | Redeem-Pause maximal 24 h; danach mindestens 7 Tage keine neue Pause. |
+| Hook-Gebührenpfad wirkt fehlerhaft | Projektgebühr irreversibel auf einen niedrigeren Wert, notfalls 0, senken. | Nie erhöhen oder wiederherstellen; LP-Fee bleibt 0,30 %. |
+| RPC/Sequencer/Indexer gestört | Website auf blockierenden Degraded-State stellen, keine neuen Writes empfehlen. | Kein lokaler Cache darf als aktuelle Chain-Wahrheit erscheinen. |
+| Nur Preis-/Liquiditätsvolatilität | Warnung und Slippage/Cap neu bewerten. | Kein Guardian-Pfad garantiert oder stützt den Marktpreis. |
 
-| Symptom | Sofortmaßnahme | Befehl / Aktion |
-|---------|----------------|-----------------|
-| Ein Korb-Coin wird gerugged (Liquidität weg, Insider-Dump) | Coin quarantänen (stoppt nur Käufe, Redeem liefert ihn weiter) | Multisig ruft `vault.setQuarantine(token, true)` |
-| Verdacht auf Contract-Exploit (Vault/Router) | Mint pausieren; NUR bei aktivem Exploit Redeem für max 7d pausieren | `vault.setMintPaused(true)` bzw. `vault.pauseRedeem(<=7d)` |
-| Verdacht auf FeeHook-Fehler | Hook-Breaker → statische Basisgebühr | `feeHook.setBreaker(true)` |
-| Sniper-/Sandwich-Welle beim Launch | nichts — FeeHook-Decay ist Absicht; beobachten | — |
-| Falsch-Quarantäne (Coin war doch ok) | Quarantäne lösen | `vault.setQuarantine(token, false)` |
+Vor jedem Guardian-Write müssen vier Dinge schriftlich vorliegen: Incident-ID und Evidenz,
+exakte Chain/Contract/Function/Argumente, erwarteter Zustandswechsel und klare Abbruchbedingung.
+Keine Raw-Private-Keys in CLI, Repository, CI oder Logs. Nach Ausführung Receipt und neuen Zustand
+am selben bestätigten Block archivieren.
 
-**Wichtig — was NICHT geht (by design):**
-- Redeem länger als 7 Tage blockieren → unmöglich, läuft automatisch ab.
-- Nutzergeld „retten"/verschieben → keine solche Funktion existiert.
-- Contracts patchen → unveränderlich; ein Fix heißt neue Version + freiwilliger Umzug.
+## Deferred Claims
 
-## 3. Health-Check (jederzeit ausführbar)
+- Ein fehlgeschlagenes Redeem-Bein erzeugt anteilige Claim-Units, keinen fixen alten Coinbetrag.
+- Der Nutzer darf Teilmengen claimen; offene Units teilen Rebase, Donation, Verlust und Erholung proportional.
+- Ops führt Claims nicht für Nutzer aus und ersetzt keine ausgefallenen fremden Token.
+- Ein offener Claim ist weder garantierter Dollarwert noch Garantie späterer Übertragbarkeit.
 
-```bash
-# Ersetze Adressen aus docs/DEPLOYMENTS.md
-export RPC=https://rpc.mainnet.chain.robinhood.com
-cast call $VAULT 'tokenCount()(uint256)' --rpc-url $RPC          # == 5?
-cast call $METF  'totalSupply()(uint256)' --rpc-url $RPC          # plausibel?
-cast call $VAULT 'mintPaused()(bool)' --rpc-url $RPC              # false im Normalbetrieb
-cast call $VAULT 'redeemPausedUntil()(uint64)' --rpc-url $RPC     # 0 oder vergangen
-# Deckung stichprobenartig: Vault-Bestand jedes Coins > 0
-for T in $CASHCAT $DIH $ARROW $MARIAN $CHAIN; do
-  cast call $T 'balanceOf(address)(uint256)' $VAULT --rpc-url $RPC
-done
-```
-Automatisierbar als Cron, der bei Abweichung (Pause aktiv, Bestand 0, Supply-Sprung) alarmiert.
+## Fee-Betrieb
 
-## 4. Grenzen dieses Runbooks
+- Offizieller ETH-Zap: 1 % bei Ein- und Ausstieg.
+- Kanonischer mETF/ETH-Pool: 1 % auf die native ETH-Seite je Richtung; dazu 0,30 % statische LP-Fee.
+- Genesis: einmalig 1 % der Teilnehmer-Einzahlungen reserviert; erst `Finalized` verdient und
+  überweist die Gebühr. `Refund`/`Recovery` gibt sie anteilig zurück; der Genesis-Basket-Entry
+  berechnet keine zweite Zap-Gebühr.
+- Direkte Vault-Aktionen, Transfers und fremde Pools können die Projektgebühr umgehen.
+- `FeeCollector.flush()` überweist nur an den unveränderlichen Empfänger. Vor/nach dem Flush müssen
+  gemessener Bestand, aufgezeichnete Gebühren, Transferbetrag und kumulierter Zähler übereinstimmen.
 
-- Layer-5-Tripwires (24/7 automatische Quarantäne) sind im MASTERPLAN §5 als Off-Chain-Dienst
-  vorgesehen, aber noch nicht implementiert — bis dahin ist der Health-Check + manuelle
-  Quarantäne die Absicherung.
-- Multisig-Setup (Safe o. ä.) und Timelock-Deployment sind vor Mainnet zu erledigen (nicht
-  Teil dieses Repos; Standard-Tooling).
-- Alles hier setzt voraus, dass der Ownership-Transfer nach Launch ausgeführt wurde.
+## Unmögliche oder verbotene Maßnahmen
+
+- Korb austauschen, Gewichte zurücksetzen oder rebalancen.
+- Vault-/Lock-Assets retten, sweepen oder als LP-Kapital umwidmen.
+- Projektgebühr erhöhen, dynamische NAV-/Sniper-Tax aktivieren oder Nutzer blacklisten.
+- Einen alten Incident ohne neue On-chain-Evidenz als gelöst markieren.
+- Mainnet-Writes aus einem automatischen Health-Check senden.
+
+Das Founder-Signing-Verfahren steht separat in `docs/MAINNET-SIGNING-RUNBOOK.md`; bis dieses
+content-addressed vorliegt und Task 20 grün ist, bleibt jeder Mainnet-Write gesperrt.

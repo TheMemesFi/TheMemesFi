@@ -5,6 +5,7 @@ import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
 import {StdInvariant} from "forge-std/StdInvariant.sol";
 import {Test} from "forge-std/Test.sol";
 import {BasketVault} from "../../src/BasketVault.sol";
+import {FeeCollector} from "../../src/FeeCollector.sol";
 import {METF} from "../../src/METF.sol";
 import {
     AdversarialGenesisEndpoint,
@@ -45,6 +46,9 @@ contract SystemInvariantHandler is Test {
 
     BasketVault public immutable vault;
     METF public immutable metf;
+    AdversarialGenesisEndpoint public immutable genesisEndpoint;
+    FeeCollector public immutable feeCollector;
+    address public immutable feeRecipient;
     AdversarialToken[5] internal _tokens;
 
     // Complete closed accounting set: the two bootstrap recipients plus every fuzz actor/claim owner.
@@ -62,6 +66,8 @@ contract SystemInvariantHandler is Test {
     uint256 public fourHealthyPaid;
     uint256 public selectedUnitClaim;
     uint256 public successfulRateChecks;
+    uint256 public successfulFeeCollection;
+    uint256 public successfulFeeFlush;
     uint256 public exogenousDonations;
     uint256 public exogenousSlashes;
 
@@ -75,15 +81,20 @@ contract SystemInvariantHandler is Test {
         BasketVault vault_,
         METF metf_,
         AdversarialToken[5] memory tokens_,
-        address genesis_,
+        AdversarialGenesisEndpoint genesis_,
+        FeeCollector feeCollector_,
+        address feeRecipient_,
         address lock_,
         address[3] memory actors_
     ) {
         vault = vault_;
         metf = metf_;
+        genesisEndpoint = genesis_;
+        feeCollector = feeCollector_;
+        feeRecipient = feeRecipient_;
         _tokens = tokens_;
-        _accountedActors = [genesis_, lock_, actors_[0], actors_[1], actors_[2]];
-        _activeHolders = [genesis_, actors_[0], actors_[1], actors_[2]];
+        _accountedActors = [address(genesis_), lock_, actors_[0], actors_[1], actors_[2]];
+        _activeHolders = [address(genesis_), actors_[0], actors_[1], actors_[2]];
     }
 
     /// @dev Creates real successful bootstrap, mint, healthy redeem, deferred-leg and partial-claim traces.
@@ -113,6 +124,10 @@ contract SystemInvariantHandler is Test {
         ghostSupply = supply;
         successfulBootstrap = 1;
 
+        // The real launch lifecycle moves from BootstrapOpen (4) to Live (5)
+        // before public mint/redeem. Mirror that transition in the test double.
+        genesisEndpoint.setState(5);
+
         for (uint256 a = 1; a < _activeHolders.length; ++a) {
             address actor = _activeHolders[a];
             for (uint256 i; i < 5; ++i) {
@@ -131,6 +146,24 @@ contract SystemInvariantHandler is Test {
         uint256 available = vault.deferredUnits(_activeHolders[3], address(_tokens[0]));
         if (available < 2) revert AccountingMismatch();
         _claim(_activeHolders[3], 0, available / 2);
+
+        uint256 feeAmount = 1 ether;
+        vm.deal(address(this), feeAmount);
+        feeCollector.recordProjectFee{value: feeAmount}(feeAmount);
+        if (
+            address(feeCollector).balance != feeAmount || feeCollector.recordedUnflushedFees() != feeAmount
+                || feeCollector.totalProjectFeesReceived() != feeAmount
+        ) revert AccountingMismatch();
+        successfulFeeCollection = 1;
+
+        uint256 recipientBefore = feeRecipient.balance;
+        uint256 flushed = feeCollector.flush();
+        if (
+            flushed != feeAmount || feeRecipient.balance - recipientBefore != feeAmount
+                || address(feeCollector).balance != 0 || feeCollector.recordedUnflushedFees() != 0
+                || feeCollector.totalProjectFeesReceived() != feeAmount
+        ) revert AccountingMismatch();
+        successfulFeeFlush = 1;
     }
 
     function mint(uint256 actorSeed, uint256 amountSeed) external {
@@ -411,6 +444,7 @@ contract SystemInvariantTest is StdInvariant, Test {
     BasketVault internal vault;
     METF internal metf;
     SystemInvariantHandler internal handler;
+    FeeCollector internal feeCollector;
     AdversarialToken[5] internal tokens;
 
     address internal guardian = makeAddr("guardian");
@@ -466,7 +500,11 @@ contract SystemInvariantTest is StdInvariant, Test {
         vm.prank(setupAuthority);
         vault.configureSystem(address(metf), address(genesis), address(lock));
 
-        handler = new SystemInvariantHandler(vault, metf, tokens, address(genesis), address(lock), actors);
+        feeCollector = new FeeCollector(actors[0], address(this));
+        handler =
+            new SystemInvariantHandler(vault, metf, tokens, genesis, feeCollector, actors[0], address(lock), actors);
+        feeCollector.configureSources(address(handler), address(positionManager), address(genesis));
+        feeCollector.finalizeSources();
         handler.prime();
 
         bytes4[] memory selectors = new bytes4[](6);
@@ -482,6 +520,7 @@ contract SystemInvariantTest is StdInvariant, Test {
 
     function invariant_requiredTransitionsAreNonVacuous() public view {
         assertTrue(handler.primed());
+        assertGt(metf.totalSupply(), 0);
         assertGt(handler.successfulBootstrap(), 0);
         assertGt(handler.successfulMint(), 0);
         assertGt(handler.successfulRedeem(), 0);
@@ -490,6 +529,8 @@ contract SystemInvariantTest is StdInvariant, Test {
         assertGt(handler.fourHealthyPaid(), 0);
         assertGt(handler.selectedUnitClaim(), 0);
         assertGt(handler.successfulRateChecks(), 0);
+        assertGt(handler.successfulFeeCollection(), 0);
+        assertGt(handler.successfulFeeFlush(), 0);
     }
 
     function invariant_metfSupplyHasNoPhantomOwners() public view {

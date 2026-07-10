@@ -1,52 +1,61 @@
-# Audit-Vorbereitung — mETF Phase 0
+# Interner Security-Scope — mETF Phase 0
 
-> Für Audit-Anbieter: Scope, Invarianten, bekannte Risiken, Testabdeckung.
-> Stand 09.07.2026. Kontakt: Founder (Schweiz). Zielchain: Robinhood Chain (4663).
+> mETF startet nach Founder-Entscheidung **ohne externes Audit**. Dieses Dokument ist deshalb
+> kein Audit-Siegel und keine Aussage über Fehlerfreiheit. Es definiert den zwingenden internen
+> Review-Scope des finalen Release-Commits.
 
-## Scope (5 Contracts, ~700 Zeilen Solidity 0.8.26)
+## Scope
 
-| Contract | LOC ca. | Kritikalität | Kern-Frage ans Audit |
-|----------|---------|--------------|----------------------|
-| `METF.sol` | 40 | mittel | Ist Mint/Burn wirklich nur durch den unveränderlichen Vault möglich? |
-| `BasketVault.sol` | 250 | **höchste** | Share-Mathematik (Inflation, Rundung, Refund), try/catch-Redeem + Claim-Registry, Reentrancy |
-| `ZapRouter.sol` | 250 | hoch | Kein Verwahr-Zustand zwischen Txs; deferredOwed-Buchführung; Approval-Hygiene |
-| `GenesisEscrow.sol` | 150 | hoch | Refund-Modi (Min-Ziel, Stillstand), Tranchen-Disziplin, Doppel-Claim |
-| `FeeHook.sol` | 100 | mittel | Fee-Override korrekt; Breaker; keine Delta-/Custody-Pfade |
+| Bereich | Sicherheitskern |
+|---|---|
+| `METF` | Nur der unveränderliche Vault darf minten/burnen; keine Blacklist- oder Owner-Sonderrechte. |
+| `BasketVault` | Virtual Shares, gemessene Token-Deltas, proportionale Mint-/Redeem-Mathematik, Deferred-Unit-Claims, Reentrancy und begrenzte Guardian-Rechte. |
+| `ZapRouter` | Fünf finalisierte Routen, exakt eine Projektgebühr, Inventar-/Allowance-Hygiene, partielle Sell-Fehler und Claim-Buchhaltung. |
+| `FeeCollector` | Drei endgültige Quellen, genaue Gebührenzählung, Flush nur an den unveränderlichen Empfänger. |
+| `FeeHook` | Ein kanonischer Pool-Key, Exact-Input-only, v4-Deltagleichungen, partielle Fills, native Gebührenabrechnung und nur monotone Fee-Reduktion. |
+| `GenesisEscrow` | Frische EIP-712-Capacity-Receipts, 72h-Fenster, Rückzüge, TWAP, zehn Commit/Reveal-Tranchen, Refund/Recovery und faire Claims. |
+| `LiquiditySeedEscrow` | Festes Founder-Budget, gemessene Seed-Käufe, proportionaler Vault-Mint, konservativer Startpreis und atomare Finalisierung. |
+| `LiquidityLock` | Akzeptiert genau das erwartete PositionManager-NFT; kein Transfer-, Approval-, Collect-, Rescue- oder beliebiger Call-Pfad. |
+| Deployment/Scanner | Standard-Bytecode, CREATE/CREATE2-Graph, Setup-Erasure, Header-/State-Proofs, Source-A-Rebuild, Admission und Capacity-Evidence. |
+| Website/Operations | Receipt-gebundene Adressen, fail-closed Wallet-Writes, richtige Gebühren-/Risikocopy, Browserflows, Watchdog und Incident-Lifecycle. |
 
-Abhängigkeiten: OpenZeppelin (ERC20, SafeERC20, ReentrancyGuard, Ownable), OpenZeppelin uniswap-hooks (BaseHook), Uniswap v4-core (nur Typen/Libraries), SwapRouter02/V2Router (extern, nicht im Scope).
+## Zwingende Invarianten
 
-## Invarianten (was NIE verletzt sein darf)
+1. Pro Coin basieren Eigentumsanteile auf `mETF totalSupply + offene Deferred Units`; keine Donation,
+   Rebase oder Rundung darf eine Anspruchsgruppe still bevorzugen.
+2. Jeder Tokenzugang/-abgang wird als tatsächliches `balanceOf`-Delta gemessen. Fee-on-transfer,
+   Sender-Surcharge, kaputte Rückgabewerte und unqueryable Balances dürfen keinen Phantomwert erzeugen.
+3. Ein fehlerhaftes Redeem-Bein blockiert die vier gesunden Beine nicht; sein Claim bleibt anteilig
+   und muss in frei wählbaren Teil-Units fortsetzbar sein.
+4. Router und Escrows können keine nicht verbuchten Nutzerbestände als Gebühren, Refund oder Seed ausgeben.
+5. Projektgebühr wird pro offiziellem Pfad exakt einmal gezählt; Transfers, direkte Vault-Aktionen und
+   fremde Märkte sind nicht fälschlich als gebührenpflichtig dargestellt.
+6. Genesis kann nur mit frischem, korrekt signiertem, graph-/route-/seedgebundenem Capacity-Receipt öffnen
+   und committen; objektive Kapazitätsfehler dürfen keine ungültige Signatur legitimieren.
+7. Der letzte Genesis-Tranche, Vault-Bootstrap, v4-Seed, NFT-Lock und `Finalized` sind atomar bzw. sauber
+   recoverbar; in `Finalized` existiert kein Founder-Rückholpfad.
+8. Kein Setup-, Guardian-, Keeper-, Founder- oder Fee-Empfänger-Pfad kann Korb/Vault/Lock upgraden,
+   austauschen, sweepen oder frei aufrufen.
+9. Jede launchrelevante Off-chain-Zahl ist content-addressed, block-/zeitgebunden und fail-closed.
+   Nicht beweisbar bedeutet `UNKNOWN`, nie `PASS`.
+10. Öffentliche Copy verspricht keinen Preisboden, keinen verlustfreien Exit, keine permanente
+    20-%-Gewichtung, keine Vollständigkeit eines internen Reviews und kein Audit-Siegel.
 
-1. **Konservierung:** Für jeden Coin: `balanceOf(vault) == Summe aller anteiligen Ansprüche + reserved[token]`. Kein Pfad außer `redeem`/`claim` transferiert Coins aus dem Vault.
-2. **Kein Custody-Hebel:** Es existiert keine Funktion, die Owner/Deployer Coins oder ETH aus Vault, Router oder Escrow entnehmen lässt. (Bewusst: kein `sweep`, kein `rescue`.)
-3. **Ausstiegs-Garantie:** `redeem` ist maximal `MAX_REDEEM_PAUSE = 7 Tage` pausierbar, danach automatisch frei; Quarantäne blockiert nur `mint`.
-4. **Share-Fairness:** Erster Mint referenzlos (Dead Shares 1e3 an 0xdead + Virtual-Start), Folge-Mints strikt proportional (min-Ratio), Überschuss wird refundiert — kein Pfad verwässert Bestandshalter.
-5. **Router-Nullsaldo:** Nach jedem `zapIn`/`zapOut` hält der Router weder ETH noch Basket-Coins (außer via `deferredOwed` verbuchte Bestände).
-6. **Escrow:** `totalExecuted <= totalDeposited`; im Refund-Modus keine Tranchen; ETH-Auszahlungen nur an Einzahler gemäß `deposits`.
-7. **Hook:** `_beforeSwap` gibt ausschließlich `ZERO_DELTA` zurück (keine Custom-Accounting-Pfade); Verkäufe zahlen nie mehr als `BASE_FEE`.
+## Pflichtangriffe
 
-## Bekannte Design-Entscheidungen (kein Bug, bitte nicht als Finding)
+- First-depositor/Donation/Rounding, heterogene Decimals, Rebase und Supply-Drift.
+- Fee-on-transfer, Sender-Surcharge, Transfer-Cap, no-return/false-return/revert, Balance-Gasbomb und Callback-Reentrancy.
+- Cross-user Deferred-/Refund-Claims, Teilclaims, Dust, Nullfortschritt und sibling-balance mutation.
+- Zap-Inventory-Donation, partielle Käufe/Verkäufe, stale Approvals, WETH-/ETH-Deltas und rejectende Empfänger.
+- Hook-Forgery, falscher Pool-Key, Exact-Output, Price-Limit-Partial-Fill, falsche Deltas und FeeCollector-Manipulation.
+- Receipt-Replay, falsche Chain/Graph/Route/Seed/Signer/Nonce/Zeit, gefälschte RPC-Header/State-Proofs und stale Build-Artefakte.
+- Genesis-Griefing über Tranche-Größe, Reveal-Fenster, Cooldown, TWAP-Endpunkte, fehlerhaften Bootstrap und NFT-Custody.
+- Dirty-worktree, manipulierte Submodule/Compiler, ungetrackte Evidence, Clean-Clone-Abweichung und verbotene Marketingaussagen.
 
-- Quarantäne/Pausen/Routen sind Owner-Funktionen (Launch: Multisig; Fahrplan: Timelock → Abgabe). Negativ-Rechte only.
-- `redeem` mit `minAmounts`-Nullen via ZapRouter ist gewollt (globaler `minEthOut` schützt).
-- Vault absorbiert beim Bootstrap-Mint den vollen Korb (definiert Startverhältnis).
-- FeeHook nimmt selbst keine Fees (LP-Fee-Modell); NAV-Logik bewusst auf v2 verschoben.
-- `deferredOwed` im Router ist first-come bei Teilbeständen (akzeptiert; Claims sind pro Nutzer verbucht).
+## Freigaberegel
 
-## Bekannte offene Punkte (bitte prüfen)
-
-1. Rundung in `mint` (min-Ratio × Supply) und `redeem` (free × shares / supply) über heterogene Decimals — Dust-Akkumulation im Vault ist akzeptiert, aber darf nie negativ für Redeemer sein.
-2. Fee-on-Transfer-Coins: Einzug via balanceOf-Delta gedeckt; Redeem-Auszahlung an Nutzer NICHT (Nutzer erhält netto weniger — akzeptiert? bitte bewerten).
-3. `GenesisEscrow.executeTranche` ist permissionless mit Caller-Splits: Schadenspotenzial pro Tranche = Slippage einer 20 %-Tranche bei bösem `minShares=0`-Call — bitte Ökonomie bewerten (Gegenmaßnahme wäre Governance-gesetzte Mindest-Splits).
-4. Reentrancy-Oberfläche durch beliebige ERC-20 (Korb ist permissionless erweiterbar in Phase 1) — Guards gesetzt, bitte Call-Graph prüfen.
-5. FeeHook `firstSwapBlock`-Start beim ersten Swap: kann ein Angreifer den Timer mit einem Micro-Swap in einem leeren Pool starten, bevor Liquidität da ist? (Betrieblich: Seed-Liquidität + erster Swap in einer Tx — bitte verifizieren.)
-
-## Testabdeckung (Stand heute)
-
-- 29 Unit-/Integrationstests (Foundry), inkl. Angriffsszenarien: First-Depositor, Fee-on-Transfer (Einzug), eingefrorener Konstituent (Mint/Redeem/Claim), Pausen-Semantik, Tranchen-Limits, Doppel-Claim, Sniper-/Decay-/Breaker-Verhalten gegen echten v4 PoolManager.
-- 1 Fork-Test gegen Robinhood-Mainnet-Zustand: Zap-Roundtrip am echten CASHCAT-v3-Pool (Verlust exakt = 2×1 % Pool-Fee).
-- Empfohlen fürs Audit zusätzlich: Invariant-/Fuzz-Tests auf Invariante 1, 4, 5.
-
-## Deployment-Kontext
-
-Testnet 46630 live (Adressen: `docs/DEPLOYMENTS.md`). Mainnet erst nach Audit. Genesis via Escrow (72h, Caps), Start-Korb 5 native Coins gleichgewichtet, Vault-Cap anfangs ~$200k (Pool-Tiefen-Regel).
+Der finale interne Review muss exakt den Release-Commit und dessen vollständigen rekursiven Source-Tree
+prüfen. Alle Critical-/High-Funde werden vor einem neuen Release-Candidate behoben und mit Regressionstest
+erneut geprüft. Ein grünes Gate reduziert Risiko; es beweist keine Sicherheit. Bekannte Restrisiken –
+insbesondere fremde Memecoins, Liquidität, Smart Contracts, Robinhood-Sequencer/RPC und Single-Key-Guardian –
+bleiben in Website und Founder-Handoff sichtbar.

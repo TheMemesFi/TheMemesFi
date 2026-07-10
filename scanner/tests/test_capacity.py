@@ -3,6 +3,7 @@ from __future__ import annotations
 import copy
 import hashlib
 import json
+import os
 from pathlib import Path
 import sys
 import tempfile
@@ -1719,15 +1720,27 @@ class ReceiptTest(unittest.TestCase):
             "task10_validator_runtime_unavailable",
         )
         completed = mock.Mock(returncode=0)
-        with mock.patch.object(capacity_module.subprocess, "run", return_value=completed) as run:
+        hostile = {
+            "FOUNDRY_SOLC": "/attacker/solc",
+            "NODE_OPTIONS": "--require=/attacker/hook.js",
+            "GIT_CONFIG_GLOBAL": "/attacker/gitconfig",
+            "PYTHONPATH": "/attacker/python",
+        }
+        with mock.patch.dict(os.environ, hostile, clear=False), mock.patch.object(
+            capacity_module.subprocess, "run", return_value=completed
+        ) as run:
             self.assertIsNone(
                 capacity_module._validate_task10(
                     Path("receipt.json"), self.root, Path("build-info.json")
                 )
             )
         command = run.call_args.args[0]
+        environment = run.call_args.kwargs["env"]
         self.assertIn("--build-info", command)
         self.assertEqual(command[command.index("--build-info") + 1], "build-info.json")
+        for key, hostile_value in hostile.items():
+            self.assertNotEqual(environment.get(key), hostile_value)
+        self.assertEqual(environment["GIT_CONFIG_GLOBAL"], os.devnull)
 
     def test_postdeploy_receipt_rejects_rebound_source_replay_identity(self) -> None:
         self.fixture.predeploy_reserve["sourceReplayIdentity"]["attestationSha256"] = "0" * 64

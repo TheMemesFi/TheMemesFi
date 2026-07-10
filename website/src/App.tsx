@@ -9,6 +9,7 @@ import {
 
 import {
   ConfirmationDialog,
+  DeferredClaimDialog,
   GenesisRail,
   Header,
   PortfolioPanel,
@@ -17,7 +18,15 @@ import {
   VerificationPanel,
 } from "./components";
 import { loadDeploymentReceipt, type DeploymentReceipt } from "./config";
-import { readProjectState, readRedeemPreview, type ProjectReadClient, type ProjectState, type RedeemPreviewClient } from "./contracts";
+import {
+  readDeferredClaimPreview,
+  readProjectState,
+  readRedeemPreview,
+  type DeferredClaimPreviewClient,
+  type ProjectReadClient,
+  type ProjectState,
+  type RedeemPreviewClient,
+} from "./contracts";
 import {
   classifyQuoteState,
   fetchTradeQuoteBundle,
@@ -28,7 +37,7 @@ import {
   type TradeQuoteBundle,
 } from "./quotes";
 import { deriveWalletState, getWriteBlocker, shouldUseDegradedPoolExit } from "./state";
-import { buildTransactionSequence } from "./transactions";
+import { buildDeferredClaimPlan, buildTransactionSequence } from "./transactions";
 import { asTransport, observeProvider, type InjectedProvider } from "./wallet";
 
 type ReceiptStatus = "loading" | "valid" | "invalid";
@@ -39,6 +48,20 @@ interface QuoteRequestState {
   bundle: TradeQuoteBundle | null;
   redeemPreview?: RedeemPreview;
   error?: string;
+}
+
+interface DeferredClaimReview {
+  index: number;
+  symbol: string;
+  token: Address;
+  decimals: number;
+  units: bigint;
+  availableUnits: bigint;
+  grossQuote: bigint;
+  minNetAmount: bigint;
+  receiver: Address;
+  target: Address;
+  blockNumber: bigint;
 }
 
 const EMPTY_QUOTE: QuoteRequestState = { phase: "idle", routes: [], bundle: null };
@@ -83,6 +106,11 @@ export function App() {
   const [transactionBusy, setTransactionBusy] = useState(false);
   const [transactionError, setTransactionError] = useState<string | null>(null);
   const [transactionStatus, setTransactionStatus] = useState<string | null>(null);
+  const [claimBusyIndex, setClaimBusyIndex] = useState<number | null>(null);
+  const [claimStatus, setClaimStatus] = useState<string | null>(null);
+  const [claimError, setClaimError] = useState<string | null>(null);
+  const [claimReview, setClaimReview] = useState<DeferredClaimReview | null>(null);
+  const [claimRiskAccepted, setClaimRiskAccepted] = useState(false);
 
   const chain = useMemo(() => makeChain(receipt), [receipt]);
   const provider: InjectedProvider | undefined = typeof window === "undefined" ? undefined : window.ethereum;
@@ -428,6 +456,164 @@ export function App() {
     }
   };
 
+  const reviewDeferredClaim = async (index: number, units: bigint) => {
+    if (!provider || !readClient || !receipt || wallet.status !== "connected") return;
+    setClaimBusyIndex(index);
+    setClaimStatus("Reading the current gross claim quote…");
+    setClaimError(null);
+    try {
+      const liveProject = await readProjectState(
+        readClient as unknown as ProjectReadClient,
+        receipt,
+        wallet.account,
+      );
+      if (!liveProject.capabilities.core.enabled) {
+        throw new Error(liveProject.capabilities.core.blockers[0] ?? "Core runtime verification failed");
+      }
+      const claim = liveProject.basket[index];
+      const receiptToken = receipt.tokens[index];
+      if (!claim || !receiptToken || claim.address.toLowerCase() !== receiptToken.address.toLowerCase()) {
+        throw new Error("Deferred claim is outside the immutable receipt basket");
+      }
+      const available = claim.deferredUnits;
+      if (available === null || units <= 0n || units > available) {
+        throw new Error("Claim units exceed the currently available deferred units");
+      }
+      const preview = await readDeferredClaimPreview(
+        readClient as unknown as DeferredClaimPreviewClient,
+        receipt,
+        wallet.account,
+        claim.address,
+        units,
+      );
+      if (!preview.queryable || preview.quotedUnits !== units || preview.effectiveSupply <= 0n || preview.payout <= 0n) {
+        throw new Error("Deferred claim preview is unavailable or inconsistent");
+      }
+      const minNetAmount = (preview.payout * 97n) / 100n;
+      if (minNetAmount <= 0n) throw new Error("Deferred claim minimum payout rounds to zero");
+      setProject(liveProject);
+      setObservedBlock(liveProject.blockNumber);
+      setClaimRiskAccepted(false);
+      setClaimReview({
+        index,
+        symbol: claim.symbol,
+        token: claim.address,
+        decimals: claim.decimals,
+        units,
+        availableUnits: available,
+        grossQuote: preview.payout,
+        minNetAmount,
+        receiver: wallet.account,
+        target: receipt.contracts.basketVault.address,
+        blockNumber: liveProject.blockNumber,
+      });
+      setClaimStatus(null);
+    } catch (error) {
+      setClaimStatus(null);
+      setClaimError(errorMessage(error));
+    } finally {
+      setClaimBusyIndex(null);
+    }
+  };
+
+  const submitDeferredClaim = async () => {
+    if (!provider || !readClient || !receipt || wallet.status !== "connected" || !claimReview) return;
+    const reviewed = claimReview;
+    setClaimBusyIndex(reviewed.index);
+    setClaimStatus("Re-verifying the reviewed claim before wallet confirmation…");
+    setClaimError(null);
+    try {
+      if (
+        wallet.account.toLowerCase() !== reviewed.receiver.toLowerCase()
+        || receipt.contracts.basketVault.address.toLowerCase() !== reviewed.target.toLowerCase()
+      ) {
+        throw new Error("Wallet, receipt or claim target changed — review again");
+      }
+      const liveProject = await readProjectState(
+        readClient as unknown as ProjectReadClient,
+        receipt,
+        wallet.account,
+      );
+      if (!liveProject.capabilities.core.enabled) {
+        throw new Error(liveProject.capabilities.core.blockers[0] ?? "Core runtime verification failed");
+      }
+      const claim = liveProject.basket[reviewed.index];
+      const receiptToken = receipt.tokens[reviewed.index];
+      if (
+        !claim || !receiptToken
+        || claim.address.toLowerCase() !== reviewed.token.toLowerCase()
+        || receiptToken.address.toLowerCase() !== reviewed.token.toLowerCase()
+      ) {
+        throw new Error("Deferred claim is outside the immutable receipt basket");
+      }
+      const available = claim.deferredUnits;
+      if (available === null || reviewed.units <= 0n || reviewed.units > available) {
+        throw new Error("Claim units exceed the currently available deferred units");
+      }
+      if (available !== reviewed.availableUnits) {
+        setClaimReview(null);
+        setClaimRiskAccepted(false);
+        throw new Error("Available claim units changed — review the claim again");
+      }
+      const preview = await readDeferredClaimPreview(
+        readClient as unknown as DeferredClaimPreviewClient,
+        receipt,
+        wallet.account,
+        reviewed.token,
+        reviewed.units,
+      );
+      const currentMinNet = (preview.payout * 97n) / 100n;
+      if (
+        !preview.queryable || preview.quotedUnits !== reviewed.units || preview.effectiveSupply <= 0n
+        || preview.payout <= 0n || currentMinNet <= 0n
+      ) {
+        throw new Error("Deferred claim preview is unavailable or inconsistent");
+      }
+      if (preview.payout !== reviewed.grossQuote || currentMinNet !== reviewed.minNetAmount) {
+        setClaimReview(null);
+        setClaimRiskAccepted(false);
+        throw new Error("Claim quote changed — review the current gross quote and minimum again");
+      }
+      const plan = buildDeferredClaimPlan({
+        account: wallet.account,
+        receipt,
+        token: reviewed.token,
+        availableUnits: available,
+        units: reviewed.units,
+        minNetAmount: reviewed.minNetAmount,
+      });
+      const walletClient = createWalletClient({ account: wallet.account, chain, transport: asTransport(provider) });
+      setClaimStatus(`Claiming ${reviewed.symbol} units…`);
+      const hash = await walletClient.sendTransaction({
+        account: plan.account,
+        to: plan.to,
+        data: plan.data,
+        value: plan.value,
+      });
+      await readClient.waitForTransactionReceipt({ hash, confirmations: 1 });
+      const refreshed = await readProjectState(
+        readClient as unknown as ProjectReadClient,
+        receipt,
+        wallet.account,
+      );
+      setProject(refreshed);
+      setObservedBlock(refreshed.blockNumber);
+      const expectedRemaining = available - reviewed.units;
+      if (refreshed.basket[reviewed.index]?.deferredUnits !== expectedRemaining) {
+        throw new Error("Claim confirmed, but the remaining on-chain units could not be verified");
+      }
+      setClaimStatus(`Claim confirmed · ${reviewed.symbol} remaining units verified`);
+      setClaimReview(null);
+      setClaimRiskAccepted(false);
+      setQuoteRefresh((value) => value + 1);
+    } catch (error) {
+      setClaimStatus(null);
+      setClaimError(errorMessage(error));
+    } finally {
+      setClaimBusyIndex(null);
+    }
+  };
+
   return (
     <div className="app-shell">
       <Header wallet={wallet} busy={walletBusy} onConnect={() => void connect()} onSwitchChain={() => void switchChain()} />
@@ -456,7 +642,16 @@ export function App() {
             onReview={openConfirmation}
             onRefresh={() => setQuoteRefresh((value) => value + 1)}
           />
-          <PortfolioPanel wallet={wallet} project={project} bundle={quoteRequest.bundle} stateError={projectError} />
+          <PortfolioPanel
+            wallet={wallet}
+            project={project}
+            bundle={quoteRequest.bundle}
+            stateError={projectError}
+            claimBusyIndex={claimBusyIndex}
+            claimStatus={claimStatus}
+            claimError={claimError}
+            onClaim={(index, units) => void reviewDeferredClaim(index, units)}
+          />
         </div>
         <GenesisRail project={project} />
         <VerificationPanel
@@ -478,6 +673,21 @@ export function App() {
           onAccepted={setRiskAccepted}
           onCancel={() => setConfirmationOpen(false)}
           onConfirm={() => void submitTransaction()}
+        />
+      ) : null}
+      {claimReview ? (
+        <DeferredClaimDialog
+          review={claimReview}
+          accepted={claimRiskAccepted}
+          busy={claimBusyIndex !== null}
+          error={claimError}
+          onAccepted={setClaimRiskAccepted}
+          onCancel={() => {
+            setClaimReview(null);
+            setClaimRiskAccepted(false);
+            setClaimError(null);
+          }}
+          onConfirm={() => void submitDeferredClaim()}
         />
       ) : null}
     </div>

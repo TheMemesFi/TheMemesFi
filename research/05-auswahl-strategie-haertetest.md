@@ -1,5 +1,7 @@
 # Auswahl-Strategie + adversarialer Haertetest
 
+> **HISTORISCHE ROHRECHERCHE (09.07.2026).** Enthält auch später verworfene Designs und ist keine aktuelle Produkt-, Rechts-, Korb- oder Launch-Anweisung. Verbindlich ist nur `MASTERPLAN.md`.
+
 > Roh-Recherche aus der Session vom 09.07.2026 (Workflow `wo426kmv4`). Destillat steht im MASTERPLAN.md.
 
 
@@ -631,4 +633,3 @@ See `simpleExplanation` field / below:
 **title:** Tier B bridged majors: L2-supply mcap can fail the $2M floor and mis-weight, and Q6 (bridge pause / 10%-2h deviation) quarantines the bootstrap constituents on routine events
 **severity:** breaks-it
 **description:** SCENARIO: the bootstrap REQUIRES DOGE and PEPE (Tier B) from week 1, but two mechanics undercut them. (A) MEASUREMENT: the mcap floor (G9, $2M) and the weight (Layer 4, sqrt(TWAP-mcap) with TWAP-mcap = 30d TWAP x ON-CHAIN supply net of 0xdead) use L2 on-chain supply, not mainnet circulating. Early on only a small amount of DOGE/PEPE may be bridged, so the L2 TWAP-mcap can read far below $2M, so the designated bootstrap majors fail the very floor the bootstrap assumes they clear, or get absurd weights that swing as people bridge in/out. The gate uses mainnet mcap>=$500M but the FLOOR and WEIGHT use L2 figures, which is inconsistent. (B) QUARANTINE: Q6 quarantines a Tier B token if the canonical bridge is PAUSED or the L2-vs-mainnet price deviates >10% for 2h. Bridges pause routinely for upgrades/security, and on a thin L2 with little arb the L2 price lags mainnet by >10% for 2h during any normal mainnet volatility, so either event force-sells DOGE/PEPE; during a bridge pause you can't even re-bridge to rebalance, so you dump the majors into the thin L2 exactly when the peg-holding arbitrage is disabled. EXPECTED DAMAGE: the bootstrap portfolio is unstable at inception; majors either can't qualify (measurement) or get ejected on routine ops (Q6). COST/FREQUENCY: every bridge maintenance window and every meaningful mainnet move. PATCH: (A) for Tier B, compute the mcap floor AND weight from MAINNET circulating mcap x peg-checked local TWAP, not L2 supply; (B) make a bridge PAUSE trigger a HOLD/freeze (stop buys, don't force-sell into a pool whose arb is disabled), not a wind-down, and widen the 10%/2h deviation band with a longer dwell calibrated to observed L2 arb latency, downside-asymmetric. PARAMS TO CHANGE: Tier B mcap/weight basis (mainnet, not L2 supply); Q6 pause action (freeze not auction); Q6 deviation band and dwell.
-

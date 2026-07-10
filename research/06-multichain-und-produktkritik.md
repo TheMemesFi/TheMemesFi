@@ -1,5 +1,7 @@
 # Multi-Chain-Optionen + Produkt-Kritik
 
+> **HISTORISCHE ROHRECHERCHE (09.07.2026).** Enthält auch später verworfene Designs und ist keine aktuelle Produkt-, Rechts-, Korb- oder Launch-Anweisung. Verbindlich ist nur `MASTERPLAN.md`.
+
 > Roh-Recherche aus der Session vom 09.07.2026 (Workflow `weftmxdci`). Destillat steht im MASTERPLAN.md.
 
 
@@ -150,4 +152,3 @@ TOP 5 RUTHLESS PRIORITIES: (1) Embed the fiat ramp (Robinhood Connect + card fal
 - https://support.uniswap.org/hc/en-us/articles/47092405620237-How-to-bridge-tokens-to-and-from-the-Robinhood-Chain-network
 - https://www.coindesk.com/business/2026/07/01/robinhood-rolls-out-public-blockchain-as-it-expands-deeper-into-crypto
 - https://investingintheweb.com/investment-apps/robinhood-europe/
-

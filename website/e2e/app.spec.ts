@@ -1,3 +1,5 @@
+import { toFunctionSelector } from "viem";
+
 import { CONTRACTS, INFRASTRUCTURE, expect, expectNoBlockingAccessibilityViolations, getBlockingAccessibilityViolations, installScenario, test } from "./fixtures";
 
 async function chooseAction(page: import("@playwright/test").Page, action: "Buy" | "Sell to ETH" | "Redeem in kind") {
@@ -39,6 +41,7 @@ test("connected state is receipt- and runtime-verified", async ({ page }) => {
   await expect(page.locator(".evidence-meta")).toContainText("13/13 verified");
   await expect(page.locator(".address-row")).toHaveCount(18);
   await expect(page.getByText("UNAUDITED", { exact: true })).toHaveCount(2);
+  await expect(page.getByText("Genesis reserves 1% of participant ETH exactly once", { exact: false })).toBeVisible();
 });
 
 test("accessibility gate rejects serious violations", async ({ page }) => {
@@ -248,13 +251,44 @@ test("quarantine is visible and the resulting mint freeze blocks Zap buy", async
   await expect(page.locator(".review-button")).toHaveText("New minting is paused");
 });
 
-test("deferred claim units remain visible beside the in-kind emergency exit", async ({ page }) => {
-  await installScenario(page, { deferredIndex: 1 });
+test("partial deferred claim executes and leaves remaining units visible", async ({ page }) => {
+  const handle = await installScenario(page, { deferredIndex: 1 });
   await expect(page.locator(".status-list")).toContainText("Deferred claims1 units");
-  await chooseAction(page, "Redeem in kind");
-  await enterOne(page);
-  await expect(page.locator(".review-button")).toHaveText("Review in-kind redeem");
-  await expect(page.locator(".output-box")).toContainText("Failed legs become claims");
+  const claim = page.getByRole("group", { name: "DIH deferred claim" });
+  await claim.getByLabel("Units to claim").fill("0.4");
+  await claim.getByRole("button", { name: "Review DIH claim" }).click();
+  const dialog = page.getByRole("dialog", { name: "Confirm DIH deferred claim" });
+  await expect(dialog).toContainText("Current gross quote");
+  await expect(dialog).toContainText("Minimum net received");
+  await expect(dialog).toContainText("BasketVault");
+  await expect(dialog).toContainText("gross quote is not the exact received amount");
+  await expectNoBlockingAccessibilityViolations(page);
+  await expect(dialog.getByRole("button", { name: "Confirm in wallet" })).toBeDisabled();
+  await dialog.getByRole("checkbox").check();
+  await dialog.getByRole("button", { name: "Confirm in wallet" }).click();
+  await expect(page.getByRole("status")).toContainText("Claim confirmed");
+  await expect(page.locator(".status-list")).toContainText("Deferred claims0.6 units");
+  await expect(claim).toContainText("0.6 units available");
+  const telemetry = await handle.telemetry();
+  expect(telemetry.sentTransactions).toHaveLength(1);
+  expect(telemetry.sentTransactions[0].to?.toLowerCase()).toBe(CONTRACTS.basketVault.toLowerCase());
+  expect(telemetry.sentTransactions[0].data?.slice(0, 10).toLowerCase()).toBe(
+    toFunctionSelector("claim(address,uint256,address,uint256)").toLowerCase(),
+  );
+});
+
+test("deferred claim unit race invalidates review before any wallet transaction", async ({ page }) => {
+  const handle = await installScenario(page, { deferredIndex: 1, deferredChangesBeforeConfirm: true });
+  const claim = page.getByRole("group", { name: "DIH deferred claim" });
+  await claim.getByLabel("Units to claim").fill("0.4");
+  await claim.getByRole("button", { name: "Review DIH claim" }).click();
+  const dialog = page.getByRole("dialog", { name: "Confirm DIH deferred claim" });
+  await dialog.getByRole("checkbox").check();
+  await dialog.getByRole("button", { name: "Confirm in wallet" }).click();
+  await expect(page.getByRole("alert")).toContainText("Available claim units changed");
+  await expect(page.getByRole("dialog", { name: "Confirm DIH deferred claim" })).toHaveCount(0);
+  const telemetry = await handle.telemetry();
+  expect(telemetry.sentTransactions).toHaveLength(0);
 });
 
 test("Recovery exposes only the trustworthy Zap-out path", async ({ page }) => {

@@ -1,62 +1,91 @@
-# The Meme Index — how it works (simple version)
+# Meme ETF (mETF) — simple technical overview
 
-> **OUTDATED DRAFT — DO NOT PUBLISH.** This file still contains rejected guarantees,
-> obsolete fee/audit claims and an old contract status. The release gate will replace it
-> with the receipt-backed Phase-0 explanation. Until then, `MASTERPLAN.md` and the
-> approved Phase-0 specification are authoritative.
+> Phase 0 is fixed, non-upgradeable and externally unaudited. This page explains the design;
+> it is not a promise of price, liquidity, profit or safety.
 
-*One coin that holds all the top memecoins. Here's the whole tech in plain English.*
+## What mETF is
 
-## The idea
+mETF is one transferable token linked to a vault holding five fixed Robinhood Chain memecoins.
+The five token addresses are written into the contracts at deployment. Phase 0 cannot rotate,
+replace or rebalance them.
 
-Memecoins can 100x — but 99% of them die, and nobody knows which one wins.
-So instead of gambling on one coin, you buy **one token that holds a basket of the top memecoins**. Like an index fund, but as a coin you can buy in 10 seconds.
+The launch buys roughly equal ETH amounts of the five coins. After that, values drift naturally:
+if one coin rises faster, it can become most of the basket. “20% each forever” is false.
 
-## What happens when you buy (say $100)
+## Two markets, one token
 
-1. You pay $100 in ETH.
-2. A smart contract (the **Router**) instantly splits your money and buys **all the basket coins at once** — e.g. $30 CASHCAT, $25 PEPE, $25 SHIB, $20 others.
-3. Those real coins go into the **Vault** — a transparent on-chain safe anyone can inspect, any time.
-4. The Vault mints you fresh index tokens worth exactly what you put in.
+There are two ways to enter or exit:
 
-Your wallet shows one token. But behind it sit **real coins that belong to you**. Think of it like a coat-check ticket: you hold the ticket, the cloakroom holds your coat — and everyone can see through the glass.
+1. Trade mETF against ETH in the canonical Uniswap-v4 pool.
+2. Use the official Zap, which buys or sells the five underlying coins and mints or burns mETF.
 
-## Why the price is always "real"
+Users can also mint or redeem directly with the five coins. Transfers, direct Vault actions and
+unofficial markets can bypass the project fee.
 
-The token's price = the value of the coins in the Vault. It can't fake-pump above that, and it can't panic-crash meaningfully below it — because anyone can always swap the token back for the actual coins inside. If the price ever drifts from the real value, bots instantly arbitrage it back. No trust needed, just math.
+The vault and the liquidity pool are not the same thing:
 
-- Basket coins go up → your token goes up.
-- Basket coins go down → your token goes down.
-- That's it. No third case.
+- The **Vault** holds the five basket coins and defines the proportional on-chain claim.
+- The **mETF/ETH pool** is only the secondary market. A DEX screen labelled “liquidity” shows
+  this trading pool, not the value of the basket.
 
-## How you get out
+## Fees
 
-Two doors, open 24/7:
-1. **Sell** the token on Uniswap like any coin.
-2. **Redeem** it — burn your tokens and receive your share of the actual coins from the Vault.
+- Official ETH Zap in: 1% of gross ETH.
+- Official ETH Zap out: 1% of gross ETH proceeds.
+- Canonical mETF/ETH pool: 1% project fee on the native-ETH side in either direction.
+- Canonical pool LP fee: fixed 0.30%.
+- Genesis reserves 1% of participant ETH exactly once. It is earned only after `Finalized`;
+  `Refund` or `Recovery` returns it pro rata, and Genesis basket execution adds no second Zap fee.
 
-Door 2 is the guarantee: even if nobody wants to buy your token, you can always take the real coins out yourself.
+The project fee goes to an immutable fee recipient. It does not add more basket coins per mETF,
+deepen the LP or protect the price. The Hook guardian can only lower the project fee; it can never
+raise it again.
 
-## Safety features (already built and tested in code)
+## What backs a token
 
-- **Can't rug:** the token contract has no owner-mint, no blacklist, no hidden switches. Supply only changes when someone deposits or redeems.
-- **Always 100% backed:** every token is backed by real coins in the Vault — verifiable on-chain at any moment.
-- **One bad coin can't trap everyone:** if a basket coin gets frozen by its creator, redemptions still work for all other coins, and your share of the frozen one is saved as a claim you can collect later.
-- **Quarantine:** if a basket coin starts looking like a scam, the system stops buying it — automatically.
-- **Emergency brake:** a circuit breaker can pause everything if something is wrong.
+Each live mETF unit owns the same proportional share of the Vault as each open deferred claim unit
+for the relevant coin. Minting measures the actual token amount received; it does not trust the
+requested amount. Redeeming burns mETF and tries to transfer all five proportional legs.
 
-## Honest fine print
+If one foreign token cannot be queried or transferred, the other healthy legs can still pay. The
+failed leg becomes proportional claim units. The holder can later claim any partial number of those
+units. The eventual token amount can rise or fall with rebases, donations, losses and the live Vault
+balance; it is not a fixed dollar debt.
 
-- This protects you from **rug pulls**, not from **market crashes**. If all memecoins dump 80%, the basket dumps too. It's a rollercoaster with a seatbelt — not a savings account.
-- Trading fees don't go to a manager — they slowly buy **more coins per token**, so the amount of crypto behind each token only grows over time.
-- The code is unaudited so far; an external security audit happens before any real money launch.
+## Price is not NAV
 
-## Where it runs
+The market price and an indicative basket value are two different numbers. Arbitrage may bring them
+closer, but gas, project and LP fees, five underlying pool depths, slippage, pauses, sequencer health
+and trader demand determine the gap. There is no guaranteed price floor, discount limit or deadline
+for convergence. A large exit can move the basket markets and receive much less than a spot quote.
 
-On **Robinhood Chain** — the new blockchain Robinhood launched in July 2026 (built on Arbitrum tech, secured by Ethereum), with Uniswap v4 live on it. It's brand new, which is the point: nobody has built an index token there yet.
+## Launch and permanent liquidity
 
-## Status
+Genesis accepts ETH for 72 hours and allows withdrawals during that window. A fresh signed capacity
+receipt limits the raise. Net ETH is executed through ten delayed, committed tranches. If the launch
+succeeds, the Vault bootstraps once and a separate Founder seed budget buys an additional proportional
+basket plus ETH for a full-range mETF/ETH position.
 
-Concept, legal research, selection strategy and stress tests: done.
-First two smart contracts (token + vault): built, 8/8 security tests passing.
-Next: the one-click buy router, then testnet, then audit, then launch.
+That PositionManager NFT is transferred to a non-upgradeable LiquidityLock with no withdrawal,
+approval, collect, rescue or arbitrary-call path. The locked LP cannot be removed, but permanent LP
+does not guarantee a price, trading volume or useful depth.
+
+## Limited emergency controls
+
+The Vault guardian can pause new minting, quarantine a fixed basket token, and pause redemption for
+at most 24 hours. After a redeem pause ends, another one is impossible for at least seven days.
+Renouncing the guardian clears restrictions permanently. These controls cannot move Vault assets,
+change the basket, mint mETF for the guardian or upgrade the system.
+
+## Main risks
+
+- Any of the five foreign memecoins can fail, freeze, rug, rebase or lose nearly all value.
+- Smart-contract bugs can exist; the code has no external audit.
+- Underlying and mETF/ETH liquidity can disappear or become extremely expensive to trade.
+- Robinhood Chain, its sequencer, RPC providers, explorers and wallets can fail or show stale data.
+- Guardian and operational signing keys are single-key risks until their rights are renounced.
+- mETF can lose all value.
+
+The release is accepted only for a specific content-addressed commit after its full clean-clone,
+testnet, scanner, capacity, browser and internal security evidence is green. Mainnet still requires
+a separate Founder review and signature.

@@ -119,7 +119,8 @@ contract BasketVaultGuardianTest is BasketVaultTestBase {
         uint256 start = block.timestamp;
         vm.prank(guardian);
         vault.pauseRedeem(12 hours);
-        uint256 nextAllowed = start + 12 hours + 7 days;
+        uint256 nextAllowed = vault.nextRedeemPauseAllowedAt();
+        assertEq(nextAllowed, start + 12 hours + 7 days);
 
         vm.warp(start + 1 hours);
         vm.prank(guardian);

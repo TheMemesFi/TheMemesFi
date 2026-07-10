@@ -259,6 +259,8 @@ contract ZapRouter is ReentrancyGuard {
         if (routesFinalized) revert RoutesAlreadyFinalized();
         if (index >= 5) revert InvalidRouteIndex();
         routes[index] = route;
+        // Bit `index` is intentionally selected from the one-bit mask.
+        // forge-lint: disable-next-line(incorrect-shift)
         _configuredMask |= uint8(1 << index);
         emit RouteSet(index, _basket[index], route.venue, route.pool, route.fee, route.poolCodehash);
     }

@@ -1,0 +1,132 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:metf:schema:phase0-release-manifest-v1",
+  "title": "mETF Phase-0 release verification manifest",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "manifestType",
+    "schemaVersion",
+    "schemaSha256",
+    "gateSpecificationSha256",
+    "subject",
+    "toolchain",
+    "dependencies",
+    "gates",
+    "artifacts",
+    "evidence",
+    "runEvidence",
+    "manifestSha256"
+  ],
+  "properties": {
+    "manifestType": {"const": "metf.phase0.release-verification"},
+    "schemaVersion": {"const": 1},
+    "schemaSha256": {"$ref": "#/$defs/sha256"},
+    "gateSpecificationSha256": {"$ref": "#/$defs/sha256"},
+    "subject": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["commit", "tree", "clean"],
+      "properties": {
+        "commit": {"$ref": "#/$defs/commit"},
+        "tree": {"$ref": "#/$defs/commit"},
+        "clean": {"const": true}
+      }
+    },
+    "toolchain": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["python", "node", "npm", "forge", "cast", "foundryCommit", "solidity", "evmVersion"],
+      "properties": {
+        "python": {"const": "3.13.12"},
+        "node": {"const": "24.18.0"},
+        "npm": {"const": "11.16.0"},
+        "forge": {"const": "1.7.1"},
+        "cast": {"const": "1.7.1"},
+        "foundryCommit": {"const": "4072e48705af9d93e3c0f6e29e93b5e9a40caed8"},
+        "solidity": {"const": "0.8.26"},
+        "evmVersion": {"const": "cancun"}
+      }
+    },
+    "dependencies": {
+      "type": "array",
+      "minItems": 7,
+      "maxItems": 7,
+      "items": {"$ref": "#/$defs/dependency"}
+    },
+    "gates": {
+      "type": "array",
+      "minItems": 14,
+      "maxItems": 14,
+      "items": {"$ref": "#/$defs/gate"}
+    },
+    "artifacts": {
+      "type": "array",
+      "minItems": 1,
+      "items": {"$ref": "#/$defs/artifact"}
+    },
+    "evidence": {
+      "type": "array",
+      "items": {"$ref": "#/$defs/evidence"}
+    },
+    "runEvidence": {
+      "type": "array",
+      "minItems": 1,
+      "items": {"$ref": "#/$defs/artifact"}
+    },
+    "manifestSha256": {"$ref": "#/$defs/sha256"}
+  },
+  "$defs": {
+    "commit": {"type": "string", "pattern": "^[0-9a-f]{40}$"},
+    "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "relativePath": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^(?!/)(?!.*(?:^|/)\\.\\.(?:/|$))(?!.*//)[^\\u0000]+$"
+    },
+    "gate": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "status", "command", "logPath", "logSha256"],
+      "properties": {
+        "id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]*$"},
+        "status": {"const": "passed"},
+        "command": {"type": "array", "minItems": 1, "items": {"type": "string", "minLength": 1}},
+        "logPath": {"$ref": "#/$defs/relativePath"},
+        "logSha256": {"$ref": "#/$defs/sha256"}
+      }
+    },
+    "artifact": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "sha256"],
+      "properties": {
+        "path": {"$ref": "#/$defs/relativePath"},
+        "sha256": {"$ref": "#/$defs/sha256"}
+      }
+    },
+    "dependency": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "repository", "commit", "localPath"],
+      "properties": {
+        "name": {"enum": ["forge-std", "openzeppelin-contracts", "solady", "v4-core", "v4-periphery", "solmate", "uniswap-hooks"]},
+        "repository": {"type": "string", "pattern": "^https://.+\\.git$"},
+        "commit": {"$ref": "#/$defs/commit"},
+        "localPath": {"type": "string", "pattern": "^contracts/lib/[a-z0-9-]+$"}
+      }
+    },
+    "evidence": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "sha256", "chainId", "testedCommit", "archiveCommit"],
+      "properties": {
+        "path": {"$ref": "#/$defs/relativePath"},
+        "sha256": {"$ref": "#/$defs/sha256"},
+        "chainId": {"enum": [4663, 46630]},
+        "testedCommit": {"$ref": "#/$defs/commit"},
+        "archiveCommit": {"$ref": "#/$defs/commit"}
+      }
+    }
+  }
+}

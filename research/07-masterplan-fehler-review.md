@@ -1,5 +1,7 @@
 # Fehler-Review des Masterplans + Schiedsrichter
 
+> **HISTORISCHE ROHRECHERCHE (09.07.2026).** Enthält auch später verworfene Designs und ist keine aktuelle Produkt-, Rechts-, Korb- oder Launch-Anweisung. Verbindlich ist nur `MASTERPLAN.md`.
+
 > Roh-Recherche aus der Session vom 09.07.2026 (Workflow `wpepd9xqi`). Destillat steht im MASTERPLAN.md.
 
 
@@ -341,4 +343,3 @@
 **title:** 72h-Genesis-Fenster: Verwahrung der Publikums-ETH ist ungeregelt
 **verdict:** confirmed
 **reasoning:** Genuine gap: §3 has strangers depositing ETH for 72h but specifies no escrow contract, refund path, abort/under-subscription handling, or counterparty-risk disclosure; §4's v1 contract list contains no genesis/escrow contract at all (so it is outside the defined audit scope even though §11 sequences the audit before genesis — the finding's 'no audited vault involved' aside is thus imprecise but directionally supported); §10's open decision covers only 'Dauer, Caps'; and the §7 FINMA-Voranfrage scope never mentions the deposit-taking question raised by collecting public funds pre-product. All as described.
-

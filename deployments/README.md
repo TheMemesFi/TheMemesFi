@@ -11,6 +11,44 @@ Task 10 only prepares and verifies deployments. It never reads a key and never b
 
 There is deliberately no `finalized` status yet. Task 18 must add a version-bound quote service proof and independent canonical-chain checkpoint first. `routeCandidate.snapshotBlock` always identifies the Task-11 route snapshot; evidence uses the later successful factory-seal block as `blockContext`.
 
+## Public wallet receipt
+
+The Task-10 schema can never become the wallet's live configuration: its quote
+service remains structurally `pending-task18`. After the real rehearsal and
+source verification, the operator prepares a non-public
+`metf.phase0.public-deployment-candidate`. Only the protected launch gate may
+transform that exact candidate into `metf.phase0.public-deployment` /
+`verified-live`; the final receipt additionally content-addresses the gate
+attestation. Both bind the Task-10 receipt, solc build-info, canonical state,
+8/8 source verification, quote-service artifact, exact five routes, QuoterV2,
+v2/v3 infrastructure and gas policy.
+
+Validate that final projection offline before placing it at the website receipt
+URL:
+
+```bash
+python3 scripts/validate_public_deployment.py deployments/public/46630.json
+```
+
+Missing, unattested, placeholder, fixture, hash-drifted or extended evidence
+fails closed. This command does not perform RPC calls or broadcast transactions.
+
+Before publishing the downloaded workflow artifact, independently verify both
+subjects with the included bundle and exact workflow identity (replace the
+placeholders with the release repository and commit):
+
+```bash
+gh attestation verify deployments/public/46630.json \
+  --repo OWNER/REPOSITORY \
+  --signer-workflow OWNER/REPOSITORY/.github/workflows/verify-public-launch.yml \
+  --source-digest COMMIT --signer-digest COMMIT \
+  --bundle PATH/TO/BUNDLE
+```
+
+The browser enforces the final receipt shape and its content-addressed launch
+reference, but it is not a Sigstore verifier. Publication must therefore use
+only the workflow artifact that passes the command above.
+
 ## Preview and Source-A attestation
 
 ```bash

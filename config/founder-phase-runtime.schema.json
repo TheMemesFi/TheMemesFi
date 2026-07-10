@@ -1,0 +1,171 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:metf:schema:phase0-founder-phase-runtime-v1",
+  "title": "mETF Phase-0 block-pinned phase runtime evidence",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "receiptType",
+    "schemaVersion",
+    "chainId",
+    "phase",
+    "phaseInstance",
+    "executionMode",
+    "deploymentReceiptSha256",
+    "boundEvidenceSha256",
+    "rpcUrl",
+    "snapshot",
+    "contracts",
+    "stateCalls",
+    "completedPrefix",
+    "transactions",
+    "capacityAuthorization",
+    "tranche"
+  ],
+  "properties": {
+    "receiptType": {"const": "metf.phase0.founder-phase-runtime"},
+    "schemaVersion": {"const": 1},
+    "chainId": {"const": 4663},
+    "phase": {"enum": ["DEPLOYMENT", "OPEN", "COMMIT", "TRANCHE", "SEED"]},
+    "phaseInstance": {"type": "string", "pattern": "^(DEPLOYMENT|OPEN|COMMIT|TRANCHE_(0[1-9]|10)|SEED)$"},
+    "executionMode": {"enum": ["NORMAL", "EXPIRE_COMMITMENT"]},
+    "deploymentReceiptSha256": {"$ref": "#/$defs/sha256"},
+    "boundEvidenceSha256": {
+      "type": "array",
+      "minItems": 2,
+      "maxItems": 2,
+      "uniqueItems": true,
+      "items": {"$ref": "#/$defs/sha256"}
+    },
+    "rpcUrl": {"const": "https://rpc.mainnet.chain.robinhood.com"},
+    "snapshot": {"$ref": "#/$defs/snapshot"},
+    "contracts": {"$ref": "#/$defs/contracts"},
+    "stateCalls": {
+      "type": "array",
+      "maxItems": 32,
+      "items": {"$ref": "#/$defs/call"}
+    },
+    "completedPrefix": {
+      "type": "array",
+      "maxItems": 23,
+      "items": {"$ref": "#/$defs/completed"}
+    },
+    "transactions": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 24,
+      "items": {"$ref": "#/$defs/transaction"}
+    },
+    "capacityAuthorization": {
+      "oneOf": [
+        {"type": "null"},
+        {"$ref": "#/$defs/capacityAuthorization"}
+      ]
+    },
+    "tranche": {
+      "oneOf": [
+        {"type": "null"},
+        {"$ref": "#/$defs/tranche"}
+      ]
+    }
+  },
+  "$defs": {
+    "address": {"type": "string", "pattern": "^0x(?!0{40}$)[0-9a-fA-F]{40}$"},
+    "bytes32": {"type": "string", "pattern": "^0x(?!0{64}$)[0-9a-fA-F]{64}$"},
+    "hex": {"type": "string", "pattern": "^0x([0-9a-fA-F]{2})*$"},
+    "sha256": {"type": "string", "pattern": "^(?!0{64}$)[0-9a-f]{64}$"},
+    "uint": {"type": "string", "pattern": "^(0|[1-9][0-9]*)$"},
+    "snapshot": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["blockNumber", "blockHash", "timestamp"],
+      "properties": {
+        "blockNumber": {"type": "integer", "minimum": 1},
+        "blockHash": {"$ref": "#/$defs/bytes32"},
+        "timestamp": {"type": "integer", "minimum": 1}
+      }
+    },
+    "contracts": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["genesisEscrow", "liquiditySeedEscrow", "zapRouter"],
+      "properties": {
+        "genesisEscrow": {"$ref": "#/$defs/address"},
+        "liquiditySeedEscrow": {"$ref": "#/$defs/address"},
+        "zapRouter": {"$ref": "#/$defs/address"}
+      }
+    },
+    "call": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["label", "to", "data", "valueWei", "result"],
+      "properties": {
+        "label": {"type": "string", "pattern": "^[A-Za-z0-9_.:-]{1,100}$"},
+        "to": {"$ref": "#/$defs/address"},
+        "data": {"$ref": "#/$defs/hex"},
+        "valueWei": {"$ref": "#/$defs/uint"},
+        "result": {"$ref": "#/$defs/hex"}
+      }
+    },
+    "transaction": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "signerRole", "signer", "nonce", "to", "valueWei", "data", "calldataSha256"],
+      "properties": {
+        "id": {"type": "string", "pattern": "^(D(0[1-9]|1[0-9]|2[0-4])|L0[1-4]|L03[SE]|T(0[1-9]|10)[CEX])$"},
+        "signerRole": {"enum": ["deployer", "opener", "keeper", "founder", "relayer"]},
+        "signer": {"$ref": "#/$defs/address"},
+        "nonce": {"type": "integer", "minimum": 0},
+        "to": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/address"}]},
+        "valueWei": {"$ref": "#/$defs/uint"},
+        "data": {"$ref": "#/$defs/hex"},
+        "calldataSha256": {"$ref": "#/$defs/sha256"}
+      }
+    },
+    "completed": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "transactionHash", "blockNumber", "blockHash", "transactionIndex", "status", "signer", "nonce", "to", "valueWei", "data", "calldataSha256"],
+      "properties": {
+        "id": {"type": "string", "pattern": "^(D(0[1-9]|1[0-9]|2[0-4])|L0[1-4]|L03[SE]|T(0[1-9]|10)[CE])$"},
+        "transactionHash": {"$ref": "#/$defs/bytes32"},
+        "blockNumber": {"type": "integer", "minimum": 1},
+        "blockHash": {"$ref": "#/$defs/bytes32"},
+        "transactionIndex": {"type": "integer", "minimum": 0},
+        "status": {"const": 1},
+        "signer": {"$ref": "#/$defs/address"},
+        "nonce": {"type": "integer", "minimum": 0},
+        "to": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/address"}]},
+        "valueWei": {"$ref": "#/$defs/uint"},
+        "data": {"$ref": "#/$defs/hex"},
+        "calldataSha256": {"$ref": "#/$defs/sha256"}
+      }
+    },
+    "capacityAuthorization": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["receiptData", "eip712Digest", "signature", "capacitySigner"],
+      "properties": {
+        "receiptData": {"type": "object"},
+        "eip712Digest": {"$ref": "#/$defs/bytes32"},
+        "signature": {"type": "string", "pattern": "^0x(?!0{130}$)[0-9a-fA-F]{130}$"},
+        "capacitySigner": {"$ref": "#/$defs/address"}
+      }
+    },
+    "tranche": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["index", "trancheNonce", "totalExecutedETH", "amount", "minOut", "salt", "commitment", "quoteCall"],
+      "properties": {
+        "index": {"type": "integer", "minimum": 0, "maximum": 9},
+        "trancheNonce": {"$ref": "#/$defs/uint"},
+        "totalExecutedETH": {"$ref": "#/$defs/uint"},
+        "amount": {"$ref": "#/$defs/uint"},
+        "minOut": {"type": "array", "minItems": 5, "maxItems": 5, "items": {"$ref": "#/$defs/uint"}},
+        "salt": {"$ref": "#/$defs/bytes32"},
+        "commitment": {"$ref": "#/$defs/bytes32"},
+        "quoteCall": {"$ref": "#/$defs/call"}
+      }
+    }
+  }
+}

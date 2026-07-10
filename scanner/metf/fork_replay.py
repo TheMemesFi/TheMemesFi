@@ -6,7 +6,6 @@ import base64
 from dataclasses import dataclass
 import hashlib
 import json
-import os
 from pathlib import Path
 import platform
 import re
@@ -17,6 +16,12 @@ from typing import Any, Dict, Mapping, Optional, Sequence, Tuple
 
 from .admission import EvidenceOrigin, GateResult, GateStatus, evaluate_route_roundtrip
 from .source_rebuild import SourceRebuildError, strict_json
+from scripts.hermetic_env import (
+    HermeticEnvironmentError,
+    bind_command,
+    closed_environment,
+    validate_executable,
+)
 
 
 EXPECTED_TESTS = (
@@ -237,12 +242,13 @@ def solc_binding_for_platform(
             candidates.append(Path(path_binary))
     for candidate in candidates:
         try:
-            observed = hashlib.sha256(candidate.read_bytes()).hexdigest()
-        except OSError:
+            resolved = validate_executable(candidate, "Solc binary")
+            observed = hashlib.sha256(resolved.read_bytes()).hexdigest()
+        except (HermeticEnvironmentError, OSError):
             continue
         if observed == locked.sha256:
             return SolcBinding(
-                candidate.resolve(),
+                resolved,
                 locked.sha256,
                 locked.version,
                 locked.long_version,
@@ -253,26 +259,7 @@ def solc_binding_for_platform(
 def _sanitized_process_environment(
     replay_environment: Mapping[str, str],
 ) -> Dict[str, str]:
-    inherited_allowlist = (
-        "HOME",
-        "LANG",
-        "LC_ALL",
-        "LC_CTYPE",
-        "LOGNAME",
-        "NO_COLOR",
-        "PATH",
-        "SHELL",
-        "TERM",
-        "TMPDIR",
-        "USER",
-    )
-    result = {
-        key: os.environ[key]
-        for key in inherited_allowlist
-        if key in os.environ
-    }
-    result.update(replay_environment)
-    return result
+    return closed_environment(replay_environment)
 
 
 def parse_forge_results(
@@ -367,16 +354,25 @@ def run_forge_replay(
 ) -> ForkReplay:
     if isinstance(evm_block_number, bool) or not isinstance(evm_block_number, int) or evm_block_number <= 0:
         raise ForkReplayError("Robinhood EVM block number is invalid")
+    git_environment = _sanitized_process_environment({})
+    try:
+        git_command = bind_command(
+            (
+                "git",
+                "-C",
+                str(repo_root),
+                "status",
+                "--porcelain=v1",
+                "-z",
+                "--untracked-files=all",
+            ),
+            git_environment,
+        )
+    except HermeticEnvironmentError as exc:
+        raise ForkReplayError("Git executable is unavailable") from exc
     status = subprocess.run(
-        [
-            "git",
-            "-C",
-            str(repo_root),
-            "status",
-            "--porcelain=v1",
-            "-z",
-            "--untracked-files=all",
-        ],
+        git_command,
+        env=git_environment,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         check=False,
@@ -402,6 +398,10 @@ def run_forge_replay(
             dirty.append(entry)
     if status.returncode != 0 or dirty:
         raise ForkReplayError("same-run Forge replay requires a clean worktree")
+    try:
+        forge_binary = validate_executable(forge_binary, "Forge binary")
+    except HermeticEnvironmentError as exc:
+        raise ForkReplayError("active Forge binary is unavailable") from exc
     active_forge_sha = hashlib.sha256(forge_binary.read_bytes()).hexdigest()
     if active_forge_sha != forge_sha256:
         raise ForkReplayError("active Forge binary SHA-256 does not match the pinned toolchain")

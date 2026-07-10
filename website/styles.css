@@ -320,6 +320,13 @@ a {
   border-radius: 6px;
 }
 
+.quote-refund-note {
+  margin: 8px 2px 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
 .route-head,
 .route-row {
   display: grid;
@@ -634,6 +641,77 @@ a {
   font-size: 13px;
 }
 
+.deferred-claims {
+  display: grid;
+  gap: 9px;
+  padding-top: 14px;
+}
+
+.deferred-claims h3,
+.deferred-claims p {
+  margin: 0;
+}
+
+.deferred-claims h3 {
+  font-size: 14px;
+}
+
+.deferred-claims > p:first-of-type {
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.45;
+}
+
+.deferred-claims fieldset {
+  min-width: 0;
+  margin: 0;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+}
+
+.deferred-claims legend {
+  padding: 0 5px;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.deferred-claims label {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.deferred-claims input {
+  min-width: 0;
+  width: 100%;
+  height: 34px;
+  padding: 0 9px;
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  background: #101821;
+  color: var(--text);
+}
+
+.deferred-claims button {
+  width: 100%;
+  min-height: 36px;
+  margin-top: 8px;
+  border: 1px solid var(--lime-dim);
+  border-radius: 3px;
+  background: rgba(215, 237, 72, 0.08);
+  color: var(--lime);
+  cursor: pointer;
+}
+
+.deferred-claims button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
 .genesis-panel {
   display: grid;
   grid-template-columns: 135px minmax(0, 1fr);
@@ -727,6 +805,16 @@ a {
   border-top: 1px solid var(--border);
   color: var(--muted);
   font-size: 10px;
+}
+
+.genesis-fee-note {
+  grid-column: 1 / -1;
+  margin: 0;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+  color: var(--muted);
+  font-size: 10px;
+  line-height: 1.45;
 }
 
 .genesis-facts strong {

@@ -1,5 +1,7 @@
 # Schweizer Recht / FINMA im Detail
 
+> **HISTORISCHE ROHRECHERCHE (09.07.2026).** Enthält auch später verworfene Designs und ist keine aktuelle Produkt-, Rechts-, Korb- oder Launch-Anweisung. Verbindlich ist nur `MASTERPLAN.md`.
+
 > Roh-Recherche aus der Session vom 09.07.2026 (Workflow `w06bo345w`). Destillat steht im MASTERPLAN.md.
 
 
@@ -191,4 +193,3 @@ Unterstellungsanfrage / no-action practice: Switzerland has no formal US-style n
 - https://goldblum.ch/knowledgebase/finma/ and Chambers Practice Guides (FINMA 2024 statistics: 235 + 232 investigations; Chambers Blockchain 2025 Switzerland chapter now offline)
 - https://lawbrary.ch/en/browser/KKV/951_311__2/?plang=de and PwC KAG handbook (CISO/KKV Arts. 106 and 127b ETF provisions)
 **confidence:** high
-

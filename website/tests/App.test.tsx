@@ -2,7 +2,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
 import { App } from "../src/App";
-import { genesisStepStatus, GenesisRail, PortfolioPanel, TradePanel } from "../src/components";
+import { DeferredClaimDialog, DeferredClaimsPanel, genesisStepStatus, GenesisRail, PortfolioPanel, TradePanel } from "../src/components";
 import type { ProjectState } from "../src/contracts";
 import type { QuoteState } from "../src/quotes";
 
@@ -96,7 +96,7 @@ describe("TradePanel", () => {
       />,
     );
     expect(html).toContain("LP fee");
-    expect(html).toContain("Underlying fees");
+    expect(html).toContain("Estimated underlying fees");
     expect(html).not.toContain("LP / underlying fees");
   });
 
@@ -126,6 +126,7 @@ describe("TradePanel", () => {
       minimumOutput: 95n,
       quotedAtMs: 1,
       blockNumber: 1n,
+      blockHash: `0x${"a".repeat(64)}`,
       costs: { projectFee: 1n, lpFee: 0n, underlyingFees: 1n, priceImpact: 1n, gas: 1n, total: 4n },
       failureBehavior: "reverts",
       execution: { kind: "zapOut", shares: 1n, minEthPerLeg: [1n, 1n, 1n, 1n, 1n], minTotalEth: 95n },
@@ -162,6 +163,7 @@ describe("TradePanel", () => {
       minimumOutput: 95n,
       quotedAtMs: 1,
       blockNumber: 1n,
+      blockHash: `0x${"a".repeat(64)}`,
       costs: { projectFee: 1n, lpFee: 1n, underlyingFees: 0n, priceImpact: 1n, gas: 1n, total: 4n },
       failureBehavior: "reverts",
       execution: { kind: "pool", amountIn: 1n, amountOutMinimum: 95n, value: 0n },
@@ -221,6 +223,9 @@ describe("GenesisRail", () => {
     expect(html).toContain("CASHCAT 1");
     expect(html).toContain("ARROW unavailable");
     expect(html).toContain("Tranche nonce");
+    expect(html).toContain("Genesis reserves 1% of participant ETH exactly once");
+    expect(html).toContain("Refund or Recovery returns it pro rata");
+    expect(html).toContain("no second Zap fee");
     expect(html).not.toContain("Executed tranches");
   });
 
@@ -230,6 +235,37 @@ describe("GenesisRail", () => {
     expect(genesisStepStatus(7, 5)).toBe("");
     expect(genesisStepStatus(7, 6)).toBe("");
     expect(genesisStepStatus(7, 7)).toBe("active");
+  });
+});
+
+describe("DeferredClaimDialog", () => {
+  it("shows the gross debit separately from the enforced minimum net before wallet send", () => {
+    const html = renderToStaticMarkup(
+      <DeferredClaimDialog
+        review={{
+          symbol: "DIH",
+          token: "0x0000000000000000000000000000000000000002",
+          decimals: 18,
+          units: 4n * 10n ** 17n,
+          grossQuote: 4n * 10n ** 17n,
+          minNetAmount: 388n * 10n ** 15n,
+          receiver: "0x0000000000000000000000000000000000000013",
+          target: "0x0000000000000000000000000000000000000102",
+          blockNumber: 123n,
+        }}
+        accepted={false}
+        busy={false}
+        error={null}
+        onAccepted={() => undefined}
+        onCancel={() => undefined}
+        onConfirm={() => undefined}
+      />,
+    );
+    expect(html).toContain("Confirm DIH deferred claim");
+    expect(html).toContain("Current gross quote");
+    expect(html).toContain("Minimum net received");
+    expect(html).toContain("the gross quote is not the exact received amount");
+    expect(html).toContain("disabled");
   });
 });
 
@@ -287,5 +323,33 @@ describe("PortfolioPanel", () => {
       <PortfolioPanel wallet={{ status: "disconnected" }} project={null} bundle={bundle} stateError={null} />,
     );
     expect(html).toContain("Executable ETH exit (before project fee)");
+  });
+});
+
+describe("DeferredClaimsPanel", () => {
+  it("renders an explicit user-selected partial-unit action only for open claims", () => {
+    const project = {
+      capabilities: { core: { enabled: true, blockers: [] } },
+      basket: [
+        { symbol: "CASHCAT", decimals: 18, deferredUnits: 0n },
+        { symbol: "DIH", decimals: 18, deferredUnits: 1n * 10n ** 18n },
+        { symbol: "ARROW", decimals: 18, deferredUnits: 0n },
+        { symbol: "MARIAN", decimals: 18, deferredUnits: 0n },
+        { symbol: "4663", decimals: 18, deferredUnits: 0n },
+      ],
+    } as unknown as ProjectState;
+    const html = renderToStaticMarkup(
+      <DeferredClaimsPanel
+        project={project}
+        busyIndex={null}
+        status={null}
+        error={null}
+        onClaim={() => undefined}
+      />,
+    );
+    expect(html).toContain('aria-label="DIH deferred claim"');
+    expect(html).toContain("1 units available");
+    expect(html).toContain("Review DIH claim");
+    expect(html).not.toContain("Review CASHCAT claim");
   });
 });

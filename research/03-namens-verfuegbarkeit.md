@@ -1,5 +1,7 @@
 # Namens- und Ticker-Verfuegbarkeit
 
+> **HISTORISCHE ROHRECHERCHE (09.07.2026).** Enthält auch später verworfene Designs und ist keine aktuelle Produkt-, Rechts-, Korb- oder Launch-Anweisung. Verbindlich ist nur `MASTERPLAN.md`.
+
 > Roh-Recherche aus der Session vom 09.07.2026 (Workflow `wagu9tgdo`). Destillat steht im MASTERPLAN.md.
 
 
@@ -157,4 +159,3 @@
 - Exchange Traded Fundz (㉾ETF㉾), PulseChain — dead micro, zero 24h volume (https://dexscreener.com/pulsechain/0xe7668a743856413ae4d765a9ffbf38b0c08901db)
 - Notcoin (NOT), TON — major well-known token whose ticker is NOT; 'NOTETF' can be misread as 'NOTcoin ETF'. No actual Notcoin-ETF token or product exists, but the prefix overlaps a famous ticker (https://coinmarketcap.com/currencies/notcoin/)
 **notes:** The self-ironic not-an-etf joke appears unused as of July 2026 — no project found running the negation gag; existing ETF-meme tokens all play it straight (Bitcoin ETF Token etc.) and are dead. Domains: notetf.xyz/.fun/.com and notanetf.xyz/.fun show no NS records (appear unregistered); notanetf.com is registered (Porkbun) but is a parked placeholder with no crypto content — a squatter, not a project. X: no @notetf or @notanetf account surfaced in search results (closest is unrelated @NotAnET 'Not An Alien'); could not fully verify handle availability, do not overclaim. Trademark: 'ETF' is a generic financial term, no brand conflict found; caveat that any token name referencing 'ETF' (even negated) may attract securities-marketing/regulatory scrutiny, and the NOT- prefix ambiguity with Notcoin is worth a conscious decision. Verdict is minor-collisions rather than free solely because of the live-but-dust NETF ticker neighbor and the Notcoin prefix ambiguity; the exact name and the joke itself are effectively free.
-

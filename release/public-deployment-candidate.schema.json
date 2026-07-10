@@ -1,0 +1,58 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:metf:schema:phase0-public-deployment-candidate-v1",
+  "title": "mETF Phase-0 non-public deployment candidate",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "receiptType",
+    "schemaVersion",
+    "status",
+    "chainId",
+    "networkName",
+    "gitCommit",
+    "compiler",
+    "deploymentBlock",
+    "contracts",
+    "tokens",
+    "routes",
+    "routeHash",
+    "canonicalPoolKey",
+    "infrastructure",
+    "underlyingInfrastructure",
+    "quoteService",
+    "evidence",
+    "explorerBaseUrl"
+  ],
+  "properties": {
+    "receiptType": {"const": "metf.phase0.public-deployment-candidate"},
+    "schemaVersion": {"const": 1},
+    "status": {"const": "launch-candidate"},
+    "chainId": {"$ref": "public-deployment.schema.json#/properties/chainId"},
+    "networkName": {"$ref": "public-deployment.schema.json#/properties/networkName"},
+    "gitCommit": {"$ref": "public-deployment.schema.json#/$defs/commit"},
+    "compiler": {"$ref": "public-deployment.schema.json#/properties/compiler"},
+    "deploymentBlock": {"$ref": "public-deployment.schema.json#/$defs/block"},
+    "contracts": {"$ref": "public-deployment.schema.json#/properties/contracts"},
+    "tokens": {"$ref": "public-deployment.schema.json#/properties/tokens"},
+    "routes": {"$ref": "public-deployment.schema.json#/properties/routes"},
+    "routeHash": {"$ref": "public-deployment.schema.json#/$defs/nonZeroBytes32"},
+    "canonicalPoolKey": {"$ref": "public-deployment.schema.json#/properties/canonicalPoolKey"},
+    "infrastructure": {"$ref": "public-deployment.schema.json#/properties/infrastructure"},
+    "underlyingInfrastructure": {"$ref": "public-deployment.schema.json#/$defs/underlyingInfrastructure"},
+    "quoteService": {"$ref": "public-deployment.schema.json#/properties/quoteService"},
+    "evidence": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["deploymentReceipt", "buildInfo", "canonicalCheckpoint", "sourceVerification", "quoteService"],
+      "properties": {
+        "deploymentReceipt": {"$ref": "public-deployment.schema.json#/$defs/artifact"},
+        "buildInfo": {"$ref": "public-deployment.schema.json#/$defs/artifact"},
+        "canonicalCheckpoint": {"$ref": "public-deployment.schema.json#/$defs/artifact"},
+        "sourceVerification": {"$ref": "public-deployment.schema.json#/$defs/artifact"},
+        "quoteService": {"$ref": "public-deployment.schema.json#/$defs/artifact"}
+      }
+    },
+    "explorerBaseUrl": {"$ref": "public-deployment.schema.json#/properties/explorerBaseUrl"}
+  }
+}

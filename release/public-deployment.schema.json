@@ -1,0 +1,243 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:metf:schema:phase0-public-deployment-v1",
+  "title": "mETF Phase-0 verified public deployment receipt",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "receiptType",
+    "schemaVersion",
+    "status",
+    "chainId",
+    "networkName",
+    "gitCommit",
+    "compiler",
+    "deploymentBlock",
+    "contracts",
+    "tokens",
+    "routes",
+    "routeHash",
+    "canonicalPoolKey",
+    "infrastructure",
+    "underlyingInfrastructure",
+    "quoteService",
+    "evidence",
+    "explorerBaseUrl"
+  ],
+  "properties": {
+    "receiptType": {"const": "metf.phase0.public-deployment"},
+    "schemaVersion": {"const": 1},
+    "status": {"const": "verified-live"},
+    "chainId": {"enum": [4663, 46630]},
+    "networkName": {"type": "string", "minLength": 1, "maxLength": 80},
+    "gitCommit": {"$ref": "#/$defs/commit"},
+    "compiler": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["version", "evmVersion"],
+      "properties": {
+        "version": {"const": "0.8.26"},
+        "evmVersion": {"const": "cancun"}
+      }
+    },
+    "deploymentBlock": {"$ref": "#/$defs/block"},
+    "contracts": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["metf", "basketVault", "zapRouter", "feeCollector", "feeHook", "genesisEscrow", "liquiditySeedEscrow", "liquidityLock"],
+      "properties": {
+        "metf": {"$ref": "#/$defs/projectContract"},
+        "basketVault": {"$ref": "#/$defs/projectContract"},
+        "zapRouter": {"$ref": "#/$defs/projectContract"},
+        "feeCollector": {"$ref": "#/$defs/projectContract"},
+        "feeHook": {"$ref": "#/$defs/projectContract"},
+        "genesisEscrow": {"$ref": "#/$defs/projectContract"},
+        "liquiditySeedEscrow": {"$ref": "#/$defs/projectContract"},
+        "liquidityLock": {"$ref": "#/$defs/projectContract"}
+      }
+    },
+    "tokens": {
+      "type": "array",
+      "minItems": 5,
+      "maxItems": 5,
+      "prefixItems": [
+        {"allOf": [{"$ref": "#/$defs/token"}, {"properties": {"index": {"const": 0}, "symbol": {"const": "CASHCAT"}}}]},
+        {"allOf": [{"$ref": "#/$defs/token"}, {"properties": {"index": {"const": 1}, "symbol": {"const": "DIH"}}}]},
+        {"allOf": [{"$ref": "#/$defs/token"}, {"properties": {"index": {"const": 2}, "symbol": {"const": "ARROW"}}}]},
+        {"allOf": [{"$ref": "#/$defs/token"}, {"properties": {"index": {"const": 3}, "symbol": {"const": "MARIAN"}}}]},
+        {"allOf": [{"$ref": "#/$defs/token"}, {"properties": {"index": {"const": 4}, "symbol": {"const": "4663"}}}]}
+      ],
+      "items": false
+    },
+    "routes": {
+      "type": "array",
+      "minItems": 5,
+      "maxItems": 5,
+      "prefixItems": [
+        {"allOf": [{"$ref": "#/$defs/route"}, {"properties": {"index": {"const": 0}}}]},
+        {"allOf": [{"$ref": "#/$defs/route"}, {"properties": {"index": {"const": 1}}}]},
+        {"allOf": [{"$ref": "#/$defs/route"}, {"properties": {"index": {"const": 2}}}]},
+        {"allOf": [{"$ref": "#/$defs/route"}, {"properties": {"index": {"const": 3}}}]},
+        {"allOf": [{"$ref": "#/$defs/route"}, {"properties": {"index": {"const": 4}}}]}
+      ],
+      "items": false
+    },
+    "routeHash": {"$ref": "#/$defs/nonZeroBytes32"},
+    "canonicalPoolKey": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["currency0", "currency1", "fee", "tickSpacing", "hooks", "poolId"],
+      "properties": {
+        "currency0": {"const": "0x0000000000000000000000000000000000000000"},
+        "currency1": {"$ref": "#/$defs/address"},
+        "fee": {"const": 3000},
+        "tickSpacing": {"const": 60},
+        "hooks": {"$ref": "#/$defs/address"},
+        "poolId": {"$ref": "#/$defs/nonZeroBytes32"}
+      }
+    },
+    "infrastructure": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["poolManager", "positionManager", "universalRouter", "quoter", "permit2"],
+      "properties": {
+        "poolManager": {"$ref": "#/$defs/binding"},
+        "positionManager": {"$ref": "#/$defs/binding"},
+        "universalRouter": {"$ref": "#/$defs/binding"},
+        "quoter": {"$ref": "#/$defs/binding"},
+        "permit2": {"$ref": "#/$defs/binding"}
+      }
+    },
+    "underlyingInfrastructure": {"$ref": "#/$defs/underlyingInfrastructure"},
+    "quoteService": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["status", "endpoint", "serviceVersion", "serviceArtifactSha256", "serviceIdentitySha256", "gasPolicy"],
+      "properties": {
+        "status": {"const": "verified-live"},
+        "endpoint": {"const": "https://thememeetf.com/api/quote"},
+        "serviceVersion": {"$ref": "#/$defs/commit"},
+        "serviceArtifactSha256": {"$ref": "#/$defs/sha256"},
+        "serviceIdentitySha256": {"$ref": "#/$defs/sha256"},
+        "gasPolicy": {"$ref": "#/$defs/gasPolicy"}
+      }
+    },
+    "evidence": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["deploymentReceipt", "buildInfo", "canonicalCheckpoint", "sourceVerification", "quoteService", "launchAttestation"],
+      "properties": {
+        "deploymentReceipt": {"$ref": "#/$defs/artifact"},
+        "buildInfo": {"$ref": "#/$defs/artifact"},
+        "canonicalCheckpoint": {"$ref": "#/$defs/artifact"},
+        "sourceVerification": {"$ref": "#/$defs/artifact"},
+        "quoteService": {"$ref": "#/$defs/artifact"},
+        "launchAttestation": {"$ref": "#/$defs/artifact"}
+      }
+    },
+    "explorerBaseUrl": {"type": "string", "pattern": "^https://[^?#]+$"}
+  },
+  "$defs": {
+    "commit": {"type": "string", "pattern": "^[0-9a-f]{40}$"},
+    "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "address": {"type": "string", "pattern": "^(?!0x0{40}$)0x[0-9a-fA-F]{40}$"},
+    "bytes32": {"type": "string", "pattern": "^0x[0-9a-fA-F]{64}$"},
+    "nonZeroBytes32": {"type": "string", "pattern": "^(?!0x0{64}$)0x[0-9a-fA-F]{64}$"},
+    "relativePath": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^(?!/)(?!.*(?:^|/)\\.\\.(?:/|$))(?!.*//)[^\\u0000\\\\]+$"
+    },
+    "artifact": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "sha256"],
+      "properties": {
+        "path": {"$ref": "#/$defs/relativePath"},
+        "sha256": {"$ref": "#/$defs/sha256"}
+      }
+    },
+    "block": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["number", "hash", "timestamp"],
+      "properties": {
+        "number": {"type": "integer", "minimum": 1},
+        "hash": {"$ref": "#/$defs/nonZeroBytes32"},
+        "timestamp": {"type": "integer", "minimum": 1}
+      }
+    },
+    "binding": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["address", "codehash"],
+      "properties": {
+        "address": {"$ref": "#/$defs/address"},
+        "codehash": {"$ref": "#/$defs/nonZeroBytes32"}
+      }
+    },
+    "projectContract": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["address", "codehash", "deploymentTx", "sourceVerificationUrl", "sourceVerificationStatus"],
+      "properties": {
+        "address": {"$ref": "#/$defs/address"},
+        "codehash": {"$ref": "#/$defs/nonZeroBytes32"},
+        "deploymentTx": {"$ref": "#/$defs/nonZeroBytes32"},
+        "sourceVerificationUrl": {"type": "string", "pattern": "^https://"},
+        "sourceVerificationStatus": {"const": "verified"}
+      }
+    },
+    "token": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["index", "symbol", "address", "decimals", "codehash"],
+      "properties": {
+        "index": {"type": "integer", "minimum": 0, "maximum": 4},
+        "symbol": {"enum": ["CASHCAT", "DIH", "ARROW", "MARIAN", "4663"]},
+        "address": {"$ref": "#/$defs/address"},
+        "decimals": {"type": "integer", "minimum": 0, "maximum": 36},
+        "codehash": {"$ref": "#/$defs/nonZeroBytes32"}
+      }
+    },
+    "route": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["index", "token", "venue", "router", "factory", "pool", "fee", "poolCodehash"],
+      "properties": {
+        "index": {"type": "integer", "minimum": 0, "maximum": 4},
+        "token": {"$ref": "#/$defs/address"},
+        "venue": {"enum": ["v2", "v3"]},
+        "router": {"$ref": "#/$defs/address"},
+        "factory": {"$ref": "#/$defs/address"},
+        "pool": {"$ref": "#/$defs/address"},
+        "fee": {"type": "integer", "minimum": 0, "maximum": 999999},
+        "poolCodehash": {"$ref": "#/$defs/nonZeroBytes32"}
+      }
+    },
+    "underlyingInfrastructure": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["weth", "v2Router", "v2Factory", "v3Router", "v3Factory", "v3QuoterV2"],
+      "properties": {
+        "weth": {"$ref": "#/$defs/binding"},
+        "v2Router": {"$ref": "#/$defs/binding"},
+        "v2Factory": {"$ref": "#/$defs/binding"},
+        "v3Router": {"$ref": "#/$defs/binding"},
+        "v3Factory": {"$ref": "#/$defs/binding"},
+        "v3QuoterV2": {"$ref": "#/$defs/binding"}
+      }
+    },
+    "gasPolicy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["poolRouterOverhead", "zapInBase", "zapOutBase", "v2Leg"],
+      "properties": {
+        "poolRouterOverhead": {"const": 280000},
+        "zapInBase": {"const": 850000},
+        "zapOutBase": {"const": 1300000},
+        "v2Leg": {"const": 180000}
+      }
+    }
+  }
+}

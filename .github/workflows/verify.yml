@@ -42,4 +42,15 @@ jobs:
           version: v1.7.1
 
       - name: Verify release
+        env:
+          METF_RELEASE_OUTPUT_DIR: ${{ runner.temp }}/metf-release
         run: ./scripts/verify-release.sh
+
+      - name: Archive release evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: metf-release-${{ github.sha }}
+          path: ${{ runner.temp }}/metf-release
+          if-no-files-found: warn
+          retention-days: 90

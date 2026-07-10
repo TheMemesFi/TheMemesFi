@@ -23,6 +23,13 @@ const POOL_ID = `0x${"f".repeat(64)}` as Hex;
 const ACCOUNT = "0x0000000000000000000000000000000000000013" as Address;
 const MAX_UINT160 = 2n ** 160n - 1n;
 const MAX_UINT48 = 2n ** 48n - 1n;
+const PARTIAL_CLAIM_UNITS = 4n * 10n ** 17n;
+const PARTIAL_CLAIM_PAYOUT = 8n * 10n ** 17n;
+const PARTIAL_CLAIM_MIN_NET = PARTIAL_CLAIM_PAYOUT * 97n / 100n;
+const PUBLIC_COMMIT = "a".repeat(40);
+const QUOTE_EVIDENCE_SHA = "c".repeat(64);
+const QUOTE_ARTIFACT_SHA = "d".repeat(64);
+const EXPLORER = "https://explorer.testnet.chain.robinhood.com";
 
 const address = (value: number) => `0x${value.toString(16).padStart(40, "0")}` as Address;
 const hash = (digit: string) => `0x${digit.repeat(64)}` as Hex;
@@ -63,6 +70,7 @@ export interface Scenario {
   redeemPaused?: boolean;
   quarantinedIndex?: number;
   deferredIndex?: number;
+  deferredChangesBeforeConfirm?: boolean;
   runtimeMismatch?: keyof typeof CONTRACTS;
 }
 
@@ -76,6 +84,12 @@ interface CallFixture {
     uintApproved: Hex;
     permit2Zero: Hex;
     permit2Approved: Hex;
+    deferredKey?: string;
+    deferredInitial: Hex;
+    deferredRemaining: Hex;
+    claimPreviewKey?: string;
+    claimPreviewResponse?: Hex;
+    claimTransactionData?: Hex;
   };
 }
 
@@ -91,6 +105,7 @@ interface BrowserFixture {
   targetChainId: number;
   initialChainId: number;
   connected: boolean;
+  deferredChangesBeforeConfirm: boolean;
   blockNumber: Hex;
   block: Record<string, unknown>;
   runtimeBytecode: Hex;
@@ -102,10 +117,12 @@ interface BrowserFixture {
     metf: Address;
     zap: Address;
     permit2: Address;
+    basketVault: Address;
   };
   selectors: {
     erc20Approve: Hex;
     permit2Approve: Hex;
+    deferredClaim: Hex;
   };
 }
 
@@ -145,18 +162,50 @@ function makeReceipt() {
     address: CONTRACTS[key],
     codehash: RUNTIME_CODEHASH,
     deploymentTx: hash(((index + 1) % 10).toString()),
-    sourceVerificationUrl: `https://explorer.test/address/${CONTRACTS[key]}?tab=contract`,
+    sourceVerificationUrl: `${EXPLORER}/address/${CONTRACTS[key]}?tab=contract`,
+    sourceVerificationStatus: "verified",
   });
+  const underlying = {
+    weth: { address: address(19), codehash: RUNTIME_CODEHASH },
+    v2Router: { address: address(20), codehash: RUNTIME_CODEHASH },
+    v2Factory: { address: address(21), codehash: RUNTIME_CODEHASH },
+    v3Router: { address: address(22), codehash: RUNTIME_CODEHASH },
+    v3Factory: { address: address(23), codehash: RUNTIME_CODEHASH },
+    v3QuoterV2: { address: address(24), codehash: RUNTIME_CODEHASH },
+  };
+  const tokens = SYMBOLS.map((symbol, index) => ({
+    index,
+    symbol,
+    address: TOKENS[index],
+    decimals: 18,
+    codehash: RUNTIME_CODEHASH,
+  }));
+  const routes = tokens.map((token, index) => {
+    const venue = index % 2 === 0 ? "v2" : "v3";
+    return {
+      index,
+      token: token.address,
+      venue,
+      router: venue === "v2" ? underlying.v2Router.address : underlying.v3Router.address,
+      factory: venue === "v2" ? underlying.v2Factory.address : underlying.v3Factory.address,
+      pool: address(25 + index),
+      fee: venue === "v2" ? 0 : 3000,
+      poolCodehash: RUNTIME_CODEHASH,
+    };
+  });
+  const evidencePrefix = `release/evidence/46630/${PUBLIC_COMMIT}`;
   return {
-    receiptType: "metf.phase0.deployment",
+    receiptType: "metf.phase0.public-deployment",
     schemaVersion: 1,
+    status: "verified-live",
     chainId: 46630,
     networkName: "Robinhood Chain Testnet",
-    gitCommit: "a".repeat(40),
+    gitCommit: PUBLIC_COMMIT,
     compiler: { version: "0.8.26", evmVersion: "cancun" },
     deploymentBlock: { number: Number(BLOCK_NUMBER), hash: BLOCK_HASH, timestamp: Number(BLOCK_TIMESTAMP) },
     contracts: Object.fromEntries(PROJECT_KEYS.map((key, index) => [key, contract(key, index)])),
-    tokens: SYMBOLS.map((symbol, index) => ({ symbol, address: TOKENS[index], decimals: 18 })),
+    tokens,
+    routes,
     routeHash: ROUTE_HASH,
     canonicalPoolKey: {
       currency0: ZERO_ADDRESS,
@@ -170,8 +219,24 @@ function makeReceipt() {
       address: INFRASTRUCTURE[key],
       codehash: RUNTIME_CODEHASH,
     }])),
-    quoteService: { endpoint: "https://quotes.metf.example/v1/quote" },
-    explorerBaseUrl: "https://explorer.test",
+    underlyingInfrastructure: underlying,
+    quoteService: {
+      status: "verified-live",
+      endpoint: "https://thememeetf.com/api/quote",
+      serviceVersion: PUBLIC_COMMIT,
+      serviceArtifactSha256: QUOTE_ARTIFACT_SHA,
+      serviceIdentitySha256: QUOTE_EVIDENCE_SHA,
+      gasPolicy: { poolRouterOverhead: 280_000, zapInBase: 850_000, zapOutBase: 1_300_000, v2Leg: 180_000 },
+    },
+    evidence: {
+      deploymentReceipt: { path: `${evidencePrefix}/deployment.json`, sha256: "1".repeat(64) },
+      buildInfo: { path: `${evidencePrefix}/build-info.json`, sha256: "2".repeat(64) },
+      canonicalCheckpoint: { path: `${evidencePrefix}/canonical-checkpoint.json`, sha256: "4".repeat(64) },
+      sourceVerification: { path: `${evidencePrefix}/source-verification.json`, sha256: "3".repeat(64) },
+      quoteService: { path: `${evidencePrefix}/quote-service.json`, sha256: QUOTE_EVIDENCE_SHA },
+      launchAttestation: { path: `${evidencePrefix}/public-launch-attestation.json`, sha256: "5".repeat(64) },
+    },
+    explorerBaseUrl: EXPLORER,
   };
 }
 
@@ -183,6 +248,10 @@ function makeCallFixture(scenario: Scenario): CallFixture {
   const addressOutput = [{ type: "address" }] as const;
   const bytes32Output = [{ type: "bytes32" }] as const;
   const userCommitment = 1n * 10n ** 18n;
+  let deferredKey: string | undefined;
+  let claimPreviewKey: string | undefined;
+  let claimPreviewResponse: Hex | undefined;
+  let claimTransactionData: Hex | undefined;
 
   registerCall(responses, CONTRACTS.metf, "balanceOf", [{ type: "address" }], [ACCOUNT], uintOutput, 25n * 10n ** 18n);
   registerCall(responses, CONTRACTS.metf, "totalSupply", noInputs, [], uintOutput, 1_000n * 10n ** 18n);
@@ -231,7 +300,7 @@ function makeCallFixture(scenario: Scenario): CallFixture {
   TOKENS.forEach((token, index) => {
     const deferred = scenario.deferredIndex === index ? 1n * 10n ** 18n : 0n;
     registerCall(responses, CONTRACTS.basketVault, "quarantined", [{ type: "address" }], [token], boolOutput, scenario.quarantinedIndex === index);
-    registerCall(
+    const currentDeferredKey = registerCall(
       responses,
       CONTRACTS.basketVault,
       "deferredUnits",
@@ -240,6 +309,38 @@ function makeCallFixture(scenario: Scenario): CallFixture {
       uintOutput,
       deferred,
     );
+    if (scenario.deferredIndex === index) {
+      deferredKey = currentDeferredKey;
+      claimPreviewKey = registerCall(
+        responses,
+        CONTRACTS.basketVault,
+        "previewClaim",
+        [{ type: "address" }, { type: "address" }, { type: "uint256" }],
+        [ACCOUNT, token, PARTIAL_CLAIM_UNITS],
+        [{ type: "bool" }, { type: "uint256" }, { type: "uint256" }, { type: "uint256" }],
+        [true, PARTIAL_CLAIM_UNITS, 1_000n * 10n ** 18n, PARTIAL_CLAIM_PAYOUT],
+      );
+      claimPreviewResponse = responses[claimPreviewKey];
+      claimTransactionData = encodeFunctionData({
+        abi: [{
+          type: "function",
+          name: "claim",
+          stateMutability: "nonpayable",
+          inputs: [
+            { name: "token", type: "address" },
+            { name: "units", type: "uint256" },
+            { name: "receiver", type: "address" },
+            { name: "minNetAmount", type: "uint256" },
+          ],
+          outputs: [
+            { name: "debit", type: "uint256" },
+            { name: "credit", type: "uint256" },
+          ],
+        }] as const,
+        functionName: "claim",
+        args: [token, PARTIAL_CLAIM_UNITS, ACCOUNT, PARTIAL_CLAIM_MIN_NET],
+      });
+    }
     registerCall(
       responses,
       CONTRACTS.basketVault,
@@ -309,6 +410,12 @@ function makeCallFixture(scenario: Scenario): CallFixture {
       uintApproved: encodeResult(uintOutput, maxUint256),
       permit2Zero: encodeResult(permit2Outputs, [0n, 0n, 0n]),
       permit2Approved: encodeResult(permit2Outputs, [MAX_UINT160, MAX_UINT48, 0n]),
+      deferredKey,
+      deferredInitial: encodeResult(uintOutput, 1n * 10n ** 18n),
+      deferredRemaining: encodeResult(uintOutput, 6n * 10n ** 17n),
+      claimPreviewKey,
+      claimPreviewResponse,
+      claimTransactionData,
     },
   };
 }
@@ -320,16 +427,23 @@ function makeBrowserFixture(scenario: Scenario): BrowserFixture {
     targetChainId: 46630,
     initialChainId: scenario.chainId ?? 46630,
     connected: scenario.connected ?? true,
+    deferredChangesBeforeConfirm: scenario.deferredChangesBeforeConfirm ?? false,
     blockNumber: `0x${BLOCK_NUMBER.toString(16)}` as Hex,
     runtimeBytecode: RUNTIME_BYTECODE,
     mismatchBytecode: MISMATCH_BYTECODE,
     mismatchAddress: scenario.runtimeMismatch ? CONTRACTS[scenario.runtimeMismatch] : undefined,
     callResponses: calls.responses,
     dynamic: calls.dynamic,
-    addresses: { metf: CONTRACTS.metf, zap: CONTRACTS.zapRouter, permit2: INFRASTRUCTURE.permit2 },
+    addresses: {
+      metf: CONTRACTS.metf,
+      zap: CONTRACTS.zapRouter,
+      permit2: INFRASTRUCTURE.permit2,
+      basketVault: CONTRACTS.basketVault,
+    },
     selectors: {
       erc20Approve: toFunctionSelector("approve(address,uint256)"),
       permit2Approve: toFunctionSelector("approve(address,address,uint160,uint48)"),
+      deferredClaim: toFunctionSelector("claim(address,uint256,address,uint256)"),
     },
     block: {
       number: `0x${BLOCK_NUMBER.toString(16)}`,
@@ -420,6 +534,7 @@ function quoteBundle(body: Record<string, unknown>, scenario: Scenario) {
         kind: "zapIn",
         ethSplits: Array(5).fill(split.toString()),
         minTokenOut: ["100", "100", "100", "100", "100"],
+        expectedTokenRefunds: ["0", "0", "0", "0", "0"],
         minShares: minimumOutput.toString(),
         value: amountIn.toString(),
       };
@@ -445,14 +560,18 @@ function quoteBundle(body: Record<string, unknown>, scenario: Scenario) {
   return {
     schemaVersion: 1,
     chainId: 46630,
+    serviceVersion: body.serviceVersion,
+    serviceIdentitySha256: body.serviceIdentitySha256,
+    serviceArtifactSha256: body.serviceArtifactSha256,
     action,
     amountIn: amountIn.toString(),
-    routeHash: ROUTE_HASH,
+    ...(degraded ? {} : { routeHash: ROUTE_HASH }),
     poolId: POOL_ID,
     quotedAtMs,
     blockNumber: BLOCK_NUMBER.toString(),
+    blockHash: BLOCK_HASH,
     routes: scenario.quoteMode === "missing" ? [] : routes,
-    market: degraded ? null : marketSnapshot(),
+    market: degraded || recovery ? null : marketSnapshot(),
   };
 }
 
@@ -481,7 +600,7 @@ export async function installScenario(page: Page, scenario: Scenario = {}): Prom
   await page.route("**/deployments/46630.json", async (route) => {
     await route.fulfill({ json: receipt });
   });
-  await page.route("https://quotes.metf.example/**", async (route) => {
+  await page.route("https://thememeetf.com/api/quote", async (route) => {
     if (route.request().method() === "OPTIONS") {
       await route.fulfill({ status: 204, headers: { "access-control-allow-origin": "*", "access-control-allow-headers": "*" } });
       return;
@@ -503,6 +622,8 @@ export async function installScenario(page: Page, scenario: Scenario = {}): Prom
       metfToZapApproved: false,
       metfToPermit2Approved: false,
       permit2Approved: false,
+      deferredClaimed: false,
+      deferredReadCount: 0,
       txNonce: 0,
       transactions: [] as Array<{ to?: Address; data?: Hex; value?: Hex }>,
       requests: [] as Array<{ method: string; params: unknown }>,
@@ -563,6 +684,16 @@ export async function installScenario(page: Page, scenario: Scenario = {}): Prom
           if (key === input.dynamic.metfToZapKey) return state.metfToZapApproved ? input.dynamic.uintApproved : input.dynamic.uintZero;
           if (key === input.dynamic.metfToPermit2Key) return state.metfToPermit2Approved ? input.dynamic.uintApproved : input.dynamic.uintZero;
           if (key === input.dynamic.permit2Key) return state.permit2Approved ? input.dynamic.permit2Approved : input.dynamic.permit2Zero;
+          if (input.dynamic.deferredKey && key === input.dynamic.deferredKey) {
+            state.deferredReadCount += 1;
+            if (input.deferredChangesBeforeConfirm && state.deferredReadCount >= 3) {
+              return input.dynamic.deferredRemaining;
+            }
+            return state.deferredClaimed ? input.dynamic.deferredRemaining : input.dynamic.deferredInitial;
+          }
+          if (input.dynamic.claimPreviewKey && key === input.dynamic.claimPreviewKey && input.dynamic.claimPreviewResponse) {
+            return input.dynamic.claimPreviewResponse;
+          }
           const response = input.callResponses[key];
           if (response) return response;
           state.unexpected.push(`eth_call ${key}`);
@@ -582,6 +713,13 @@ export async function installScenario(page: Page, scenario: Scenario = {}): Prom
           }
           if (to === lower(input.addresses.permit2) && data.startsWith(lower(input.selectors.permit2Approve) ?? "")) {
             state.permit2Approved = true;
+          }
+          if (
+            to === lower(input.addresses.basketVault)
+            && input.dynamic.claimTransactionData
+            && data === lower(input.dynamic.claimTransactionData)
+          ) {
+            state.deferredClaimed = true;
           }
           state.txNonce += 1;
           const transactionHash = `0x${state.txNonce.toString(16).padStart(64, "0")}` as Hex;
@@ -679,7 +817,7 @@ const test = base.extend<{ qualityGate: void }>({
     page.on("requestfailed", (request) => {
       const failure = request.failure()?.errorText ?? "unknown";
       const strictModeAbort = failure.includes("ERR_ABORTED") && (
-        request.url().includes("/deployments/46630.json") || request.url().includes("quotes.metf.example")
+        request.url().includes("/deployments/46630.json") || request.url().includes("thememeetf.com/api/quote")
       );
       if (!strictModeAbort) failedRequests.push(`${request.method()} ${request.url()} ${failure}`);
     });

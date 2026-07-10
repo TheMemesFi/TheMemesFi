@@ -1,5 +1,7 @@
 # Prism-Repo, Robinhood Chain, Uniswap v4, Konkurrenz, Recht (Basis)
 
+> **HISTORISCHE ROHRECHERCHE (09.07.2026).** Enthält auch später verworfene Designs und ist keine aktuelle Produkt-, Rechts-, Korb- oder Launch-Anweisung. Verbindlich ist nur `MASTERPLAN.md`.
+
 > Roh-Recherche aus der Session vom 09.07.2026 (Workflow `wa5oy86fj`). Destillat steht im MASTERPLAN.md.
 
 
@@ -503,4 +505,3 @@ BOTTOM LINE: reject the global "first meme ETF coin" claim outright (multiple li
 - https://www.justetf.com/en/etf-profile.html?isin=CH0445689208
 - https://www.marketvector.com/indexes/digital-assets/marketvector-meme-coin
 **confidence:** high
-

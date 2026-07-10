@@ -97,9 +97,11 @@ class ForkReplayParserTest(unittest.TestCase):
             (root / "dependencies.lock.json").write_text("{}\n")
             forge = root / "forge"
             forge.write_bytes(b"pinned-forge")
+            forge.chmod(0o700)
             forge_sha = hashlib.sha256(forge.read_bytes()).hexdigest()
             solc = root / "solc-0.8.26"
             solc.write_bytes(b"pinned-solc")
+            solc.chmod(0o700)
             solc_sha = hashlib.sha256(solc.read_bytes()).hexdigest()
             (root / "scanner").mkdir()
             (root / "scanner" / "forge.lock.json").write_text(
@@ -133,9 +135,9 @@ class ForkReplayParserTest(unittest.TestCase):
 
             def fake_run(command, **kwargs):
                 executed.append((list(command), kwargs))
-                if command[0] == "git":
+                if Path(command[0]).name == "git":
                     return subprocess.CompletedProcess(command, 0, b"", b"")
-                if command == [str(forge), "--version"]:
+                if command == [str(forge.resolve()), "--version"]:
                     return subprocess.CompletedProcess(
                         command,
                         0,
@@ -197,6 +199,10 @@ class ForkReplayParserTest(unittest.TestCase):
                     "FOUNDRY_SOLC": "/attacker/solc",
                     "FOUNDRY_CONFIG": "/attacker/foundry.toml",
                     "ETH_RPC_URL": "https://attacker.invalid",
+                    "HOME": "/attacker/home",
+                    "GIT_CONFIG_GLOBAL": "/attacker/gitconfig",
+                    "GNUPGHOME": "/attacker/gnupg",
+                    "NPM_CONFIG_USERCONFIG": "/attacker/npmrc",
                 },
             ), patch("scanner.metf.fork_replay.subprocess.run", side_effect=fake_run):
                 replay = run_forge_replay(
@@ -242,13 +248,26 @@ class ForkReplayParserTest(unittest.TestCase):
             forge_environment = next(
                 kwargs["env"]
                 for command, kwargs in executed
-                if command and command[0] == str(forge) and "test" in command
+                if command and command[0] == str(forge.resolve()) and "test" in command
             )
             self.assertNotIn("FOUNDRY_SOLC", forge_environment)
             self.assertNotIn("FOUNDRY_CONFIG", forge_environment)
             self.assertNotIn("ETH_RPC_URL", forge_environment)
             self.assertEqual(forge_environment["FOUNDRY_PROFILE"], "routes_fork")
             self.assertEqual(forge_environment["FORK_URL"], "https://rpc.example")
+            self.assertNotEqual(forge_environment["HOME"], "/attacker/home")
+            self.assertEqual(forge_environment["GIT_CONFIG_GLOBAL"], os.devnull)
+            self.assertEqual(forge_environment["NPM_CONFIG_USERCONFIG"], os.devnull)
+            self.assertNotEqual(forge_environment["GNUPGHOME"], "/attacker/gnupg")
+            git_command, git_kwargs = next(
+                (command, kwargs)
+                for command, kwargs in executed
+                if command and Path(command[0]).name == "git"
+            )
+            self.assertTrue(Path(git_command[0]).is_absolute())
+            self.assertEqual(git_kwargs["env"]["GIT_CONFIG_NOSYSTEM"], "1")
+            self.assertEqual(git_kwargs["env"]["GIT_CONFIG_GLOBAL"], os.devnull)
+            self.assertNotEqual(git_kwargs["env"]["HOME"], "/attacker/home")
             self.assertEqual(
                 metadata["testSourceSha256"],
                 hashlib.sha256(

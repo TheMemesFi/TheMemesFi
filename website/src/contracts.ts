@@ -118,6 +118,8 @@ export interface RedeemPreviewClient extends ContractReadClient {
   getGasPrice(): Promise<bigint>;
 }
 
+export interface DeferredClaimPreviewClient extends ContractReadClient {}
+
 export interface ProjectState {
   codeStatus: CodeStatus;
   capabilities: ProjectCapabilities;
@@ -195,6 +197,13 @@ const vaultAbi = [
   { type: "function", name: "redeemPausedUntil", stateMutability: "view", inputs: [], outputs: [{ type: "uint64" }] },
   { type: "function", name: "quarantined", stateMutability: "view", inputs: [{ type: "address" }], outputs: [{ type: "bool" }] },
   { type: "function", name: "deferredUnits", stateMutability: "view", inputs: [{ type: "address" }, { type: "address" }], outputs: [{ type: "uint256" }] },
+  {
+    type: "function",
+    name: "previewClaim",
+    stateMutability: "view",
+    inputs: [{ type: "address" }, { type: "address" }, { type: "uint256" }],
+    outputs: [{ type: "bool" }, { type: "uint256" }, { type: "uint256" }, { type: "uint256" }],
+  },
   {
     type: "function",
     name: "balanceStatus",
@@ -849,4 +858,23 @@ export async function readRedeemPreview(
     blockNumber,
     gasCost: estimatedGas * gasPrice,
   } as const;
+}
+
+export async function readDeferredClaimPreview(
+  client: DeferredClaimPreviewClient,
+  receipt: DeploymentReceipt,
+  account: Address,
+  token: Address,
+  units: bigint,
+) {
+  const [queryable, quotedUnits, effectiveSupply, payout] = await read<
+    readonly [boolean, bigint, bigint, bigint]
+  >(
+    client,
+    receipt.contracts.basketVault.address,
+    vaultAbi,
+    "previewClaim",
+    [account, token, units],
+  );
+  return { queryable, quotedUnits, effectiveSupply, payout } as const;
 }

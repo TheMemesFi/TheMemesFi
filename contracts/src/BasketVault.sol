@@ -683,6 +683,8 @@ contract BasketVault is ReentrancyGuard {
         for (uint256 i; i < 5; ++i) {
             (bool queryable, uint256 balance) = MeasuredTransfer.tryBalanceOf(_basket[i], address(this));
             if (queryable) {
+                // Bit `i` is intentionally selected from the one-bit mask.
+                // forge-lint: disable-next-line(incorrect-shift)
                 queryableMask |= uint8(1 << i);
                 balances[i] = balance;
             }
@@ -690,6 +692,8 @@ contract BasketVault is ReentrancyGuard {
     }
 
     function _isQueryable(uint8 queryableMask, uint256 index) internal pure returns (bool) {
+        // Bit `index` is intentionally selected from the one-bit mask.
+        // forge-lint: disable-next-line(incorrect-shift)
         return queryableMask & uint8(1 << index) != 0;
     }
 

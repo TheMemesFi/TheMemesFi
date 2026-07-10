@@ -153,7 +153,7 @@ Die angezeigten Werte sind eindeutig definiert:
 - **Premium/Discount:** `Poolmarktpreis / indikativer NAV − 1`.
 - **Quote-Gültigkeit:** höchstens 15 Sekunden und 200 Chain-Blöcke, je nachdem was zuerst eintritt; danach muss neu quotiert werden. Fehlende oder stale Preise deaktivieren die Transaktion statt Fallback-Zahlen als live auszugeben.
 
-Verbotene Aussagen sind insbesondere „garantierter Preisboden“, „jederzeit ohne Abschlag“, „immer 20 %“, „jede Transaktion zahlt uns 1 %“, „auditiert“ und „kein Smart-Contract-Risiko“. `UNAUDITED` bleibt dauerhaft im Header und erscheint erneut in der Pre-Transaction-Bestätigung. Sichtbar sind acht Projektverträge, fünf Basket-Tokenadressen, der kanonische Pool-Key, Source-Verification-Links und das vollständige Risiko-/Gebührenmodell.
+Verbotene Aussagen sind insbesondere „garantierter Preisboden“, „jederzeit ohne Abschlag“, „immer 20 %“, „jede Transaktion zahlt uns 1 %“, „auditiert“ und jede Behauptung vollständig ausgeschlossener Smart-Contract-Risiken. `UNAUDITED` bleibt dauerhaft im Header und erscheint erneut in der Pre-Transaction-Bestätigung. Sichtbar sind acht Projektverträge, fünf Basket-Tokenadressen, der kanonische Pool-Key, Source-Verification-Links und das vollständige Risiko-/Gebührenmodell.
 
 Die permanente Risikoanzeige erklärt zusätzlich:
 
@@ -176,25 +176,45 @@ Die permanente Risikoanzeige erklärt zusätzlich:
 
 Die freigegebene reproduzierbare Basis wird durch `dependencies.lock.json` definiert. Das Manifest enthält genau `forge-std`, `openzeppelin-contracts`, `solady`, `v4-core`, `v4-periphery`, `solmate` und `uniswap-hooks` mit Repository-URL, 40-stelligem Commit und lokalem Pfad. `scripts/validate_dependencies.py` verwirft fehlende oder zusätzliche Submodule unter `contracts/lib`, abweichende Gitlinks/Checkouts, Dirty Trees, Branch-Revisionen und eine fehlende MIT-Lizenz. Der Contract-Build verwendet Foundry/cast 1.7.1 (`4072e48705af9d93e3c0f6e29e93b5e9a40caed8`), Solidity 0.8.26 und EVM Cancun; die öffentliche CI pinnt Python 3.13.12, Node.js 24.18.0 und npm 11.16.0. Der Validator ist zusätzlich unter Python 3.9.6 lauffähig. Nach dem rekursiven Submodule-Checkout und Toolchain-Setup ruft die CI ausschließlich `./scripts/verify-release.sh` auf.
 
-## 10. Founder Input Manifest
+## 10. Founder-Handoff: dauerhafte Akzeptanz plus kurze Phasenpläne
 
-Vor Mainnet wird ein maschinenlesbares und vom Founder bestätigtes Manifest erzeugt. Es enthält:
+Vor Mainnet wird zuerst ein maschinenlesbares, vom Founder signiertes **dauerhaftes Release- und
+Risiko-Manifest** erzeugt. Es enthält keine live Capacity, keine Nonce, keinen Kapitalbetrag und keine
+Launch-Zeit: Diese Werte würden vor D01 einen noch nicht existierenden Post-Deployment-Beleg verlangen
+und während des 72-Stunden-Fensters ablaufen. Das dauerhafte Manifest ist deshalb niemals allein ein
+Mainnet-Go. Jede operative Phase benötigt zusätzlich eine neue, höchstens eine Stunde gültige
+Founder-Autorisierung für einen vollständig content-adressierten Transaktionsplan.
+
+Das dauerhafte Manifest enthält:
 
 | Eingabe | Regel |
 |---|---|
 | Deployer | Hardware-Wallet; verliert nach Finalisierung sämtliche Setup-Rechte |
+| Opener | Hardware-Wallet; darf ausschließlich den bereits vollständig gebundenen OPEN-Call senden |
 | Genesis-Keeper | separater Hot-Key; darf nur Tranche-Hashes committen und gedeckelte Tranchen auslösen; besitzt keine Custody |
 | Capacity-Signer | unveränderliche Hardware-Wallet; signiert ausschließlich öffentliche EIP-712-Capacity-Receipts und kann keine Assets bewegen |
 | Guardian | einzelne Hardware-Wallet ohne Custody; Single-Key-Risiko ausdrücklich akzeptiert |
 | Fee-Empfänger | vom Guardian getrennte öffentliche Adresse; unveränderlich |
-| Fee-Begünstigter | vom Founder benannte natürliche oder juristische Person; deckungsgleich mit öffentlicher Gebühren-/Steuerdokumentation |
-| Founder-Kapital | vor `open()` vollständig im LiquiditySeedEscrow hinterlegter Betrag für proportionalen LP-Korb und LP-ETH, plus getrennte Gasreserve gemäß gültigem Budget-Receipt |
-| Launch-Zeit | UTC-Zeitpunkt für `open` und separater UTC-Zeitpunkt für Mainnet-Go |
-| GitHub/Release | öffentliches Repository, signierter Release-Tag und MIT-Lizenz |
+| Fee-Begünstigter | vom Founder benannte natürliche oder juristische Person; bindet ausdrücklich exakt denselben `feeRecipient` wie Deployment-Receipt und öffentliche Gebühren-/Steuerdokumentation |
+| Founder | signiert dauerhafte Risikoakzeptanz und jeden kurzen Phasenplan selbst; bewegt nur sein getrenntes Seed-Kapital |
+| GitHub/Release | kanonisch `https://github.com/thememeetf/meme-etf`, MIT, annotierter kryptografisch signierter Tag direkt auf getestetem Source-Commit A |
+| Evidence-Archiv | separater Nachfolge-Commit B; zwischen A und B dürfen ausschließlich content-adressierte Dateien unter `release/evidence/<chainId>/<A>/` geändert werden |
+| Deployment-Intent | SHA-256 des deterministischen Mainnet-Dry-Run-Receipts; bindet Deployer plus die sechs Runtime-Rollen und damit alle sieben Rollen. Post-D24-Pläne binden zusätzlich das davon verschiedene Live-Deployment-Receipt aus Admission/Capacity. |
 | Domain/Hosting | öffentliches Produktionsziel und DNS-Verantwortlicher |
 | Monitoring | Alarmkanal, Founder als verantwortliche Person, Reaktionsziel 15 Minuten |
 | Distribution | vom Founder festgelegte Zielregionen und öffentliche Disclaimer |
-| Risikoakzeptanz | signierte Akzeptanz von `UNAUDITED`, keinem Multisig, Single-Key, Gebühren, Rest-Risiken und separatem Mainnet-Go |
+| Risikoakzeptanz | signierte Akzeptanz von `UNAUDITED`, keinem Multisig, Single-Key, Gebühren, Rest-Risiken und der Pflicht zu separaten frischen Phasenfreigaben |
+
+Die Phasen sind exakt `DEPLOYMENT`, `OPEN`, `COMMIT`, `TRANCHE_01` bis `TRANCHE_10` und `SEED`.
+`DEPLOYMENT` bindet ein frisches Predeploy-Reserve-Request/-Receipt und benötigt bewusst keine live
+Post-Deployment-Capacity. Nach D24 verwenden `OPEN`, das 72 Stunden später neu autorisierte `COMMIT`,
+jede der zehn einzeln autorisierten Tranchen und `SEED` jeweils frische Admission-/Capacity-Receipts.
+Jeder Phasenplan bindet kanonische Reihenfolge, Chain-ID, Signer, Nonce, Ziel, Wert, Calldata-SHA-256,
+Evidence-Hashes und einen Digest des vollständigen Plans. Zusätzlich muss jede Transaktionszeile exakt
+der unabhängig über Predeploy-/Capacity-Evidence gebundenen 24+26-Gas-/Lifecycle-Planzeile entsprechen;
+`RUNTIME_HIGH_ENTROPY_UNKNOWN_*` ist für eine Mainnet-Autorisierung nicht ausreichend. Die COMMIT-Phase
+enthält deshalb vor L03 auch die beiden V2-Checkpoint-Zeilen L03S und L03E. Eine Änderung an nur einem
+Feld verwirft die Founder-Signatur oder scheitert bereits am kanonischen Planvergleich.
 
 Private Keys, Seed Phrases und Passwörter sind niemals Teil des Manifests oder der Repo-Artefakte.
 
@@ -210,8 +230,8 @@ Vor dem Founder-Go müssen alle folgenden Gates grün sein:
 6. Browser-QA umfasst Desktop 1440 px, Mobile 390 px, falsche Chain, Wallet getrennt/verbunden, stale/fehlende Quotes, alle drei Nutzeraktionen, sämtliche Genesis-Zustände, Pause, Quarantäne, Teil-Claim und Refund. Es gibt keine unerwarteten Console-Fehler.
 7. Scanner und Watchdog verwenden feste Snapshot-Blöcke, deduplizierte/auflösbare Alerts und einen einminütigen Heartbeat; nach drei verpassten Heartbeats wird alarmiert. Für jeden Basket-Coin existiert ein reproduzierbares Admission-Receipt.
 8. Ein interner Mehrfach-Security-Review dokumentiert alle Rest-Risiken; keine **bekannte ungelöste** kritische oder hohe Finding bleibt. Es wird kein externer Audit behauptet oder vorausgesetzt; dies ist die ausdrückliche Founder-Entscheidung.
-9. Das Mainnet-Runbook listet für jede Transaktion Command, erwarteten Output, Evidence-Datei, Verantwortlichen, Signaturart und Abbruchkriterium. Reihenfolge: deployen → Basket/CREATE2-Bootstrap-Rechte setzen → Routen prüfen/finalisieren → Hook/Pool-Key prüfen → Escrows konfigurieren → **alle Sources verifizieren** → Codehash/Rollen/Fee-Empfänger/Parameter prüfen → Founder-Budget im LiquiditySeedEscrow hinterlegen → erst dann `open()` → Genesis ausführen → Vault bootstrappen → atomar `seedAndLockAndFinalize()` ausführen → alle Source-/Codehash-/Rollen-/Balance-Prüfungen wiederholen.
-10. Alle marktständischen Fork-/Quote-/Budget-Gates werden unmittelbar vor der Founder-Signatur live wiederholt und verfallen bei abweichendem Snapshot oder nach einer Stunde.
+9. Das Mainnet-Runbook listet für jede Transaktion Command, erwarteten Output, Evidence-Datei, Verantwortlichen, Signaturart und Abbruchkriterium. Der dauerhafte Founder-Handoff bindet Source A, Evidence B, Tag, Repository, Risiken und Rollen. Operative Mainnet-Freigaben erfolgen ausschließlich über getrennte kurze Pläne in der Reihenfolge: `DEPLOYMENT` D01–D24 → **alle Sources verifizieren** → `OPEN` L01/L02 → ein frisches, das 72h-Fensterende überlappendes `COMMIT` L03S/L03E/L03 → zehn frische `TRANCHE_xx`-Pläne → frisches `SEED` L04 → alle Source-/Codehash-/Rollen-/Balance-Prüfungen wiederholen.
+10. Alle marktständischen Fork-/Quote-/Budget-Gates werden unmittelbar vor der jeweiligen Phasen-Autorisierung live wiederholt und verfallen bei abweichendem Snapshot oder nach einer Stunde. Das dauerhafte Release-/Risiko-Manifest verfällt nicht, autorisiert aber selbst keine Transaktion.
 11. Kein Mainnet-Broadcast, kein echtes Geld und keine irreversible externe Aktion durch Codex. Der Founder prüft das finale Evidence-Paket, gibt separat Go und signiert selbst.
 
 ## 12. Nicht Teil von Phase 0

@@ -68,6 +68,21 @@ const vaultAbi = [
       { name: "deferredUnitsAdded", type: "uint256[5]" },
     ],
   },
+  {
+    type: "function",
+    name: "claim",
+    stateMutability: "nonpayable",
+    inputs: [
+      { name: "token", type: "address" },
+      { name: "units", type: "uint256" },
+      { name: "receiver", type: "address" },
+      { name: "minNetAmount", type: "uint256" },
+    ],
+    outputs: [
+      { name: "debit", type: "uint256" },
+      { name: "credit", type: "uint256" },
+    ],
+  },
 ] as const;
 
 const erc20Abi = [
@@ -285,6 +300,36 @@ function erc20ApprovalPlan(input: {
     receipt: input.receipt,
     to: input.receipt.contracts.metf.address,
     data: encodeFunctionData({ abi: erc20Abi, functionName: "approve", args: [input.spender, input.amount] }),
+  });
+}
+
+export function buildDeferredClaimPlan(input: {
+  account: Address;
+  receipt: DeploymentReceipt;
+  token: Address;
+  availableUnits: bigint;
+  units: bigint;
+  minNetAmount: bigint;
+}): TransactionPlan {
+  const token = input.receipt.tokens.find(
+    (candidate) => candidate.address.toLowerCase() === input.token.toLowerCase(),
+  );
+  if (!token) throw new Error("Deferred claim token is outside the immutable basket");
+  if (input.units <= 0n || input.units > input.availableUnits) {
+    throw new Error("Claim units exceed the available deferred units");
+  }
+  if (input.minNetAmount <= 0n) throw new Error("Deferred claim minimum payout must be positive");
+  return planBase({
+    label: `Claim ${token.symbol} deferred units`,
+    kind: "execution",
+    account: input.account,
+    receipt: input.receipt,
+    to: input.receipt.contracts.basketVault.address,
+    data: encodeFunctionData({
+      abi: vaultAbi,
+      functionName: "claim",
+      args: [token.address, input.units, input.account, input.minNetAmount],
+    }),
   });
 }
 

@@ -1,5 +1,7 @@
 # Design-Panel: Angriff & Upgrades aus 4 Perspektiven
 
+> **HISTORISCHE ROHRECHERCHE (09.07.2026).** Enthält auch später verworfene Designs und ist keine aktuelle Produkt-, Rechts-, Korb- oder Launch-Anweisung. Verbindlich ist nur `MASTERPLAN.md`.
+
 > Roh-Recherche aus der Session vom 09.07.2026 (Workflow `wuimgvfr0`). Destillat steht im MASTERPLAN.md.
 
 
@@ -351,4 +353,3 @@
 **description:** A pool's hook address is fixed forever at initialization, so you cannot patch ETFFeeHook by redeploying — any 'upgrade' means a new pool and a liquidity migration, and any bug is permanent unless the hook itself contains a degrade path. Build a guardian-controlled circuit breaker into the hook from day one: a flag (behind the existing multisig, later governance) that collapses behavior to 'static base fee, no return-deltas, no custom accounting, pure pass-through', so a discovered exploit in the fancy logic can be neutralized without killing the pool. Then sequence by audit-risk budget: v1 = fee-override-only surface (sniper decay, fee capture to bid wall, anti-sandwich via OZ AntiSandwichHook, launch JIT-LP guard) — no return-delta permissions at all, which keeps the auditable novel code under ~500 lines on OZ bases; v2 = NAV-aware fees + POL NAV wall + donate stream + multi-hop conversion (adds the internal NAV oracle, still no custom swap accounting); v3 = async NAV mint/redeem, gated on a full audit plus invariant-fuzzing campaign, because Bunni proves audited custom-accounting hooks still die to one rounding edge. Critically, request only the hook-permission flags each version needs — since permissions are encoded in the deployed hook address, v1 literally cannot have a return-delta bug if the address doesn't carry those flag bits; mine the v1 address without them.
 **impact:** critical
 **effort:** small
-

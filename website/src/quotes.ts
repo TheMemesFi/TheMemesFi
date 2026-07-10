@@ -23,6 +23,7 @@ export type QuoteExecution =
       kind: "zapIn";
       ethSplits: readonly [bigint, bigint, bigint, bigint, bigint];
       minTokenOut: readonly [bigint, bigint, bigint, bigint, bigint];
+      expectedTokenRefunds: readonly [bigint, bigint, bigint, bigint, bigint];
       minShares: bigint;
       value: bigint;
     }
@@ -46,6 +47,7 @@ export interface RouteQuote {
   minimumOutput: bigint;
   quotedAtMs: number;
   blockNumber: bigint;
+  blockHash: Hex;
   costs: CostBreakdown;
   failureBehavior: string;
   execution: QuoteExecution;
@@ -57,6 +59,7 @@ export interface SelectedQuote {
   minimumOutput: bigint;
   quotedAtMs: number;
   blockNumber: bigint;
+  blockHash?: Hex;
   costs: CostBreakdown;
   failureBehavior: string;
   execution: QuoteExecution;
@@ -88,8 +91,12 @@ export interface MarketSnapshot {
 export interface TradeQuoteBundle {
   action: Exclude<TradeAction, "redeemInKind">;
   amountIn: bigint;
+  serviceVersion: string;
+  serviceIdentitySha256: string;
+  serviceArtifactSha256: string;
   quotedAtMs: number;
   blockNumber: bigint;
+  blockHash: Hex;
   routes: readonly RouteQuote[];
   market: MarketSnapshot | null;
 }
@@ -225,6 +232,14 @@ function object(value: unknown, label: string): Record<string, unknown> {
   return value as Record<string, unknown>;
 }
 
+function exactKeys(value: Record<string, unknown>, keys: readonly string[], label: string): void {
+  const present = Object.keys(value).sort();
+  const expected = [...keys].sort();
+  if (present.length !== expected.length || present.some((key, index) => key !== expected[index])) {
+    throw new Error(`${label} must contain exactly ${keys.join(", ")}`);
+  }
+}
+
 function stringValue(value: unknown, label: string): string {
   if (typeof value !== "string" || value.length === 0) throw new Error(`${label} must be a non-empty string`);
   return value;
@@ -260,6 +275,14 @@ function hexData(value: unknown, label: string): Hex {
   return candidate as Hex;
 }
 
+function bytes32(value: unknown, label: string): Hex {
+  const candidate = stringValue(value, label);
+  if (!/^0x[0-9a-fA-F]{64}$/.test(candidate) || /^0x0{64}$/.test(candidate)) {
+    throw new Error(`${label} must be a non-zero 32-byte hash`);
+  }
+  return candidate as Hex;
+}
+
 function tuple5(value: unknown, label: string): [bigint, bigint, bigint, bigint, bigint] {
   if (!Array.isArray(value) || value.length !== 5) throw new Error(`${label} must have five values`);
   return value.map((item, index) => uint(item, `${label}[${index}]`)) as [bigint, bigint, bigint, bigint, bigint];
@@ -267,6 +290,7 @@ function tuple5(value: unknown, label: string): [bigint, bigint, bigint, bigint,
 
 function parseCosts(value: unknown, label: string): CostBreakdown {
   const input = object(value, label);
+  exactKeys(input, ["projectFee", "lpFee", "underlyingFees", "priceImpact", "gas", "total"], label);
   const costs = {
     projectFee: uint(input.projectFee, `${label}.projectFee`),
     lpFee: uint(input.lpFee, `${label}.lpFee`),
@@ -287,9 +311,11 @@ function parseRoute(
   amountIn: bigint,
   quotedAtMs: number,
   blockNumber: bigint,
+  blockHash: Hex,
   label: string,
 ): RouteQuote {
   const input = object(value, label);
+  exactKeys(input, ["route", "complete", "expectedOutput", "minimumOutput", "costs", "failureBehavior", "execution"], label);
   if (input.route !== "pool" && input.route !== "zap") throw new Error(`${label}.route is invalid`);
   if (input.complete !== true) throw new Error(`${label} must be a complete unsplit quote`);
   const expectedOutput = uint(input.expectedOutput, `${label}.expectedOutput`);
@@ -301,6 +327,7 @@ function parseRoute(
   let execution: QuoteExecution;
 
   if (input.route === "pool") {
+    exactKeys(executionInput, ["kind", "amountIn", "amountOutMinimum", "value"], `${label}.execution`);
     if (executionInput.kind !== "pool") throw new Error(`${label} pool quote must carry pool execution`);
     const poolAmountIn = uint(executionInput.amountIn, `${label}.execution.amountIn`);
     const amountOutMinimum = uint(executionInput.amountOutMinimum, `${label}.execution.amountOutMinimum`);
@@ -319,10 +346,12 @@ function parseRoute(
       throw new Error(`${label} pool execution does not match the input, action and disclosed minimum`);
     }
   } else if (action === "buy") {
+    exactKeys(executionInput, ["kind", "ethSplits", "minTokenOut", "expectedTokenRefunds", "minShares", "value"], `${label}.execution`);
     if (executionInput.kind !== "zapIn") throw new Error(`${label} buy Zap quote must carry zapIn execution`);
     const valueIn = uint(executionInput.value, `${label}.execution.value`);
     const ethSplits = tuple5(executionInput.ethSplits, `${label}.execution.ethSplits`);
     const minTokenOut = tuple5(executionInput.minTokenOut, `${label}.execution.minTokenOut`);
+    const expectedTokenRefunds = tuple5(executionInput.expectedTokenRefunds, `${label}.execution.expectedTokenRefunds`);
     if (ethSplits.some((amount) => amount === 0n) || minTokenOut.some((amount) => amount === 0n)) {
       throw new Error(`${label} Zap-in requires a positive minimum and split for every leg`);
     }
@@ -335,11 +364,13 @@ function parseRoute(
       kind: "zapIn",
       ethSplits,
       minTokenOut,
+      expectedTokenRefunds,
       minShares: uint(executionInput.minShares, `${label}.execution.minShares`),
       value: valueIn,
     };
     if (execution.minShares !== minimumOutput) throw new Error(`${label} Zap-in contract minimum does not match disclosure`);
   } else {
+    exactKeys(executionInput, ["kind", "shares", "minEthPerLeg", "minTotalEth"], `${label}.execution`);
     if (executionInput.kind !== "zapOut") throw new Error(`${label} sell Zap quote must carry zapOut execution`);
     const minEthPerLeg = tuple5(executionInput.minEthPerLeg, `${label}.execution.minEthPerLeg`);
     if (minEthPerLeg.some((amount) => amount === 0n)) throw new Error(`${label} Zap-out requires a positive minimum for every leg`);
@@ -361,6 +392,7 @@ function parseRoute(
     minimumOutput,
     quotedAtMs,
     blockNumber,
+    blockHash,
     costs: parseCosts(input.costs, `${label}.costs`),
     failureBehavior,
     execution,
@@ -369,11 +401,13 @@ function parseRoute(
 
 function parseMarket(value: unknown): MarketSnapshot {
   const input = object(value, "market");
+  exactKeys(input, ["indicativeNav", "executableEthExit", "executableEthExitIncludesProjectFee", "poolMarketPrice", "premiumDiscountBps", "basket"], "market");
   if (!Array.isArray(input.basket) || input.basket.length !== BASKET_SYMBOLS.length) {
     throw new Error("market.basket must contain the five constituents");
   }
   const basket = input.basket.map((value, index) => {
     const item = object(value, `market.basket[${index}]`);
+    exactKeys(item, ["symbol", "amountPerMetf", "startWeightBps", "currentWeightBps"], `market.basket[${index}]`);
     if (item.symbol !== BASKET_SYMBOLS[index]) throw new Error("Market basket order does not match the receipt");
     const startWeightBps = safeInteger(item.startWeightBps, `market.basket[${index}].startWeightBps`);
     const currentWeightBps = safeInteger(item.currentWeightBps, `market.basket[${index}].currentWeightBps`);
@@ -421,8 +455,33 @@ export function parseTradeQuoteBundle(
   if (!degradedPoolExit && genesisState !== 5 && genesisState !== 7) {
     throw new Error("Market quotes require Genesis Finalized or Recovery");
   }
+  exactKeys(input, [
+    "schemaVersion",
+    "chainId",
+    "serviceVersion",
+    "serviceIdentitySha256",
+    "serviceArtifactSha256",
+    "action",
+    "amountIn",
+    ...(degradedPoolExit ? [] : ["routeHash"]),
+    "poolId",
+    "quotedAtMs",
+    "blockNumber",
+    "blockHash",
+    "routes",
+    "market",
+  ], "quote bundle");
   if (input.schemaVersion !== 1) throw new Error("Unsupported quote schema");
   if (input.chainId !== receipt.chainId) throw new Error("Quote chain does not match deployment receipt");
+  if (input.serviceVersion !== receipt.quoteService.serviceVersion) {
+    throw new Error("Quote service version does not match deployment receipt");
+  }
+  if (input.serviceIdentitySha256 !== receipt.quoteService.serviceIdentitySha256) {
+    throw new Error("Quote service identity does not match deployment receipt");
+  }
+  if (input.serviceArtifactSha256 !== receipt.quoteService.serviceArtifactSha256) {
+    throw new Error("Quote service artifact does not match deployment receipt");
+  }
   if (input.action !== action) throw new Error("Quote action does not match request");
   if (uint(input.amountIn, "quote input amount") !== amountIn) throw new Error("Quote input amount does not match request");
   if (!degradedPoolExit && input.routeHash !== receipt.routeHash) {
@@ -431,6 +490,7 @@ export function parseTradeQuoteBundle(
   if (input.poolId !== receipt.canonicalPoolKey.poolId) throw new Error("Quote pool ID does not match deployment receipt");
   const quotedAtMs = safeInteger(input.quotedAtMs, "quotedAtMs");
   const blockNumber = uint(input.blockNumber, "blockNumber");
+  const blockHash = bytes32(input.blockHash, "blockHash");
   if (!Array.isArray(input.routes)) throw new Error("quote bundle routes must be an array");
   if (degradedPoolExit && input.routes.length !== 1) {
     throw new Error("Degraded exit quote bundle needs exactly one pool route");
@@ -442,7 +502,7 @@ export function parseTradeQuoteBundle(
     throw new Error("Quote bundle needs exactly two routes");
   }
   const routes = input.routes.map((route, index) =>
-    parseRoute(route, receipt, action, amountIn, quotedAtMs, blockNumber, `routes[${index}]`),
+    parseRoute(route, receipt, action, amountIn, quotedAtMs, blockNumber, blockHash, `routes[${index}]`),
   );
   if (degradedPoolExit && (routes.length !== 1 || routes[0].route !== "pool")) {
     throw new Error("Degraded exit quote bundle needs exactly one pool route");
@@ -457,10 +517,23 @@ export function parseTradeQuoteBundle(
   )) {
     throw new Error("Quote bundle needs one pool and one Zap route");
   }
-  const market = degradedPoolExit && (input.market === undefined || input.market === null)
-    ? null
-    : parseMarket(input.market);
-  return { action, amountIn, quotedAtMs, blockNumber, routes, market };
+  const marketUnavailable = degradedPoolExit || genesisState === 7;
+  if (marketUnavailable && input.market !== null) {
+    throw new Error("Recovery and degraded exits must not fabricate market telemetry");
+  }
+  const market = marketUnavailable ? null : parseMarket(input.market);
+  return {
+    action,
+    amountIn,
+    serviceVersion: receipt.quoteService.serviceVersion,
+    serviceIdentitySha256: receipt.quoteService.serviceIdentitySha256,
+    serviceArtifactSha256: receipt.quoteService.serviceArtifactSha256,
+    quotedAtMs,
+    blockNumber,
+    blockHash,
+    routes,
+    market,
+  };
 }
 
 export async function fetchTradeQuoteBundle(input: {
@@ -489,6 +562,9 @@ export async function fetchTradeQuoteBundle(input: {
       degradedPoolExit: input.degradedPoolExit ?? false,
       routeHash: input.degradedPoolExit ? undefined : input.receipt.routeHash,
       poolId: input.receipt.canonicalPoolKey.poolId,
+      serviceVersion: input.receipt.quoteService.serviceVersion,
+      serviceIdentitySha256: input.receipt.quoteService.serviceIdentitySha256,
+      serviceArtifactSha256: input.receipt.quoteService.serviceArtifactSha256,
     }),
   });
   if (!response.ok) throw new Error(`Quote service unavailable (${response.status})`);

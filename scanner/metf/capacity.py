@@ -16,7 +16,6 @@ from dataclasses import dataclass
 import argparse
 import hashlib
 import json
-import os
 from pathlib import Path
 import re
 import shutil
@@ -26,6 +25,7 @@ import tempfile
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from .rpc import keccak256
+from scripts.hermetic_env import closed_environment
 
 
 WEI = 10**18
@@ -3610,6 +3610,7 @@ def _validate_task10(
             str(repo_root / "deployments" / "schema.json"),
         ],
         cwd=repo_root,
+        env=closed_environment(),
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
     )
@@ -3655,13 +3656,18 @@ def _require_clean_tracked_artifacts(repo_root: Path, paths: Sequence[Path]) -> 
     status = subprocess.run(
         ["git", "status", "--porcelain=v1", "--untracked-files=all"],
         cwd=repo_root,
+        env=closed_environment(),
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
     )
     if status.returncode != 0 or status.stdout:
         raise CapacityValidationError("capacity simulation requires the exact clean evidence commit")
     head = subprocess.run(
-        ["git", "rev-parse", "HEAD"], cwd=repo_root, stdout=subprocess.PIPE, stderr=subprocess.PIPE
+        ["git", "rev-parse", "HEAD"],
+        cwd=repo_root,
+        env=closed_environment(),
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
     )
     if head.returncode != 0:
         raise CapacityValidationError("capacity simulation cannot resolve Git HEAD")
@@ -3674,12 +3680,14 @@ def _require_clean_tracked_artifacts(repo_root: Path, paths: Sequence[Path]) -> 
         check = subprocess.run(
             ["git", "ls-files", "--error-unmatch", "--", relative],
             cwd=root,
+            env=closed_environment(),
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
         )
         blob = subprocess.run(
             ["git", "show", "{}:{}".format(commit, relative)],
             cwd=root,
+            env=closed_environment(),
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
         )
@@ -3732,12 +3740,11 @@ def _run_fork_simulation(
         result = subprocess.run(
             command,
             cwd=repo_root / "contracts",
-            env={
-                **os.environ,
+            env=closed_environment({
                 "FOUNDRY_PROFILE": "task13_capacity",
                 "FOUNDRY_OUT": "out-task13",
                 "FOUNDRY_CACHE_PATH": "cache-task13",
-            },
+            }),
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
             text=True,
@@ -3773,12 +3780,11 @@ def _crosscheck_digest_with_solidity(
                 "-vv",
             ],
             cwd=repo_root / "contracts",
-            env={
-                **os.environ,
+            env=closed_environment({
                 "FOUNDRY_PROFILE": "task13_capacity",
                 "FOUNDRY_OUT": "out-task13",
                 "FOUNDRY_CACHE_PATH": "cache-task13",
-            },
+            }),
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
             text=True,
@@ -3812,6 +3818,7 @@ process.stdout.write(digest + '\\n');
     result = subprocess.run(
         ["node", "--input-type=module", "--eval", script],
         cwd=repo_root / "website",
+        env=closed_environment(),
         input=json.dumps(dict(typed_data), sort_keys=True, separators=(",", ":")),
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,

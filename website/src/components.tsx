@@ -1,7 +1,8 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
+import { parseUnits, type Address } from "viem";
 
 import { GENESIS_LABELS, type ProjectState } from "./contracts";
-import { INFRASTRUCTURE_KEYS, PROJECT_CONTRACT_KEYS, type DeploymentReceipt } from "./config";
+import { BASKET_SYMBOLS, INFRASTRUCTURE_KEYS, PROJECT_CONTRACT_KEYS, type DeploymentReceipt } from "./config";
 import { formatBps, formatDuration, formatTimestamp, formatTokenAmount, formatWeightBps, shortAddress, shortHash } from "./format";
 import type { QuoteState, TradeAction, TradeQuoteBundle } from "./quotes";
 import type { WalletState } from "./state";
@@ -123,11 +124,11 @@ function CostRows({ quote, action }: { quote: QuoteState; action: TradeAction })
   return (
     <div className="cost-box">
       <div><span>Project fee</span><StatusValue>{formatCost(costs?.projectFee)}</StatusValue></div>
-      <div><span>LP fee</span><StatusValue>{formatCost(costs?.lpFee)}</StatusValue></div>
-      <div><span>Underlying fees</span><StatusValue>{formatCost(costs?.underlyingFees)}</StatusValue></div>
-      <div><span>Price impact</span><StatusValue>{formatCost(costs?.priceImpact)}</StatusValue></div>
-      <div><span>Gas</span><StatusValue>{formatCost(costs?.gas)}</StatusValue></div>
-      <div className="cost-total"><strong>Total cost</strong><StatusValue>{formatCost(costs?.total)}</StatusValue></div>
+      <div><span>Estimated LP fee</span><StatusValue>{formatCost(costs?.lpFee)}</StatusValue></div>
+      <div><span>Estimated underlying fees</span><StatusValue>{formatCost(costs?.underlyingFees)}</StatusValue></div>
+      <div><span>Estimated price impact</span><StatusValue>{formatCost(costs?.priceImpact)}</StatusValue></div>
+      <div><span>Estimated gas</span><StatusValue>{formatCost(costs?.gas)}</StatusValue></div>
+      <div className="cost-total"><strong>Estimated total cost</strong><StatusValue>{formatCost(costs?.total)}</StatusValue></div>
     </div>
   );
 }
@@ -163,7 +164,18 @@ function RouteRows({
   }
   const routeByName = (name: "pool" | "zap") =>
     "routes" in quote ? quote.routes.find((route) => route.route === name) : undefined;
+  const zapRoute = routeByName("zap");
+  const zapIn = action === "buy" && zapRoute?.execution.kind === "zapIn"
+    ? zapRoute.execution
+    : null;
+  const refundDisclosure = zapIn
+    ? zapIn.expectedTokenRefunds
+      .map((amount, index) => amount === 0n ? null : `${BASKET_SYMBOLS[index]} ${formatTokenAmount(amount, tokenDecimals?.[index] ?? 18, 6)}`)
+      .filter((value): value is string => value !== null)
+      .join(" · ")
+    : "";
   return (
+    <div>
     <div className="route-table" role="table" aria-label="Complete route comparison">
       <div className="route-head" role="row"><span role="columnheader">Route</span><span role="columnheader">Expected output</span><span role="columnheader">Minimum output</span><span role="columnheader">Status</span></div>
       {(["pool", "zap"] as const).map((routeName) => {
@@ -198,6 +210,8 @@ function RouteRows({
           </div>
         );
       })}
+    </div>
+    {refundDisclosure ? <p className="quote-refund-note">Estimated unused constituent tokens returned by the Zap: {refundDisclosure}</p> : null}
     </div>
   );
 }
@@ -286,6 +300,10 @@ export function PortfolioPanel(props: {
   project: ProjectState | null;
   bundle: TradeQuoteBundle | null;
   stateError: string | null;
+  claimBusyIndex?: number | null;
+  claimStatus?: string | null;
+  claimError?: string | null;
+  onClaim?: (index: number, units: bigint) => void;
 }) {
   const market = props.bundle?.market;
   const deferred = props.project && props.project.basket.every((token) => token.deferredUnits !== null)
@@ -337,7 +355,78 @@ export function PortfolioPanel(props: {
         <div className="metric-row"><span>Redeem pause</span><StatusValue tone={props.project?.redeemPaused === null || props.project?.redeemPaused === undefined ? undefined : props.project.redeemPaused ? "bad" : "ok"}>{props.project?.redeemPaused === null || props.project?.redeemPaused === undefined ? "Unavailable" : props.project.redeemPaused ? "Paused" : "Open"}</StatusValue></div>
         <div className="metric-row"><span>Quarantine</span><StatusValue tone={quarantine === null ? undefined : quarantine ? "warn" : "ok"}>{quarantine === null ? "Unavailable" : quarantine || "None"}</StatusValue></div>
       </div>
+      <DeferredClaimsPanel
+        project={props.project}
+        busyIndex={props.claimBusyIndex ?? null}
+        status={props.claimStatus ?? null}
+        error={props.claimError ?? null}
+        onClaim={props.onClaim ?? (() => undefined)}
+      />
       {props.stateError ? <p className="inline-error">{props.stateError}</p> : null}
+    </section>
+  );
+}
+
+export function DeferredClaimsPanel(props: {
+  project: ProjectState | null;
+  busyIndex: number | null;
+  status: string | null;
+  error: string | null;
+  onClaim: (index: number, units: bigint) => void;
+}) {
+  const [inputs, setInputs] = useState<Record<number, string>>({});
+  const claims = props.project?.basket
+    .map((token, index) => ({ token, index }))
+    .filter(({ token }) => token.deferredUnits !== null && token.deferredUnits > 0n) ?? [];
+  if (claims.length === 0) return null;
+  return (
+    <section className="deferred-claims" aria-labelledby="deferred-claims-title">
+      <h3 id="deferred-claims-title">Deferred constituent claims</h3>
+      <p>Select a unit amount. The app reads the current gross Vault-debit quote and applies a 3% minimum-net haircut before the wallet request.</p>
+      {claims.map(({ token, index }) => {
+        const value = inputs[index] ?? "";
+        let units: bigint | null = null;
+        try {
+          units = /^\d*(?:\.\d{0,18})?$/.test(value) && value
+            ? parseUnits(value, 18)
+            : null;
+        } catch {
+          units = null;
+        }
+        const available = token.deferredUnits ?? 0n;
+        const invalid = units === null || units <= 0n || units > available;
+        return (
+          <fieldset key={`${token.address}-${index}`} aria-label={`${token.symbol} deferred claim`}>
+            <legend>{token.symbol} · {formatTokenAmount(available, 18, 6)} units available</legend>
+            <label>
+              <span>Units to claim</span>
+              <input
+                value={value}
+                inputMode="decimal"
+                autoComplete="off"
+                spellCheck={false}
+                onChange={(event) => {
+                  if (/^\d*(?:\.\d{0,18})?$/.test(event.target.value)) {
+                    setInputs((current) => ({ ...current, [index]: event.target.value }));
+                  }
+                }}
+              />
+            </label>
+            <button
+              type="button"
+              disabled={invalid || props.busyIndex !== null || props.project?.capabilities.core.enabled !== true}
+              onClick={() => {
+                if (units !== null) props.onClaim(index, units);
+              }}
+            >
+              {props.busyIndex === index ? <Spinner /> : null}
+              Review {token.symbol} claim
+            </button>
+          </fieldset>
+        );
+      })}
+      {props.status ? <p className="transaction-status" role="status">{props.status}</p> : null}
+      {props.error ? <p className="inline-error" role="alert">{props.error}</p> : null}
     </section>
   );
 }
@@ -370,6 +459,7 @@ export function GenesisRail({ project }: { project: ProjectState | null }) {
           ))}
         </ol>
       </div>
+      <p className="genesis-fee-note">Genesis reserves 1% of participant ETH exactly once. It is earned only after Finalized; Refund or Recovery returns it pro rata, and Genesis basket execution adds no second Zap fee.</p>
       {project ? (
         <div className="genesis-facts">
           <span>Remaining <strong>{project.genesis.remainingSeconds === null ? DASH : formatDuration(project.genesis.remainingSeconds)}</strong></span>
@@ -489,11 +579,11 @@ export function ConfirmationDialog(props: {
           <div><dt>Expected output</dt><dd>{inKind ? "Five proportional constituent quantities" : formatTokenAmount(selected.expectedOutput, 18, 6)}</dd></div>
           <div><dt>Contract minimum</dt><dd>{inKind ? "Per-leg minima shown in trade panel" : formatTokenAmount(selected.minimumOutput, 18, 6)}</dd></div>
           <div><dt>Project fee</dt><dd>{formatTokenAmount(selected.costs.projectFee, 18, 6)} ETH</dd></div>
-          <div><dt>LP fee</dt><dd>{formatTokenAmount(selected.costs.lpFee, 18, 6)} ETH</dd></div>
-          <div><dt>Underlying fees</dt><dd>{formatTokenAmount(selected.costs.underlyingFees, 18, 6)} ETH</dd></div>
-          <div><dt>Price impact</dt><dd>{formatTokenAmount(selected.costs.priceImpact, 18, 6)} ETH</dd></div>
-          <div><dt>Gas</dt><dd>{formatTokenAmount(selected.costs.gas, 18, 6)} ETH</dd></div>
-          <div><dt>Total cost</dt><dd>{formatTokenAmount(selected.costs.total, 18, 6)} ETH</dd></div>
+          <div><dt>Estimated LP fee</dt><dd>{formatTokenAmount(selected.costs.lpFee, 18, 6)} ETH</dd></div>
+          <div><dt>Estimated underlying fees</dt><dd>{formatTokenAmount(selected.costs.underlyingFees, 18, 6)} ETH</dd></div>
+          <div><dt>Estimated price impact</dt><dd>{formatTokenAmount(selected.costs.priceImpact, 18, 6)} ETH</dd></div>
+          <div><dt>Estimated gas</dt><dd>{formatTokenAmount(selected.costs.gas, 18, 6)} ETH</dd></div>
+          <div><dt>Estimated total cost</dt><dd>{formatTokenAmount(selected.costs.total, 18, 6)} ETH</dd></div>
           <div><dt>Quote evidence</dt><dd>Block {selected.blockNumber.toString()} · {formatTimestamp(selected.quotedAtMs)}</dd></div>
           <div><dt>Wallet transactions</dt><dd>{props.transactionCount || 1}{props.transactionCount > 1 ? " (approvals first; execution requires a fresh review)" : ""}</dd></div>
           <div className="failure-row"><dt>Failure behavior</dt><dd>{selected.failureBehavior}</dd></div>
@@ -501,6 +591,54 @@ export function ConfirmationDialog(props: {
         <label className="accept-risk"><input type="checkbox" checked={props.accepted} onChange={(event) => props.onAccepted(event.target.checked)} /><span>I understand this code has no external audit and the quote is not guaranteed until execution.</span></label>
         {props.error ? <p className="inline-error">{props.error}</p> : null}
         <div className="dialog-actions"><button type="button" className="secondary-button" onClick={props.onCancel}>Cancel</button><button type="button" className="confirm-button" disabled={!props.accepted || props.busy} onClick={props.onConfirm}>{props.busy ? <Spinner /> : null}Confirm in wallet</button></div>
+      </section>
+    </div>
+  );
+}
+
+export function DeferredClaimDialog(props: {
+  review: {
+    symbol: string;
+    token: Address;
+    decimals: number;
+    units: bigint;
+    grossQuote: bigint;
+    minNetAmount: bigint;
+    receiver: Address;
+    target: Address;
+    blockNumber: bigint;
+  };
+  accepted: boolean;
+  busy: boolean;
+  error: string | null;
+  onAccepted: (accepted: boolean) => void;
+  onCancel: () => void;
+  onConfirm: () => void;
+}) {
+  const review = props.review;
+  return (
+    <div className="dialog-backdrop" role="presentation" onMouseDown={props.onCancel}>
+      <section className="confirmation-dialog" role="dialog" aria-modal="true" aria-labelledby="deferred-confirmation-title" onMouseDown={(event) => event.stopPropagation()}>
+        <div className="dialog-head">
+          <div><strong className="unaudited">UNAUDITED</strong><h2 id="deferred-confirmation-title">Confirm {review.symbol} deferred claim</h2></div>
+          <button type="button" aria-label="Close deferred claim confirmation" onClick={props.onCancel}>×</button>
+        </div>
+        <dl className="confirmation-grid">
+          <div><dt>Claim units</dt><dd>{formatTokenAmount(review.units, 18, 6)}</dd></div>
+          <div><dt>Constituent token</dt><dd><code title={review.token}>{review.symbol} · {shortAddress(review.token)}</code></dd></div>
+          <div><dt>Current gross quote</dt><dd>{formatTokenAmount(review.grossQuote, review.decimals, 6)} {review.symbol}</dd></div>
+          <div><dt>Minimum net received</dt><dd>{formatTokenAmount(review.minNetAmount, review.decimals, 6)} {review.symbol}</dd></div>
+          <div><dt>Receiver</dt><dd><code title={review.receiver}>{shortAddress(review.receiver)}</code></dd></div>
+          <div><dt>Target contract</dt><dd><code title={review.target}>BasketVault · {shortAddress(review.target)}</code></dd></div>
+          <div><dt>Preview evidence</dt><dd>Block {review.blockNumber.toString()}</dd></div>
+          <div className="failure-row"><dt>Failure behavior</dt><dd>The wallet request is blocked if runtime state, available units, gross quote or the 3% minimum-net haircut changes before confirmation.</dd></div>
+        </dl>
+        <label className="accept-risk"><input type="checkbox" checked={props.accepted} onChange={(event) => props.onAccepted(event.target.checked)} /><span>I understand this code has no external audit, the gross quote is not the exact received amount, and only the minimum net is enforced.</span></label>
+        {props.error ? <p className="inline-error">{props.error}</p> : null}
+        <div className="dialog-actions">
+          <button type="button" className="secondary-button" onClick={props.onCancel}>Cancel</button>
+          <button type="button" className="confirm-button" disabled={!props.accepted || props.busy} onClick={props.onConfirm}>{props.busy ? <Spinner /> : null}Confirm in wallet</button>
+        </div>
       </section>
     </div>
   );
