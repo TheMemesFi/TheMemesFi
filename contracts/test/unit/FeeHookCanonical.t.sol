@@ -57,9 +57,39 @@ abstract contract FeeHookTestBase is Test, Deployers {
     function _assertSamePoolId(PoolId a, PoolId b) internal pure {
         assertEq(PoolId.unwrap(a), PoolId.unwrap(b));
     }
+
+    function _runConstructorAt(address manager_, uint16 prefix)
+        internal
+        returns (bool success, bytes memory returnData)
+    {
+        address hookAddress = address(uint160(REQUIRED_FLAGS | (uint160(prefix) << 144)));
+        bytes memory creationCode = vm.getCode("FeeHook.sol:FeeHook");
+        bytes memory args = abi.encode(manager_, currency1, collector, address(this), guardian);
+        vm.etch(hookAddress, abi.encodePacked(creationCode, args));
+        return hookAddress.call("");
+    }
+
+    function _revertSelector(bytes memory returnData) internal pure returns (bytes4 selector) {
+        if (returnData.length < 4) return bytes4(0);
+        assembly ("memory-safe") {
+            selector := mload(add(returnData, 0x20))
+        }
+    }
 }
 
 contract FeeHookCanonicalTest is FeeHookTestBase {
+    function test_constructorRejectsZeroPoolManager() public {
+        (bool success, bytes memory returnData) = _runConstructorAt(address(0), 0x6666);
+        assertFalse(success);
+        assertEq(_revertSelector(returnData), FeeHook.InvalidPoolManager.selector);
+    }
+
+    function test_constructorRejectsPoolManagerWithoutCode() public {
+        (bool success, bytes memory returnData) = _runConstructorAt(makeAddr("fake manager"), 0x7777);
+        assertFalse(success);
+        assertEq(_revertSelector(returnData), FeeHook.InvalidPoolManager.selector);
+    }
+
     function test_canonicalPoolIdAndStaticKeyArePermanent() public view {
         _assertSamePoolId(hook.canonicalPoolId(), canonicalId);
         assertEq(Currency.unwrap(hook.metfCurrency()), Currency.unwrap(currency1));

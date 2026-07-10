@@ -3,48 +3,53 @@ pragma solidity 0.8.26;
 
 import {Test} from "forge-std/Test.sol";
 import {Deployers} from "@uniswap/v4-core/test/utils/Deployers.sol";
-import {Currency} from "@uniswap/v4-core/src/types/Currency.sol";
-import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
+import {CurrencyLibrary} from "@uniswap/v4-core/src/types/Currency.sol";
 import {IHooks} from "@uniswap/v4-core/src/interfaces/IHooks.sol";
-import {Hooks} from "@uniswap/v4-core/src/libraries/Hooks.sol";
-import {LPFeeLibrary} from "@uniswap/v4-core/src/libraries/LPFeeLibrary.sol";
+import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
+import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
 import {ModifyLiquidityParams} from "@uniswap/v4-core/src/types/PoolOperation.sol";
 import {HookMiner} from "@uniswap/v4-periphery/test/shared/HookMiner.sol";
+
+import {FeeCollector} from "../src/FeeCollector.sol";
 import {FeeHook} from "../src/FeeHook.sol";
 
-/// Beweist die MAINNET-DEPLOY-MECHANIK des FeeHooks: v4-Hooks kodieren ihre Permissions
-/// in den niederwertigen Adressbits, also muss die Adresse per CREATE2-Salt "geschürft"
-/// werden (HookMiner). Dieser Test macht genau das, was das Deploy-Skript auf Mainnet tun
-/// muss — Salt finden, per CREATE2 deployen, Pool damit initialisieren, Swap fahren —
-/// und stellt sicher, dass der ganze Ablauf funktioniert, bevor echtes Geld im Spiel ist.
+/// @notice Proves the exact CREATE2 deployment path required by Uniswap-v4 hook address permissions.
 contract HookDeployTest is Test, Deployers {
-    function test_MineDeployAndUseHook() public {
+    uint160 private constant REQUIRED_FLAGS = 0x20cc;
+    uint160 private constant ALL_HOOK_FLAGS = (1 << 14) - 1;
+
+    function test_mineDeployAndUseCanonicalHook() public {
         deployFreshManagerAndRouters();
-        (currency0, currency1) = deployMintAndApprove2Currencies();
+        vm.deal(address(this), 1_000 ether);
+        currency0 = CurrencyLibrary.ADDRESS_ZERO;
+        currency1 = deployMintAndApproveCurrency();
 
-        // 1. Salt schürfen, sodass die Hook-Adresse das BEFORE_SWAP-Flag-Bit trägt
-        uint160 flags = uint160(Hooks.BEFORE_INITIALIZE_FLAG | Hooks.BEFORE_SWAP_FLAG);
-        bytes memory args = abi.encode(manager, currency0, address(this));
+        FeeCollector collector = new FeeCollector(makeAddr("fee recipient"), address(this));
+        bytes memory args = abi.encode(manager, currency1, collector, address(this), address(this));
         (address expected, bytes32 salt) =
-            HookMiner.find(address(this), flags, type(FeeHook).creationCode, args);
+            HookMiner.find(address(this), REQUIRED_FLAGS, type(FeeHook).creationCode, args);
 
-        // 2. Per CREATE2 mit exakt diesem Salt deployen -> Adresse muss passen
-        FeeHook hook = new FeeHook{salt: salt}(manager, currency0, address(this));
-        assertEq(address(hook), expected, "gemint. Adresse != deployte Adresse");
+        FeeHook hook = new FeeHook{salt: salt}(manager, currency1, collector, address(this), address(this));
+        assertEq(address(hook), expected);
+        assertEq(uint160(address(hook)) & ALL_HOOK_FLAGS, REQUIRED_FLAGS);
 
-        // 3. Die Adresse muss das geforderte Flag-Bit tragen (sonst lehnt v4 sie ab)
-        assertEq(uint160(address(hook)) & flags, flags, "Flag-Bit fehlt in Hook-Adresse");
+        collector.configureSources(makeAddr("zap"), address(hook), makeAddr("genesis"));
+        collector.finalizeSources();
 
-        // 4. Pool mit dem Hook initialisieren (Dynamic-Fee) + Liquiditaet
-        (PoolKey memory key,) = initPool(
-            currency0, currency1, IHooks(address(hook)), LPFeeLibrary.DYNAMIC_FEE_FLAG, SQRT_PRICE_1_1
+        (PoolKey memory key, PoolId poolId) =
+            initPool(CurrencyLibrary.ADDRESS_ZERO, currency1, IHooks(address(hook)), 3_000, 60, SQRT_PRICE_1_1);
+        assertEq(PoolId.unwrap(hook.canonicalPoolId()), PoolId.unwrap(poolId));
+
+        modifyLiquidityRouter.modifyLiquidity{value: 100 ether}(
+            key,
+            ModifyLiquidityParams({tickLower: -600, tickUpper: 600, liquidityDelta: 1_000 ether, salt: bytes32(0)}),
+            ZERO_BYTES
         );
-        modifyLiquidityRouter.modifyLiquidity(
-            key, ModifyLiquidityParams({tickLower: -600, tickUpper: 600, liquidityDelta: 10_000e18, salt: 0}), ""
-        );
 
-        // 5. Ein Swap laeuft durch den frisch deployten Hook -> Deploy-Mechanik bewiesen
-        swap(key, false, -0.01 ether, "");
-        assertEq(hook.currentBuyFee(key), hook.currentBuyFee(key), "Hook antwortet");
+        swapNativeInput(key, true, -1 ether, ZERO_BYTES, 1 ether);
+        swap(key, false, -0.01 ether, ZERO_BYTES);
+
+        assertGt(collector.totalProjectFeesReceived(), 0);
+        assertEq(address(hook).balance, 0);
     }
 }

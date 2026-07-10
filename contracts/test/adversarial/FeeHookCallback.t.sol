@@ -2,7 +2,9 @@
 pragma solidity 0.8.26;
 
 import {BaseHook} from "uniswap-hooks/src/base/BaseHook.sol";
+import {BalanceDelta} from "@uniswap/v4-core/src/types/BalanceDelta.sol";
 import {BalanceDeltaLibrary} from "@uniswap/v4-core/src/types/BalanceDelta.sol";
+import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
 import {SwapParams} from "@uniswap/v4-core/src/types/PoolOperation.sol";
 import {PoolSwapTest} from "@uniswap/v4-core/src/test/PoolSwapTest.sol";
 import {FeeHookTestBase} from "../unit/FeeHookCanonical.t.sol";
@@ -49,5 +51,39 @@ contract FeeHookCallbackTest is FeeHookTestBase {
 
         assertEq(address(collector).balance, 0);
         assertEq(collector.totalProjectFeesReceived(), 0);
+    }
+
+    function test_partialMetfExactInputChargesOnlyActualGrossNativeOutput() public {
+        uint256 collectorBefore = address(collector).balance;
+
+        BalanceDelta delta = swapRouter.swap(
+            canonicalKey,
+            SwapParams({
+                zeroForOne: false, amountSpecified: -1 ether, sqrtPriceLimitX96: TickMath.getSqrtPriceAtTick(1)
+            }),
+            PoolSwapTest.TestSettings({takeClaims: false, settleUsingBurn: false}),
+            ZERO_BYTES
+        );
+
+        uint256 actualInput = uint256(-int256(delta.amount1()));
+        uint256 fee = address(collector).balance - collectorBefore;
+        uint256 netNative = uint256(uint128(delta.amount0()));
+        uint256 grossNative = netNative + fee;
+
+        assertGt(actualInput, 0);
+        assertLt(actualInput, 1 ether);
+        assertEq(fee, grossNative * hook.projectFeeBps() / 10_000);
+        assertEq(address(hook).balance, 0);
+    }
+
+    function test_forcedNativeBalanceIsNeverUsedForFeesOrSwaps() public {
+        uint256 forcedBalance = 7 ether;
+        vm.deal(address(hook), forcedBalance);
+
+        swapNativeInput(canonicalKey, true, -1 ether, ZERO_BYTES, 1 ether);
+        swap(canonicalKey, false, -1 ether, ZERO_BYTES);
+
+        assertEq(address(hook).balance, forcedBalance);
+        assertGt(collector.totalProjectFeesReceived(), 0);
     }
 }

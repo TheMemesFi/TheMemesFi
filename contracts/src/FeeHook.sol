@@ -48,6 +48,7 @@ contract FeeHook is BaseHook {
     event GuardianRenounced(address indexed formerGuardian);
 
     error ZeroAddress();
+    error InvalidPoolManager();
     error InvalidMetfCurrency();
     error NonCanonicalPool();
     error OnlyInitializer();
@@ -63,6 +64,9 @@ contract FeeHook is BaseHook {
         address initializer_,
         address guardian_
     ) BaseHook(manager_) {
+        if (address(manager_) == address(0) || address(manager_).code.length == 0) {
+            revert InvalidPoolManager();
+        }
         address metf = Currency.unwrap(metfCurrency_);
         if (metf == address(0) || metf.code.length == 0) revert InvalidMetfCurrency();
         if (address(feeCollector_) == address(0) || address(feeCollector_).code.length == 0) revert ZeroAddress();
