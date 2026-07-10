@@ -1,0 +1,433 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:metf:schema:phase0-deployment-receipt-v1",
+  "title": "mETF Phase-0 deployment receipt",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "receiptType", "schemaVersion", "deploymentStatus", "chainId", "networkName",
+    "gitCommit", "sourceManifest", "compiler", "blockContext", "deploymentFactory", "deploymentIntent",
+    "contracts", "libraries", "tokens", "routes", "routeInfrastructure", "routeCandidate", "routeHash", "seedConfigHash", "seedPolicy", "requiredFounderNotional", "genesisPolicy", "systemCommitment", "hookSalt", "deploymentCount", "deploymentDigest", "graphHash", "canonicalPoolKey", "infrastructure",
+    "roles", "transactions", "buildAttestation", "quoteService", "explorerBaseUrl"
+  ],
+  "oneOf": [
+    {
+      "properties": {
+        "deploymentStatus": {"const": "dry-run"},
+        "blockContext": {"properties": {"kind": {"const": "simulation"}}},
+        "transactions": {
+          "items": {
+            "properties": {
+              "txHash": {"const": "0x0000000000000000000000000000000000000000000000000000000000000000"},
+              "blockNumber": {"const": 0},
+              "blockHash": {"const": "0x0000000000000000000000000000000000000000000000000000000000000000"}
+            }
+          }
+        }
+      },
+      "not": {"required": ["finalizationEvidence"]}
+    },
+    {
+      "required": ["finalizationEvidence"],
+      "properties": {
+        "deploymentStatus": {"const": "local-rehearsal"},
+        "blockContext": {"properties": {"kind": {"const": "finalization"}}},
+        "finalizationEvidence": {"properties": {"trustStatus": {"const": "local-anvil-rehearsal"}}},
+        "transactions": {
+          "items": {
+            "properties": {
+              "txHash": {"$ref": "#/$defs/nonZeroBytes32"},
+              "blockNumber": {"type": "integer", "minimum": 1},
+              "blockHash": {"$ref": "#/$defs/nonZeroBytes32"}
+            }
+          }
+        }
+      }
+    },
+    {
+      "required": ["finalizationEvidence"],
+      "properties": {
+        "deploymentStatus": {"const": "untrusted-rpc-archive"},
+        "blockContext": {"properties": {"kind": {"const": "finalization"}}},
+        "finalizationEvidence": {"properties": {"trustStatus": {"const": "untrusted-remote-rpc"}}},
+        "transactions": {
+          "items": {
+            "properties": {
+              "txHash": {"$ref": "#/$defs/nonZeroBytes32"},
+              "blockNumber": {"type": "integer", "minimum": 1},
+              "blockHash": {"$ref": "#/$defs/nonZeroBytes32"}
+            }
+          }
+        }
+      }
+    }
+  ],
+  "properties": {
+    "receiptType": {"const": "metf.phase0.deployment"},
+    "schemaVersion": {"const": 1},
+    "deploymentStatus": {"enum": ["dry-run", "local-rehearsal", "untrusted-rpc-archive"]},
+    "chainId": {"enum": [4663, 46630]},
+    "networkName": {"type": "string", "minLength": 1},
+    "gitCommit": {"$ref": "#/$defs/commit"},
+    "sourceManifest": {
+      "type": "object", "additionalProperties": false,
+      "required": ["gitCommit", "contractsTree", "dependenciesLockSha256", "foundryTomlSha256", "bytecodeManifestSha256", "routeCandidateSha256"],
+      "properties": {
+        "gitCommit": {"$ref": "#/$defs/commit"},
+        "contractsTree": {"$ref": "#/$defs/commit"},
+        "dependenciesLockSha256": {"$ref": "#/$defs/sha256"},
+        "foundryTomlSha256": {"$ref": "#/$defs/sha256"},
+        "bytecodeManifestSha256": {"$ref": "#/$defs/sha256"},
+        "routeCandidateSha256": {"$ref": "#/$defs/sha256"}
+      }
+    },
+    "compiler": {
+      "type": "object", "additionalProperties": false,
+      "required": ["version", "evmVersion", "optimizer", "viaIR"],
+      "properties": {
+        "version": {"const": "0.8.26"},
+        "evmVersion": {"const": "cancun"},
+        "optimizer": {
+          "type": "object", "additionalProperties": false,
+          "required": ["enabled", "runs"],
+          "properties": {"enabled": {"const": true}, "runs": {"const": 200}}
+        },
+        "viaIR": {"const": false}
+      }
+    },
+    "blockContext": {
+      "type": "object", "additionalProperties": false,
+      "required": ["kind", "number", "hash", "timestamp"],
+      "properties": {
+        "kind": {"enum": ["simulation", "finalization"]},
+        "number": {"type": "integer", "minimum": 0},
+        "hash": {"$ref": "#/$defs/bytes32"},
+        "timestamp": {"type": "integer", "minimum": 1}
+      }
+    },
+    "deploymentFactory": {"$ref": "#/$defs/binding"},
+    "deploymentIntent": {
+      "type": "object", "additionalProperties": false,
+      "required": ["signer", "nonce", "predictedFactory", "factoryInitCodeHash"],
+      "properties": {
+        "signer": {"$ref": "#/$defs/address"}, "nonce": {"type": "integer", "minimum": 0},
+        "predictedFactory": {"$ref": "#/$defs/address"},
+        "factoryInitCodeHash": {"$ref": "#/$defs/nonZeroBytes32"}
+      }
+    },
+    "contracts": {
+      "type": "object", "additionalProperties": false,
+      "required": ["metf", "basketVault", "zapRouter", "feeCollector", "feeHook", "genesisEscrow", "liquiditySeedEscrow", "liquidityLock"],
+      "properties": {
+        "metf": {"$ref": "#/$defs/binding"}, "basketVault": {"$ref": "#/$defs/binding"},
+        "zapRouter": {"$ref": "#/$defs/binding"}, "feeCollector": {"$ref": "#/$defs/binding"},
+        "feeHook": {"$ref": "#/$defs/binding"}, "genesisEscrow": {"$ref": "#/$defs/binding"},
+        "liquiditySeedEscrow": {"$ref": "#/$defs/binding"}, "liquidityLock": {"$ref": "#/$defs/binding"}
+      }
+    },
+    "libraries": {
+      "type": "object", "additionalProperties": false,
+      "required": ["genesisSystemValidation", "genesisVerification", "liquiditySeedValidation"],
+      "properties": {
+        "genesisSystemValidation": {"$ref": "#/$defs/binding"},
+        "genesisVerification": {"$ref": "#/$defs/binding"},
+        "liquiditySeedValidation": {"$ref": "#/$defs/binding"}
+      }
+    },
+    "tokens": {
+      "type": "array", "minItems": 5, "maxItems": 5,
+      "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["index", "symbol", "address", "decimals", "totalSupply", "tokenCodehash"],
+        "properties": {
+          "index": {"type": "integer", "minimum": 0, "maximum": 4},
+          "symbol": {"enum": ["CASHCAT", "DIH", "ARROW", "MARIAN", "4663"]},
+          "address": {"$ref": "#/$defs/address"},
+          "decimals": {"type": "integer", "minimum": 0, "maximum": 36},
+          "totalSupply": {"type": "integer", "minimum": 1},
+          "tokenCodehash": {"$ref": "#/$defs/nonZeroBytes32"}
+        }
+      }
+    },
+    "routes": {
+      "type": "array", "minItems": 5, "maxItems": 5,
+      "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["index", "token", "venue", "router", "factory", "pool", "fee", "poolCodehash"],
+        "properties": {
+          "index": {"type": "integer", "minimum": 0, "maximum": 4},
+          "token": {"$ref": "#/$defs/address"}, "venue": {"enum": ["v2", "v3"]},
+          "router": {"$ref": "#/$defs/address"}, "factory": {"$ref": "#/$defs/address"},
+          "pool": {"$ref": "#/$defs/address"}, "fee": {"type": "integer", "minimum": 0, "maximum": 999999},
+          "poolCodehash": {"$ref": "#/$defs/nonZeroBytes32"}
+        }
+      }
+    },
+    "routeInfrastructure": {
+      "type": "object", "additionalProperties": false,
+      "required": ["weth", "v2Router", "v2Factory", "v3Router", "v3Factory"],
+      "properties": {
+        "weth": {"$ref": "#/$defs/binding"}, "v2Router": {"$ref": "#/$defs/binding"},
+        "v2Factory": {"$ref": "#/$defs/binding"}, "v3Router": {"$ref": "#/$defs/binding"},
+        "v3Factory": {"$ref": "#/$defs/binding"}
+      }
+    },
+    "routeCandidate": {
+      "type": "object", "additionalProperties": false,
+      "required": ["manifestType", "manifestSha256", "snapshotBlock", "snapshotBlockHash", "stateView"],
+      "properties": {
+        "manifestType": {"enum": ["metf.phase0.predeployment-route-candidate", "metf.phase0.synthetic-testnet-route-candidate"]},
+        "manifestSha256": {"$ref": "#/$defs/nonZeroBytes32"},
+        "snapshotBlock": {"type": "integer", "minimum": 1},
+        "snapshotBlockHash": {"$ref": "#/$defs/nonZeroBytes32"},
+        "stateView": {"$ref": "#/$defs/binding"}
+      }
+    },
+    "routeHash": {"$ref": "#/$defs/nonZeroBytes32"},
+    "seedConfigHash": {"$ref": "#/$defs/nonZeroBytes32"},
+    "seedPolicy": {
+      "type": "object", "additionalProperties": false,
+      "required": ["basketEth", "lpNativeBudget"],
+      "properties": {
+        "basketEth": {"type": "integer", "minimum": 1},
+        "lpNativeBudget": {"type": "integer", "minimum": 1}
+      }
+    },
+    "requiredFounderNotional": {"type": "integer", "minimum": 2},
+    "genesisPolicy": {
+      "type": "object", "additionalProperties": false,
+      "required": ["minExecutableTranche", "minRaise", "maxRaise", "perWalletCap"],
+      "properties": {
+        "minExecutableTranche": {"type": "integer", "minimum": 1},
+        "minRaise": {"type": "integer", "minimum": 1},
+        "maxRaise": {"type": "integer", "minimum": 1},
+        "perWalletCap": {"type": "integer", "minimum": 1}
+      }
+    },
+    "systemCommitment": {"$ref": "#/$defs/nonZeroBytes32"},
+    "hookSalt": {"$ref": "#/$defs/nonZeroBytes32"},
+    "deploymentCount": {"const": 10},
+    "deploymentDigest": {"$ref": "#/$defs/nonZeroBytes32"},
+    "graphHash": {"$ref": "#/$defs/nonZeroBytes32"},
+    "canonicalPoolKey": {
+      "type": "object", "additionalProperties": false,
+      "required": ["currency0", "currency1", "fee", "tickSpacing", "hooks", "poolId"],
+      "properties": {
+        "currency0": {"const": "0x0000000000000000000000000000000000000000"},
+        "currency1": {"$ref": "#/$defs/address"}, "fee": {"const": 3000},
+        "tickSpacing": {"const": 60}, "hooks": {"$ref": "#/$defs/address"},
+        "poolId": {"$ref": "#/$defs/nonZeroBytes32"}
+      }
+    },
+    "infrastructure": {
+      "type": "object", "additionalProperties": false,
+      "required": ["poolManager", "positionManager", "universalRouter", "quoter", "permit2"],
+      "properties": {
+        "poolManager": {"$ref": "#/$defs/binding"}, "positionManager": {"$ref": "#/$defs/binding"},
+        "universalRouter": {"$ref": "#/$defs/binding"}, "quoter": {"$ref": "#/$defs/binding"},
+        "permit2": {"$ref": "#/$defs/binding"}
+      }
+    },
+    "roles": {
+      "type": "object", "additionalProperties": false,
+      "required": ["guardian", "feeRecipient", "opener", "keeper", "capacitySigner", "founder"],
+      "properties": {
+        "guardian": {"$ref": "#/$defs/address"}, "feeRecipient": {"$ref": "#/$defs/address"},
+        "opener": {"$ref": "#/$defs/address"}, "keeper": {"$ref": "#/$defs/address"},
+        "capacitySigner": {"$ref": "#/$defs/address"}, "founder": {"$ref": "#/$defs/address"}
+      }
+    },
+    "transactions": {
+      "type": "array", "minItems": 24, "maxItems": 24,
+      "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["sequence", "action", "method", "txHash", "blockNumber", "blockHash"],
+        "properties": {
+          "sequence": {"type": "integer", "minimum": 1, "maximum": 24},
+          "action": {"type": "string", "minLength": 1},
+          "method": {"enum": ["EOA_CREATE", "deployCreate", "deployCreate2", "execute", "seal"]},
+          "txHash": {"$ref": "#/$defs/bytes32"},
+          "blockNumber": {"type": "integer", "minimum": 0},
+          "blockHash": {"$ref": "#/$defs/bytes32"}
+        }
+      }
+    },
+    "finalizationEvidence": {"$ref": "#/$defs/finalizationEvidence"},
+    "buildAttestation": {
+      "type": "object", "additionalProperties": false,
+      "required": ["format", "status", "contracts", "compilerInputSha256", "compilerOutputSha256", "compilerIdentity", "compilerSettings", "sourceBinding", "bytecodeManifestSha256"],
+      "properties": {
+        "format": {"const": "metf.solc-standard-json-replay-v1"},
+        "status": {"enum": ["reconstructed-preview", "reconstructed-final"]},
+        "compilerInputSha256": {"$ref": "#/$defs/sha256"},
+        "compilerOutputSha256": {"$ref": "#/$defs/sha256"},
+        "bytecodeManifestSha256": {"$ref": "#/$defs/sha256"},
+        "compilerIdentity": {"const": "0.8.26+commit.8a97fa7a"},
+        "compilerSettings": {
+          "type": "object", "additionalProperties": false,
+          "required": ["evmVersion", "optimizer", "viaIR", "metadata"],
+          "properties": {
+            "evmVersion": {"const": "cancun"},
+            "optimizer": {
+              "type": "object", "additionalProperties": false,
+              "required": ["enabled", "runs"],
+              "properties": {"enabled": {"const": true}, "runs": {"const": 200}}
+            },
+            "viaIR": {"const": false},
+            "metadata": {
+              "type": "object", "additionalProperties": false,
+              "required": ["appendCBOR", "bytecodeHash", "useLiteralContent"],
+              "properties": {
+                "appendCBOR": {"const": true},
+                "bytecodeHash": {"const": "ipfs"},
+                "useLiteralContent": {"const": false}
+              }
+            }
+          }
+        },
+        "sourceBinding": {"$ref": "#/$defs/sourceBinding"},
+        "contracts": {
+          "type": "object", "additionalProperties": false,
+          "required": ["deploymentFactory", "genesisSystemValidation", "genesisVerification", "liquiditySeedValidation", "metf", "basketVault", "zapRouter", "feeCollector", "feeHook", "genesisEscrow", "liquiditySeedEscrow", "liquidityLock"],
+          "properties": {
+            "deploymentFactory": {"$ref": "#/$defs/attestedArtifact"},
+            "genesisSystemValidation": {"$ref": "#/$defs/attestedArtifact"},
+            "genesisVerification": {"$ref": "#/$defs/attestedArtifact"},
+            "liquiditySeedValidation": {"$ref": "#/$defs/attestedArtifact"},
+            "metf": {"$ref": "#/$defs/attestedArtifact"}, "basketVault": {"$ref": "#/$defs/attestedArtifact"},
+            "zapRouter": {"$ref": "#/$defs/attestedArtifact"}, "feeCollector": {"$ref": "#/$defs/attestedArtifact"},
+            "feeHook": {"$ref": "#/$defs/attestedArtifact"}, "genesisEscrow": {"$ref": "#/$defs/attestedArtifact"},
+            "liquiditySeedEscrow": {"$ref": "#/$defs/attestedArtifact"}, "liquidityLock": {"$ref": "#/$defs/attestedArtifact"}
+          }
+        }
+      }
+    },
+    "quoteService": {
+      "type": "object", "additionalProperties": false, "required": ["status", "endpoint", "serviceVersion", "evidenceSha256"],
+      "properties": {
+        "status": {"const": "pending-task18"},
+        "endpoint": {"const": ""},
+        "serviceVersion": {"const": ""},
+        "evidenceSha256": {"const": ""}
+      }
+    },
+    "explorerBaseUrl": {"type": "string", "pattern": "^https://"}
+  },
+  "$defs": {
+    "address": {"type": "string", "pattern": "^0x[0-9a-fA-F]{40}$"},
+    "bytes32": {"type": "string", "pattern": "^0x[0-9a-fA-F]{64}$"},
+    "nonZeroBytes32": {"type": "string", "pattern": "^(?!0x0{64}$)0x[0-9a-fA-F]{64}$"},
+    "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "commit": {"type": "string", "pattern": "^[0-9a-f]{40}$"},
+    "rpcRecord": {
+      "type": "object", "additionalProperties": false,
+      "required": ["sequence", "method", "params", "requestJson", "requestSha256", "responseJson", "responseSha256"],
+      "properties": {
+        "sequence": {"type": "integer", "minimum": 1},
+        "method": {"enum": ["eth_chainId", "eth_getTransactionByHash", "eth_getTransactionReceipt", "eth_getBlockByHash", "eth_getCode"]},
+        "params": {"type": "array"},
+        "requestJson": {"type": "string", "minLength": 2},
+        "requestSha256": {"$ref": "#/$defs/sha256"},
+        "responseJson": {"type": "string", "minLength": 2},
+        "responseSha256": {"$ref": "#/$defs/sha256"}
+      }
+    },
+    "finalizationEvidence": {
+      "type": "object", "additionalProperties": false,
+      "required": ["archiveType", "schemaVersion", "chainId", "trustStatus", "rpcUrl", "capturedAtUtc", "verificationBlockHash", "transactionHashes", "records", "archiveSha256"],
+      "properties": {
+        "archiveType": {"const": "metf.rpc-finalization-archive"},
+        "schemaVersion": {"const": 1},
+        "chainId": {"enum": [4663, 46630]},
+        "trustStatus": {"enum": ["local-anvil-rehearsal", "untrusted-remote-rpc"]},
+        "rpcUrl": {"type": "string", "minLength": 1},
+        "capturedAtUtc": {"type": "string", "minLength": 20},
+        "verificationBlockHash": {"$ref": "#/$defs/nonZeroBytes32"},
+        "transactionHashes": {
+          "type": "array", "minItems": 24, "maxItems": 24,
+          "items": {"$ref": "#/$defs/nonZeroBytes32"}
+        },
+        "records": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/rpcRecord"}},
+        "archiveSha256": {"$ref": "#/$defs/sha256"}
+      }
+    },
+    "binding": {
+      "type": "object", "additionalProperties": false,
+      "required": ["address", "codehash", "deploymentTx", "explorerUrl", "sourceVerificationStatus"],
+      "properties": {
+        "address": {"$ref": "#/$defs/address"}, "codehash": {"$ref": "#/$defs/nonZeroBytes32"},
+        "deploymentTx": {"$ref": "#/$defs/bytes32"},
+        "explorerUrl": {"type": "string", "pattern": "^https://"},
+        "sourceVerificationStatus": {"const": "pending-task18"}
+      }
+    },
+    "linkPatch": {
+      "type": "object", "additionalProperties": false,
+      "required": ["library", "start", "length", "address"],
+      "properties": {
+        "library": {"type": "string", "minLength": 1},
+        "start": {"type": "integer", "minimum": 0}, "length": {"const": 20},
+        "address": {"$ref": "#/$defs/address"}
+      }
+    },
+    "immutablePatch": {
+      "type": "object", "additionalProperties": false,
+      "required": ["astId", "start", "length", "value"],
+      "properties": {
+        "astId": {"type": "integer", "minimum": 0},
+        "start": {"type": "integer", "minimum": 0}, "length": {"type": "integer", "minimum": 1},
+        "value": {"type": "string", "pattern": "^0x(?:[0-9a-fA-F]{2})+$"}
+      }
+    },
+    "librarySelfPatch": {
+      "type": "object", "additionalProperties": false,
+      "required": ["start", "length", "address"],
+      "properties": {
+        "start": {"const": 1}, "length": {"const": 20},
+        "address": {"$ref": "#/$defs/address"}
+      }
+    },
+    "sourceBinding": {
+      "type": "object", "additionalProperties": false,
+      "required": ["inputSourcesSha256", "projectSourcesSha256", "dependencySourcesSha256", "dependenciesLockSha256", "foundryTomlSha256", "dependencyCommits"],
+      "properties": {
+        "inputSourcesSha256": {"$ref": "#/$defs/sha256"},
+        "projectSourcesSha256": {"$ref": "#/$defs/sha256"},
+        "dependencySourcesSha256": {"$ref": "#/$defs/sha256"},
+        "dependenciesLockSha256": {"$ref": "#/$defs/sha256"},
+        "foundryTomlSha256": {"$ref": "#/$defs/sha256"},
+        "dependencyCommits": {"type": "object"}
+      }
+    },
+    "attestedArtifact": {
+      "type": "object", "additionalProperties": false,
+      "required": [
+        "sourcePath", "contractName", "constructorArgs", "creationCodeKeccak256", "initCodeHash",
+        "runtimeCodehash", "runtimeBytecode", "links", "deployment", "creationLinkReferences",
+        "runtimeLinkReferences", "librarySelfReferences", "immutableReferences", "creationCodeLength", "runtimeCodeLength"
+      ],
+      "properties": {
+        "sourcePath": {"type": "string", "pattern": "^(src|script)/"}, "contractName": {"type": "string", "minLength": 1},
+        "constructorArgs": {"type": "string", "pattern": "^0x(?:[0-9a-fA-F]{2})*$"},
+        "creationCodeKeccak256": {"$ref": "#/$defs/nonZeroBytes32"}, "initCodeHash": {"$ref": "#/$defs/nonZeroBytes32"},
+        "runtimeCodehash": {"$ref": "#/$defs/nonZeroBytes32"},
+        "runtimeBytecode": {"type": "string", "pattern": "^0x(?:[0-9a-fA-F]{2})+$"},
+        "links": {"type": "object"},
+        "deployment": {
+          "type": "object", "additionalProperties": false,
+          "required": ["kind", "salt", "nonce"],
+          "properties": {
+            "kind": {"enum": ["EOA_CREATE", "CREATE", "CREATE2", "CREATE_FROM_SEED"]},
+            "salt": {"$ref": "#/$defs/bytes32"},
+            "nonce": {"type": "integer", "minimum": 0}
+          }
+        },
+        "creationLinkReferences": {"type": "array", "items": {"$ref": "#/$defs/linkPatch"}},
+        "runtimeLinkReferences": {"type": "array", "items": {"$ref": "#/$defs/linkPatch"}},
+        "librarySelfReferences": {"type": "array", "items": {"$ref": "#/$defs/librarySelfPatch"}},
+        "immutableReferences": {"type": "array", "items": {"$ref": "#/$defs/immutablePatch"}},
+        "creationCodeLength": {"type": "integer", "minimum": 1}, "runtimeCodeLength": {"type": "integer", "minimum": 1}
+      }
+    }
+  }
+}

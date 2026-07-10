@@ -6,6 +6,7 @@ solc = "0.8.26"
 optimizer = true
 optimizer_runs = 200
 evm_version = "cancun"
+via_ir = true
 
 # Task 4 compiles the real Vault only through explicit relative imports. The
 # pre-plan Zap/Genesis/Hook sources remain outside these roots until their ABI
@@ -55,6 +56,43 @@ via_ir = true
 src = "test/fork"
 test = "test/fork"
 script = "test/fork"
+
+# Task 10 intentionally excludes retired pre-plan scripts/tests while compiling the
+# exact production graph and its focused deterministic-deployment integration test.
+[profile.task10_deployment]
+src = "script"
+test = "test/integration"
+script = "script"
+out = "out-task10-deployment"
+cache_path = "cache-task10-deployment"
+skip = ["CapacitySimulation.s.sol", "CapacitySimulation.t.sol"]
+via_ir = true
+fs_permissions = [
+  { access = "read", path = "../" },
+  { access = "read-write", path = "../deployments" }
+]
+
+# The orchestration script itself needs IR because of its large receipt encoder, but
+# every deployed product/library byte is loaded from this separate standard-pipeline build.
+[profile.task10_runtime]
+src = "src"
+test = "src"
+script = "src"
+out = "out-task10-runtime"
+via_ir = false
+
+# Task 13 executes only its capacity script and focused integration graph.  Its
+# artifacts remain isolated from the Task-10 runtime/deployment build products.
+[profile.task13_capacity]
+src = "test/integration"
+test = "test/integration"
+script = "script"
+out = "out-task13"
+cache_path = "cache-task13"
+via_ir = true
+fs_permissions = [
+  { access = "read", path = "../" }
+]
 
 [rpc_endpoints]
 robinhood_testnet = "https://rpc.testnet.chain.robinhood.com"

@@ -1,7 +1,16 @@
 # Foundry
 /contracts/out/
+/contracts/out-task10-runtime/
+/contracts/out-task10-deployment/
+/contracts/out-task13/
 /contracts/cache/
+/contracts/cache-task10-deployment/
+/contracts/cache-task13/
 /contracts/broadcast/
+/deployments/.tmp/
+# Python runtime artifacts
+__pycache__/
+*.py[cod]
 # Node / Frontend
 node_modules/
 .next/

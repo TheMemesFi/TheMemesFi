@@ -1,0 +1,164 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:metf:schema:local-anvil-deployment-execution-v1",
+  "title": "mETF local Anvil deployment execution",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "artifactType", "schemaVersion", "trustStatus", "chainId", "forkOrigin", "forkBlock",
+    "rpcUrl", "deploymentReceiptSha256", "bytecodeManifestSha256", "deploymentSigner",
+    "startNonce", "finalNonce", "transactions", "setupRecords", "rpcRecords", "postDeployment",
+    "lifecycleContinuation"
+  ],
+  "properties": {
+    "artifactType": {"const": "metf.phase0.local-anvil-deployment-execution"},
+    "schemaVersion": {"const": 1},
+    "trustStatus": {"const": "local-anvil-rehearsal"},
+    "chainId": {"enum": [4663, 46630]},
+    "forkOrigin": {
+      "enum": [
+        "https://rpc.mainnet.chain.robinhood.com",
+        "https://rpc.testnet.chain.robinhood.com"
+      ]
+    },
+    "forkBlock": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["number", "hash"],
+      "properties": {
+        "number": {"type": "integer", "minimum": 1},
+        "hash": {"$ref": "#/$defs/bytes32"}
+      }
+    },
+    "rpcUrl": {"type": "string", "pattern": "^http://127\\.0\\.0\\.1:[1-9][0-9]{0,4}$"},
+    "deploymentReceiptSha256": {"$ref": "#/$defs/sha256"},
+    "bytecodeManifestSha256": {"$ref": "#/$defs/sha256"},
+    "deploymentSigner": {"$ref": "#/$defs/address"},
+    "startNonce": {"type": "integer", "minimum": 0},
+    "finalNonce": {"type": "integer", "minimum": 24},
+    "transactions": {
+      "type": "array",
+      "minItems": 24,
+      "maxItems": 24,
+      "items": {"$ref": "#/$defs/transaction"}
+    },
+    "setupRecords": {
+      "type": "array",
+      "minItems": 2,
+      "maxItems": 2,
+      "items": {"$ref": "#/$defs/setupRecord"}
+    },
+    "rpcRecords": {
+      "type": "array",
+      "minItems": 145,
+      "maxItems": 145,
+      "items": {"$ref": "#/$defs/rpcRecord"}
+    },
+    "postDeployment": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["blockNumber", "blockHash", "signerNonce"],
+      "properties": {
+        "blockNumber": {"type": "integer", "minimum": 1},
+        "blockHash": {"$ref": "#/$defs/bytes32"},
+        "signerNonce": {"type": "integer", "minimum": 24}
+      }
+    },
+    "lifecycleContinuation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["status", "roles"],
+      "properties": {
+        "status": {"const": "live-context-ready"},
+        "roles": {"$ref": "#/$defs/roles"}
+      }
+    }
+  },
+  "$defs": {
+    "address": {"type": "string", "pattern": "^0x[0-9a-fA-F]{40}$"},
+    "bytes32": {"type": "string", "pattern": "^0x[0-9a-fA-F]{64}$"},
+    "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "hexQuantity": {"type": "string", "pattern": "^0x(0|[1-9a-f][0-9a-f]*)$"},
+    "transaction": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "sequence", "action", "from", "data", "value", "nonce", "contractCreation",
+        "estimatedGas", "txHash", "receipt"
+      ],
+      "properties": {
+        "sequence": {"type": "integer", "minimum": 1, "maximum": 24},
+        "action": {"type": "string", "minLength": 1},
+        "from": {"$ref": "#/$defs/address"},
+        "to": {"$ref": "#/$defs/address"},
+        "data": {"type": "string", "pattern": "^0x[0-9a-f]+$"},
+        "value": {"const": "0x0"},
+        "nonce": {"$ref": "#/$defs/hexQuantity"},
+        "contractCreation": {"type": "boolean"},
+        "estimatedGas": {"$ref": "#/$defs/hexQuantity"},
+        "txHash": {"$ref": "#/$defs/bytes32"},
+        "receipt": {"type": "object"}
+      },
+      "allOf": [
+        {
+          "if": {"properties": {"contractCreation": {"const": true}}},
+          "then": {"not": {"required": ["to"]}},
+          "else": {"required": ["to"]}
+        }
+      ]
+    },
+    "rpcRecord": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "sequence", "method", "params", "requestJson", "requestSha256",
+        "responseJson", "responseSha256"
+      ],
+      "properties": {
+        "sequence": {"type": "integer", "minimum": 1, "maximum": 145},
+        "method": {
+          "enum": [
+            "eth_chainId", "eth_estimateGas", "eth_sendTransaction",
+            "eth_getTransactionReceipt", "eth_getRawTransactionByHash",
+            "eth_getTransactionByHash", "eth_getBlockByHash"
+          ]
+        },
+        "params": {"type": "array"},
+        "requestJson": {"type": "string", "minLength": 2},
+        "requestSha256": {"$ref": "#/$defs/sha256"},
+        "responseJson": {"type": "string", "minLength": 2},
+        "responseSha256": {"$ref": "#/$defs/sha256"}
+      }
+    },
+    "setupRecord": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "sequence", "method", "params", "requestJson", "requestSha256",
+        "responseJson", "responseSha256"
+      ],
+      "properties": {
+        "sequence": {"type": "integer", "minimum": 1, "maximum": 2},
+        "method": {"enum": ["anvil_impersonateAccount", "anvil_setBalance"]},
+        "params": {"type": "array"},
+        "requestJson": {"type": "string", "minLength": 2},
+        "requestSha256": {"$ref": "#/$defs/sha256"},
+        "responseJson": {"type": "string", "minLength": 2},
+        "responseSha256": {"$ref": "#/$defs/sha256"}
+      }
+    },
+    "roles": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["guardian", "feeRecipient", "opener", "keeper", "capacitySigner", "founder"],
+      "properties": {
+        "guardian": {"$ref": "#/$defs/address"},
+        "feeRecipient": {"$ref": "#/$defs/address"},
+        "opener": {"$ref": "#/$defs/address"},
+        "keeper": {"$ref": "#/$defs/address"},
+        "capacitySigner": {"$ref": "#/$defs/address"},
+        "founder": {"$ref": "#/$defs/address"}
+      }
+    }
+  }
+}
