@@ -30,14 +30,14 @@
 
 Pitch: *„Keine Ahnung, welches Meme explodiert? Musst du auch nicht. Kauf einfach alle."*
 Prinzip: supersimpel vorne, komplex hinten.
-⚠️ **Ehrlichkeits-Korrektur (Review):** „Automatisch rotierender Korb der heißesten Memes" darf erst ab Phase 1 beworben werden — Phase 0 ist ein **kuratierter Startkorb ohne Rotation**. Launch-Copy: *„Der Startkorb. Die automatische Rotation schaltet sich zu, sobald der Meme-Markt der Chain groß genug ist."*
+⚠️ **Ehrlichkeits-Korrektur (Review):** Phase 0 ist ein **kuratierter, technisch unveränderlicher Startkorb ohne Rotation**. Eine spätere Rotation wäre ein separates Phase-1-System mit freiwilliger Migration; sie kann in den Phase-0-Contracts niemals „eingeschaltet" werden und wird im Launch nicht versprochen.
 
 ---
 
 ## 2. Kernmechanik (korrigierte Fassung)
 
 ### Kaufen (Beispiel 100 €)
-Käufer zahlt 100 € in ETH → Zap-Router kauft in einer Transaktion alle Korb-Coins (ein v4-Unlock) → Coins in den Vault → Vault mintet mETF **im Wert dessen, was nach Kosten wirklich ankommt** (nicht „exakt 100 €" — Slippage + Fees werden vorher als EINE Zahl angezeigt; typisch wenige Promille bis Prozent je nach Pool-Tiefe und Größe).
+Käufer zahlt 100 € in ETH → der offizielle Zap-Router führt fünf vorab quotierte, festgeschriebene v2-/v3-Routen atomar aus → Coins in den Vault → Vault mintet mETF **im Verhältnis dessen, was nach Kosten wirklich ankommt**. Die fünf ETH-Splits stammen aus dem aktuellen proportionalen Quote; `minOut` ist nur die Slippage-Grenze. Die 1-%-Projektgebühr und alle externen Kosten werden vorher getrennt und als Gesamtkosten gezeigt.
 
 ### Garderoben-Marke
 mETF = Anteilsschein am Vault. Zwei Türen raus: (1) auf Uniswap verkaufen, (2) einlösen gegen die echten Coins (Router verkauft sie optional direkt zu ETH).
@@ -55,13 +55,13 @@ Kommt aus den Pools der Korb-Coins. Regel (Einheiten-Fix): **Dollar-Bestand des 
 1. **Meme-Markt steigt** (Hauptmotor, Beta).
 2. Zuflüsse pumpen die Korb-Coins — **aber: transienter Mark-to-Market-Effekt, der bei Abflüssen symmetrisch zurückdreht**; kein dauerhafter Wertmotor und durch unsere eigenen Kaufgrößen-Caps gedämpft. Nicht als „Motor" bewerben.
 3. **Rotation** (erst ab Phase 1): hält Gewinner, wirft Verlierer.
-4. **Fee-Akkretion:** Gebühren erhöhen Coins-pro-Token. Größenordnung: einstellige % p. a. — **nie gegen 80-%-Drawdowns verrechnen oder als Schutz verkaufen.**
+4. **Keine Fee-Akkretion in Phase 0:** Projektgebühren gehen an den unveränderlichen Fee-Empfänger und erhöhen weder Vault-Coins pro mETF noch LP-Tiefe. Rendite kommt ausschließlich aus dem driftenden Korb; Gebühren sind Kosten, kein Schutzmechanismus.
 
 ### 100x-These (korrigiert)
-„mETF macht 100x, wenn die Chain-Memes 100x machen" gilt **nur für den chain-nativen Anteil des Korbs.** Gebridgte Majors (PEPE/SHIB) folgen ihren globalen Märkten, nicht der Chain. Phase-0-Korb mit z. B. 25 % nativ → Chain-100x ergibt grob ~26x für den Index. Ehrliche Formulierung: *„Der native Anteil trägt die Robinhood-Chain-Wette; die Majors bringen Substanz und globale Meme-Beta."* Phase 1 erhöht den nativen Anteil, sobald Kandidaten die Gates bestehen.
+Der gesamte bestätigte Phase-0-Korb ist Robinhood-Chain-nativ. „100x" bleibt trotzdem keine Produktprognose: Der Korb folgt den fünf einzelnen Coins mit driftenden Wertgewichten, Gebühren und realer Exit-Slippage. Korrekte Formulierung: *„mETF bündelt die native Meme-Beta der fünf festen Start-Coins; jeder Coin kann trotzdem auf null fallen."*
 
 ### Ehrlichkeits-Regeln (erweitert)
-- „100 % hinterlegt" = Aussage über **Issuer-Risiko** („wir können nicht an dein Geld") — und selbst das steht unter Smart-Contract-Risiko-Vorbehalt (Audit ≠ Unfehlbarkeit; Bunni wurde trotz 2 Audits gehackt). Nie mit Marktrisiko vermischen. *„Achterbahn mit Sicherheitsgurt — kein Sparkonto."*
+- „On-chain proportional einlösbar" beschreibt die programmierte Vault-Mechanik, keine Wert- oder Ausführungsgarantie. Das System startet ausdrücklich **ohne externes Audit**; Smart-Contract-, Token-, Sequencer-, Liquiditäts- und Marktrisiko bleiben sichtbar. Nie mit Marktrisiko vermischen. *„Achterbahn mit Sicherheitsgurt — kein Sparkonto."*
 - Diversifikations-Claim nur als **Rug-Diversifikation**.
 - Alle Kosten als eine Zahl; Kaufgrößen-Caps solange Pools dünn.
 
@@ -71,11 +71,11 @@ Kommt aus den Pools der Korb-Coins. Regel (Einheiten-Fix): **Dollar-Bestand des 
 
 - **Kein gewählter Startpreis** — Preis = NAV ab Start. Stückpreis-Kosmetik frei (z. B. 0,001 $/mETF).
 - **Genesis-Fenster (72 h) mit Fixes:**
-  - Einzahlungen in einen **auditierten Escrow-Contract** (im v1-Audit-Scope!) mit: Rückzieh-Recht bis Schluss, Abbruch-/Refund-Pfad bei Unterzeichnung, hartem Cap passend zur Pool-Tiefen-Rechnung (s. §2).
+  - Einzahlungen in einen **öffentlichen, source-verifizierten, aber extern unauditierten Escrow-Contract** mit internen adversarialen/invarianten Gates, Rückzieh-Recht bis Schluss, Abbruch-/Refund-Pfad bei Unterzeichnung und hartem Cap passend zur Pool-Tiefen-Rechnung (s. §2).
   - **Ausführung NICHT als ein Block-Zap** (Selbst-Aufblähung des Start-NAV + Front-Running!), sondern **TWAP-gestückelt über Stunden mit randomisierten Tranchen**. Start-NAV wird zu **Ausführungspreisen** gemarkt, nie zu Post-Trade-Spots. „Start-Market-Cap = eingesammeltes ETH minus Ausführungskosten" — ehrlich ausweisen.
   - „Alle zum selben Kurs" gilt für den (kosteninklusiven) Durchschnittskurs der Ausführung.
-- Sniper-Schutz am mETF/ETH-Pool: Block-basierte Decay-Tax (Chain: ~100-ms-Blöcke).
-- Kosten: Gas Cents, kleiner Seed-Pool, **ABER (Review):** die Phase-0-Majors-Pools (PEPE/SHIB auf 4663) existieren noch nicht — **die müssen wir selbst seeden**, das ist ein echter Kapitalposten (Größenordnung: das Mehrfache des Ziel-Vault-Anteils je Coin) und die frühere Aussage „kostet fast nichts" gilt nur für die Contracts, nicht fürs Liquiditäts-Bootstrapping. Alternativen: kleiner starten (Vault-Cap), CASHCAT-lastiger starten, oder Partnerschaft mit SHIB/TURBO-Teams (CCIP-Lane + deren Community seedet).
+- Der kanonische mETF/native-ETH-Pool akzeptiert nur Exact-Input, verwendet 0,30 % statische LP-Fee und startet mit 1 % Hook-Projektgebühr. Keine Sniper-/Decay-Tax; der Guardian kann die Projektgebühr ausschließlich irreversibel senken, bis auf 0 %.
+- Founder-Kapital wird ausschließlich für den proportionalen Seed-Mint, die native ETH-Seite der Full-Range-v4-Position und Gas benötigt. Die konkrete Mindesthöhe folgt aus dem frischen Kapazitäts-Receipt; Vault-Backing und Pool-ETH werden niemals doppelt gezählt.
 
 ---
 
@@ -87,14 +87,14 @@ Kommt aus den Pools der Korb-Coins. Regel (Einheiten-Fix): **Dollar-Bestand des 
 - Uniswap v2/v3/v4 + UniswapX live; **v4 PoolManager `0x8366a39cc670b4001a1121b8f6a443a643e40951`** (on-chain verifiziert). Chainlink CCIP + Data Streams live. Lighter: KEINE Meme-Perps.
 - ⚠️ Chain ≠ Robinhood-Broker-App. Zugang: Robinhood Wallet (Onramp „Connect" effektiv US) oder externe Wallets. Kein direkter CEX-Withdrawal.
 - ⏰ Gas-Sponsoring (Robinhood Wallet) endet ~29.09.2026.
-- **Ungetestet (vor Bau verifizieren):** kanonische Bridge für beliebige ERC-20 ($50-Test mit PEPE); Robinhood Connect als Ziel-Chain-Onramp für dApps.
+- **Noch live zu verifizieren:** Robinhood Connect als Ziel-Chain-Onramp für dApps. Basket-Assets werden in Phase 0 nicht gebridgt.
 
 ### Contracts v1 (Review-Anpassungen fett)
 1. **mETF Token** — ERC-20, Mint/Burn nur Vault.
 2. **BasketVault** — In-Kind-Mint/Redeem; Virtual Shares + tote Start-Shares; balanceOf-Delta-Messung; Quarantäne = **nur Kauf-Freeze** (kein Auto-Verkauf); try/catch-Redeem **mit pro Coin anteilsbasierter Claim-Unit-Registry für übersprungene Coins**. Es gibt keine nominal reservierten Senior-Claims: Ein fehlgeschlagenes Leg wandelt die verbrannten mETF-Units 1:1 in Claim-Units dieses Coins um; Claim-Auszahlung und spätere Mints verwenden denselben per-Coin Nenner. Claim-Units sind in frei wählbaren Teilmengen einlösbar, damit permanente Anti-Whale-/Max-Transfer-Limits eines fremden Coins keinen großen Anspruch dauerhaft sperren.
-3. **ZapRouter** — Toleranzband, globales minSharesOut, Kosten als eine Zahl, Größen-Caps.
-4. **FeeHook v1 — OHNE NAV-Logik (Review-Fix):** Block-Sniper-Decay + fester Fee-Sink (Fees akkumulieren als ETH-Reserve im Vault; Verwendung = spätere, klar kommunizierte Entscheidung). Der NAV-abhängige Fee-Schalter (Buyback unter NAV / Korbkauf über NAV) braucht On-Chain-NAV → **v2 nach Audit** (konsistent mit unserer eigenen Bunni-Warnung). Circuit Breaker ab Tag 1.
-5. **GenesisEscrow** — neu im Scope (s. §3), Teil des Audits.
+3. **ZapRouter** — fünf einmalig domain-/codehash-gebundene v2/v3-Routen; explizite proportionale ETH-Splits; exakt eine 1-%-Gebühr; fünfteilige Balance-Integritätschecks; isolierte Zap-Out-Legs; direkte Coin-Rückgabe oder anteilige, teilbare Inventory-Units mit `minNet`. Keine Adminroute und kein Sweep fremder Bestände.
+4. **FeeHook v1 — OHNE NAV-Logik:** nur kanonischer native-ETH/mETF-Key, 0,30 % statische LP-Fee, Exact-Input-only und 1 % ETH-seitige Projektgebühr direkt an den FeeCollector. Keine Sniper-, Decay-, Buyback- oder Basket-Logik. Circuit Breaker kann die Gebühr nur irreversibel senken.
+5. **GenesisEscrow** — geschlossene State Machine mit Refund/Recovery, TWAP-/Capacity-Receipts und ohne Custody-Ausweg; vollständiger interner Security-Scope.
 - Templates: v4-template (HookMiner), OpenZeppelin uniswap-hooks, reserve-index-dtf als Referenz.
 
 ---
@@ -114,17 +114,16 @@ Clustering = billigster Angriffspunkt (30×-Kosten-Claim ZURÜCKGEZOGEN); Geduld
 
 ---
 
-## 6. Multi-Chain (unverändert, verifiziert 09.07.)
+## 6. Multi-Chain (nicht Teil von Phase 0)
 
-Wormhole/deBridge: NICHT auf 4663. Live: kanonische Bridge, LayerZero/Stargate, CCIP, Relay/Across/LiFi. Wrapped-Solana-Memes auf EVM tot (BONK ETH: ~$132k).
-**v1:** Chain-nativ + Ethereum-native Memes via kanonischer Bridge; SHIB/TURBO-CCIP-Lane pitchen. **v2:** nur kanonische Burn-and-Mint (CCT/OFT); BONK-Team pitchen. **v3:** CCIP-Schwester-Vaults (Sleeve ≤ 30–40 % NAV). **Niemals:** Doppel-Wraps, custodial Index-Token, Perps.
+Phase 0 verwendet ausschließlich die fünf festgeschriebenen Robinhood-Chain-Token und keine Bridge-Abhängigkeit. Bridge-, Schwester-Vault- oder andere Multi-Chain-Modelle wären getrennte spätere Produkte mit freiwilliger Migration. **Niemals:** stille Asset-Migration, Doppel-Wraps, custodial Index-Token oder Perps im Phase-0-Vault.
 
 ---
 
 ## 7. Recht (Schweiz) — mit Review-Verschärfung
 
 - Basis wie gehabt: FINMA/KAG statt BaFin/MiCA; „ETF"-Bezeichnungsrisiko (Art. 12/149 KAG, Busse bis 500k; unbewilligte Kollektivanlage Art. 148 bis 3 Jahre); ETP-Praxis der Schweizer Anbieter; Playbook: juristische Person (Zug), **FINMA-Unterstellungsanfrage vor Mainnet** (Median 25 Tage, niedrig vierstellig), Disclaimer, kein deutschsprachiges EU-Marketing, US-Geofence, keine Cash-Ausschüttungen, kein Management-Fee.
-- **⚠️ Review-Fund (kritisch): Unsere „KEINE Verwaltung"-These kollidiert mit Phase-0-Features.** NAV-abhängiger Fee-Schalter, Buyback&Burn, Quarantäne-Ermessen = genau die aktiven Eingriffe, die ein Regulator „Verwaltung" nennt. Konsequenz umgesetzt: v1-FeeHook ohne NAV-Logik, Fees als passive Reserve, Quarantäne = Freeze only, Wind-down nur bei harten, vorab codierten Security-Breaches. **Explizite Anwaltsfrage formulieren:** „Fester Korb, 1:1 Redeem, Fees akkumulieren passiv, Freeze-only-Quarantäne — Kollektivanlage ja/nein?"
+- **⚠️ Review-Fund (kritisch): Unsere „KEINE Verwaltung"-These kollidiert mit Phase-0-Features.** NAV-abhängiger Fee-Schalter, Buyback&Burn und freie Quarantäne-Entnahmen wären aktive Eingriffe. Konsequenz umgesetzt: v1-Hook ohne NAV-Logik, Gebühren vollständig an den unveränderlichen Empfänger, Quarantäne = Mint-Freeze only, kein Asset-Wechsel. **Explizite Anwaltsfrage:** „Fester unveränderlicher Korb, proportionaler In-kind-Redeem, feste Transaktionsgebühr an einen externen Empfänger und Freeze-only-Quarantäne — Kollektivanlage ja/nein?"
 - **Review-Fund: Funnel-Widerspruch.** Robinhood Connect ist effektiv US — aber US wird geo-fenced; deutschsprachige Site kollidiert mit EU-Regel. Auflösung: Primär-Funnel = wallet-agnostisches LI.FI-Widget („ETH von jeder Chain") + Karten-Onramp für Nicht-US/Nicht-EU; Website englisch, CH-Version klar CH-gerichtet; Connect-Integration erst nach geklärter US-Frage.
 - **Review-Fund: Backtest-Werbung.** Jeder veröffentlichte Backtest = **„simulierte, hypothetische Performance"-Label**, Methodik vorab registrieren (Commit-Hash), Veröffentlichung unabhängig vom Ergebnis — sonst Performance-Werbung + Survivorship-Optik.
 
@@ -134,28 +133,28 @@ Generischer „erster Meme-ETF"-Claim tot (MEMEETF seit 2023, METF-Leiche auf So
 
 ## 9. Website & Produkt (korrigiert)
 
-- Above the fold: Headline ehrlich zur Phase (*„Die Top-Memecoins der Robinhood Chain. Ein Token."*), **Live-Split-Demo**, Korb-Leiste, **statt „Deckungs-Batterie >100 %" (inkohärent — Deckung ist definitorisch 100 %): „Coins pro Token seit Start: +0,37 %"-Zähler** + On-Chain-Verify-Link, ein Kauf-Button, Ehrlichkeitszeile (Volatilität + Smart-Contract-Risiko + Sequencer/Bridge-Hinweis — fehlte bisher!).
+- Above the fold: Headline ehrlich zur Phase (*„Fünf feste Memecoins der Robinhood Chain. Ein Token."*), **Live-Split-Demo**, Korb-Leiste, gemessene aktuelle Coin-Mengen pro mETF ohne positiven Performance-Claim, On-Chain-Verify-Link, ein Kauf-Button und Ehrlichkeitszeile zu Volatilität, extern unauditiertem Smart-Contract-Code, fremden Tokens, Liquidität und Sequencer-Risiko.
 - „Sunday Cut"-Content erst ab Phase 1 (vorher gibt es keine Rotation zu senden); Phase 0: wöchentlicher „Vault-Report" (Bestände, Zähler, Beweislinks).
 - Funnel gemäß §7-Auflösung. Backtest gemäß §7-Regeln; **zusätzlich (Review): der Backtest muss AUCH den Phase-0-Startkorb testen, nicht nur die Rotation** — sonst testen wir ein Produkt, das wir nicht ausliefern.
 
 ## 10. Offene Entscheidungen (aktualisiert)
 
-1. Name final (inkl. Anwalt).
+1. Rechtliche Freigabe des bestätigten Namens **Meme ETF (mETF)** in der Schweiz.
 2. Verein/GmbH.
-3. **Phase-0-Korb final unter neuen Constraints:** Wie viele Coins, wer seedet Majors-Pools, DOGE raus?
-4. Genesis-Parameter (Cap gegen Pool-Tiefen gerechnet, Escrow-Regeln).
-5. Audit-Budget (jetzt inkl. GenesisEscrow).
+3. Launch-Day-Gates und unveränderliche Adressen für den bestätigten Fünferkorb CASHCAT, DIH, ARROW, MARIAN und 4663.
+4. Genesis-Parameter und Founder-Seedbudget aus frischem Kapazitäts-Receipt.
+5. Externe Auditierung ist auf Founder-Wunsch nicht eingeplant; deshalb sind Testnet, Invariants, adversariale Tests, öffentliche Source-Verifikation und klarer Unaudited-Hinweis harte Launch-Gates.
 6. **US-Frage:** Connect-Funnel vs. Geofence.
 
 ## 11. Nächste Schritte
 
-1. Foundry-Setup; Token + Vault (Claim-Registry!) + ZapRouter → Testnet 46630.
-2. FeeHook v1 (ohne NAV-Logik) + Circuit Breaker; GenesisEscrow.
-3. $50-Bridge-Test PEPE; Pool-Tiefen-Rechnung für Genesis-Cap.
+1. Token, Vault und ZapRouter sind implementiert; Task-5-Gate: 53 fokussierte Tests plus 10.000 Fee-Fuzz-Cases, ZapRouter 22.246 Bytes Runtime.
+2. FeeHook v1 inklusive echtem CREATE2-`0x20cc`-Deploy-Gate ist implementiert: 22/22 fokussierte Tests, echter PoolManager und 5.331 Bytes Runtime. Als Nächstes Capacity/TWAP und GenesisEscrow; der vollständige Gesamtbuild folgt nach Migration aller Legacy-Consumer.
+3. Launch-Day-Token-/Pool-Gates und stateful Pool-Tiefen-Rechnung für Genesis-Cap und Founder-Seedbudget.
 4. Backtest (Startkorb UND Rotation; vorregistriert).
 5. Website-MVP (Live-Split, Zähler, ehrliche Risiko-Zeile).
 6. FINMA-Voranfrage (präzisierte Frage aus §7), Entity, Handles.
-7. Audit → Genesis → Mainnet vor ~29.09.2026.
+7. Interne Security-Gates → frisches vollständiges Robinhood-Testnet → öffentliche Unaudited-Kennzeichnung → Founder-signierter Mainnet-Launch ohne künstliches Wunschdatum.
 
 ## 12. Schlüssel-Links
 
@@ -167,4 +166,4 @@ Wie v1.0 (Chain-Docs, v4-Deployments, Templates, Prism-Repo, FINMA/ESMA-Guidelin
 
 **Kritisch, korrigiert:** (1) „Nie unter Korbwert" → Band-Formulierung + Ausnahmefälle + Claim-Registry; (2) Genesis-Block-Zap bläht Start-NAV + front-runnbar → TWAP-Ausführung, Marking zu Ausführungspreisen, Escrow; (3) TWAL-Regel Einheitenfehler + fehlender Genesis-Gegen-Check → Absolut-Cap + Pool-Tiefen-Rechnung; (4) Marketing verspricht Rotation, Phase 0 hat keine → Phasen-ehrliche Copy; (5) „Jederzeit einlösbar/kein dritter Fall" vs. Quarantäne/try-catch → Semantik definiert; (6) Rechtsthese „keine Verwaltung" vs. Fee-Schalter/Buybacks → v1 ohne NAV-Logik, Freeze-only, präzisierte Anwaltsfrage.
 **Major, korrigiert:** (7) „Deckung >100 %" inkohärent → Akkretions-Zähler; (8) 100x-These nur für nativen Anteil; (9) Phase-0-Korb verletzt eigene Liquiditätsregel → Seeding/kleinerer Korb, DOGE-Doppelwrap raus; (10) „Oracle-frei" vs. NAV-FeeHook in v1 → NAV-Logik nach v2; (11) Connect-Funnel vs. US-Geofence → Funnel neu; (12) Backtest testet falsches Produkt / Werbe-Label fehlt → beides gefixt.
-**Minor, korrigiert:** (13) „exakt 100 €" vs. Kostenregel; (14) Genesis-Verwahrung ungeregelt → Escrow im Audit-Scope. Dazu: Preis-Motor 2 als transient markiert; Smart-Contract-Risiko-Vorbehalt ergänzt.
+**Minor, korrigiert:** (13) „exakt 100 €" vs. Kostenregel; (14) Genesis-Verwahrung ungeregelt → Escrow im vollständigen internen Security-Scope. Dazu: Preis-Motor 2 als transient markiert; Smart-Contract-Risiko-Vorbehalt ergänzt.

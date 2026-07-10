@@ -306,25 +306,26 @@ test: prove vault behavior against hostile tokens
 **Interfaces:**
 - Produces: setRoute(uint8 index,Route calldata route)
 - Produces: finalizeRoutes(bytes32 expectedRouteHash)
-- Produces: zapIn(uint256[5] minTokenOut,uint256 minShares,address receiver)
+- Produces: zapIn(uint256[5] ethSplits,uint256[5] minTokenOut,uint256 minShares,address receiver)
 - Produces: zapOut(uint256 shares,uint256[5] minEthPerLeg,uint256 minTotalEth,address receiver)
 - Produces: executeGenesisBasket(uint256[5] minTokenOut) payable
-- Produces: seedMint(uint256[5] minTokenOut,uint256 minShares,address receiver) payable
-- Produces: claimFailedLeg(address token,address receiver)
+- Produces: seedMint(uint256[5] ethSplits,uint256[5] minTokenOut,uint256 minShares,address receiver) payable
+- Produces: claimFailedLeg(address token,uint256 units,address receiver,uint256 minNetAmount)
+- Produces: previewFailedLegClaim(address user,address token,uint256 units)
 
-- [ ] **Step 1: Write route finalization failures**
+- [x] **Step 1: Write route finalization failures**
 
-Exactly five configured routes, immutable v2/v3 router codehashes, WETH endpoint, pool existence and expected route hash are required. After finalizeRoutes every setter permanently reverts.
+Exactly five configured routes, immutable v2/v3 infrastructure and runtime codehashes, WETH endpoints, factory/pool reciprocity, enabled v3 fee tier, pool existence and the domain-bound expected route hash are required. After finalizeRoutes every setter permanently reverts and setup authority is erased.
 
-- [ ] **Step 2: Write fee and no-double-fee failures**
+- [x] **Step 2: Write fee and no-double-fee failures**
 
-Zap-in charges floor(msg.value * 100 / 10000) once before splitting. Zap-out charges the same formula once on aggregate ETH after underlying swaps. executeGenesisBasket accepts only Genesis and charges no second fee. seedMint accepts only LiquiditySeedEscrow and charges no project fee.
+Zap-in charges `mulDiv(msg.value,100,10000)` once and requires explicit splits summing to the net amount. Zap-out charges the same formula once on measured aggregate WETH after successful underlying swaps. executeGenesisBasket accepts only Genesis, forces exact fifths and charges no second fee. seedMint accepts only LiquiditySeedEscrow, forces both caller and share receiver to that escrow, and charges no project fee.
 
-- [ ] **Step 3: Implement fixed five-leg execution**
+- [x] **Step 3: Implement fixed five-leg execution**
 
-All acquired-token accounting uses receiver balance deltas. A normal Zap-in atomically reverts on a bad leg. Zap-out redeems to the router, isolates each failed sale, returns successful ETH net of one aggregate fee and books each unsold token to the initiating user.
+All acquired-token accounting uses five-token baseline and sibling-integrity checks. A normal Zap-in atomically reverts on a bad leg and returns only measured current-operation excess. Zap-out redeems to the router while Vault-deferred units belong directly to the initiator, isolates each failed sale, directly returns an exact untaxed failed leg when possible, returns successful ETH net of one aggregate fee and otherwise books pro-rata Inventory-Units with selected `minNet` claims. Forced token/WETH/ETH balances are never swept.
 
-- [ ] **Step 4: Run focused tests**
+- [x] **Step 4: Run focused tests**
 
 ~~~bash
 cd contracts
@@ -332,11 +333,13 @@ forge test --match-path 'test/unit/ZapRouter*.t.sol' -vv
 forge test --match-path 'test/adversarial/ZapRouter*.t.sol' -vv
 ~~~
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ~~~text
 feat: finalize single-fee zap routes
 ~~~
+
+Completed in `14e68e8`: 23 route tests, 14 fee/real-Vault tests, 16 adversarial tests and 10,000 fee-fuzz cases passed. Optimized ZapRouter runtime is 22,246 bytes, leaving 2,330 bytes below EIP-170.
 
 ### Task 6: Implement the canonical exact-input Uniswap v4 hook
 
@@ -353,23 +356,23 @@ feat: finalize single-fee zap routes
 - Produces: renounceGuardian()
 - Uses: beforeInitialize, beforeSwap and afterSwap only.
 
-- [ ] **Step 1: Make canonical-key and exact-output tests fail**
+- [x] **Step 1: Make canonical-key and exact-output tests fail**
 
 Use a real v4 PoolManager harness. Only currency pair native ETH/METF, fee 3000, tick spacing 60 and address(this) hook pass. Both exact-output directions and every other key revert.
 
-- [ ] **Step 2: Add fee-equation tests**
+- [x] **Step 2: Add fee-equation tests**
 
 For ETH to METF, charge floor(actual gross ETH input * bps / 10000). For METF to ETH, charge floor(actual gross ETH output * bps / 10000). Verify PoolManager deltas settle exactly: PoolManager takes native ETH directly to FeeCollector, then the Hook records that exact amount through the AccountOnly source mode, without ever holding ETH itself. Verify a pool swap never invokes Zap fees.
 
-- [ ] **Step 3: Implement minimal hook permissions**
+- [x] **Step 3: Implement minimal hook permissions**
 
 Return only the permission bits required by the tested beforeInitialize/beforeSwap/afterSwap path and return-delta accounting. Hard-code static LP fee and tick spacing checks; remove every dynamic-fee and sniper-decay branch.
 
-- [ ] **Step 4: Implement irreversible breaker**
+- [x] **Step 4: Implement irreversible breaker**
 
 Guardian may choose newBps only when newBps is lower than current bps. Zero is terminal. Renounce permanently disables the call.
 
-- [ ] **Step 5: Run integration and commit**
+- [x] **Step 5: Run integration and commit**
 
 ~~~bash
 cd contracts
@@ -383,6 +386,8 @@ Commit:
 ~~~text
 feat: charge canonical v4 eth-side project fee
 ~~~
+
+Completed in `25145f9` with deployment hardening in `5b4a642`: 9 canonical unit tests, 6 real-PoolManager integration tests, 6 adversarial callback/partial-fill/forced-ETH tests and one real CREATE2-mined `0x20cc` Hook deployment passed. Optimized FeeHook runtime is 5,331 bytes. The legacy dynamic-fee/sniper test was retired; Exact-Output remains explicitly unsupported in both directions.
 
 ### Task 7: Implement EIP-712 capacity receipts and pinned TWAP adapters
 
