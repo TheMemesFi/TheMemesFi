@@ -38,6 +38,65 @@ contract FeeCollectorTest is Test {
         new FeeCollector(recipient, address(0));
     }
 
+    function test_SourceIntrospectionReportsEmptyPreconfigurationState() public view {
+        assertFalse(collector.sourcesConfigured());
+        assertFalse(collector.sourcesFinalized());
+        assertEq(uint256(collector.sourceMode(zap)), uint256(FeeCollector.FeeSourceMode.None));
+        assertEq(uint256(collector.sourceMode(hook)), uint256(FeeCollector.FeeSourceMode.None));
+        assertEq(uint256(collector.sourceMode(genesis)), uint256(FeeCollector.FeeSourceMode.None));
+    }
+
+    function test_SourceIntrospectionReportsConfiguredModesBeforeFinalization() public {
+        vm.prank(setupAuthority);
+        collector.configureSources(zap, hook, genesis);
+
+        assertTrue(collector.sourcesConfigured());
+        assertFalse(collector.sourcesFinalized());
+        assertEq(uint256(collector.sourceMode(zap)), uint256(FeeCollector.FeeSourceMode.Payable));
+        assertEq(uint256(collector.sourceMode(hook)), uint256(FeeCollector.FeeSourceMode.AccountOnly));
+        assertEq(uint256(collector.sourceMode(genesis)), uint256(FeeCollector.FeeSourceMode.Payable));
+    }
+
+    function test_SourceIntrospectionPersistsExactModesAfterFinalization() public {
+        _configureAndFinalize(collector);
+
+        assertTrue(collector.sourcesConfigured());
+        assertTrue(collector.sourcesFinalized());
+        assertEq(uint256(collector.sourceMode(zap)), uint256(FeeCollector.FeeSourceMode.Payable));
+        assertEq(uint256(collector.sourceMode(hook)), uint256(FeeCollector.FeeSourceMode.AccountOnly));
+        assertEq(uint256(collector.sourceMode(genesis)), uint256(FeeCollector.FeeSourceMode.Payable));
+    }
+
+    function test_SourceModeReportsNoneForUnapprovedAddressBeforeAndAfterFinalization() public {
+        assertEq(uint256(collector.sourceMode(outsider)), uint256(FeeCollector.FeeSourceMode.None));
+
+        _configureAndFinalize(collector);
+
+        assertEq(uint256(collector.sourceMode(outsider)), uint256(FeeCollector.FeeSourceMode.None));
+    }
+
+    function test_SourceIntrospectionDoesNotMutateCollectorState() public {
+        vm.prank(setupAuthority);
+        collector.configureSources(zap, hook, genesis);
+
+        address authorityBefore = collector.setupAuthority();
+        uint256 totalBefore = collector.totalProjectFeesReceived();
+        uint256 unflushedBefore = collector.recordedUnflushedFees();
+        uint256 balanceBefore = address(collector).balance;
+
+        vm.record();
+        collector.sourceMode(zap);
+        collector.sourcesConfigured();
+        collector.sourcesFinalized();
+        (, bytes32[] memory writes) = vm.accesses(address(collector));
+
+        assertEq(writes.length, 0);
+        assertEq(collector.setupAuthority(), authorityBefore);
+        assertEq(collector.totalProjectFeesReceived(), totalBefore);
+        assertEq(collector.recordedUnflushedFees(), unflushedBefore);
+        assertEq(address(collector).balance, balanceBefore);
+    }
+
     function test_OnlySetupAuthorityCanConfigureSources() public {
         vm.prank(outsider);
         vm.expectRevert(FeeCollector.OnlySetupAuthority.selector);

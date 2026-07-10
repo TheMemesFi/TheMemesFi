@@ -42,6 +42,21 @@ contract FeeCollector {
         _;
     }
 
+    /// @notice Returns the immutable accounting mode assigned to `source` during setup.
+    function sourceMode(address source) external view returns (FeeSourceMode) {
+        return _sourceModes[source];
+    }
+
+    /// @notice Returns whether the one-time source set has been configured.
+    function sourcesConfigured() external view returns (bool) {
+        return _sourcesConfigured;
+    }
+
+    /// @notice Returns whether the configured source set is active and setup authority is erased.
+    function sourcesFinalized() external view returns (bool) {
+        return _sourcesFinalized;
+    }
+
     /// @notice Stores the only three fee sources. Zap and Genesis pay with the call;
     ///         the Hook accounts for native ETH already transferred by PoolManager.
     function configureSources(address zap_, address hook_, address genesis_) external onlySetupAuthority {
