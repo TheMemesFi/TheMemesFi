@@ -1,5 +1,10 @@
 # The Meme Index — how it works (simple version)
 
+> **OUTDATED DRAFT — DO NOT PUBLISH.** This file still contains rejected guarantees,
+> obsolete fee/audit claims and an old contract status. The release gate will replace it
+> with the receipt-backed Phase-0 explanation. Until then, `MASTERPLAN.md` and the
+> approved Phase-0 specification are authoritative.
+
 *One coin that holds all the top memecoins. Here's the whole tech in plain English.*
 
 ## The idea

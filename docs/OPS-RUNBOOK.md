@@ -1,5 +1,12 @@
 # Ops-Runbook — mETF Betrieb
 
+> **GESPERRTER ALTENTWURF:** Dieses Dokument beschreibt noch die verworfene
+> Multisig-/Owner-/Rotationsarchitektur und enthält nicht die finalen Contract-ABIs.
+> Keine darin gezeigte Transaktion ausführen. Es wird erst nach dem vollständigen
+> deterministischen Testnet-Deployment durch das receipt-gebundene Phase-0-Runbook
+> ersetzt. Verbindlich sind bis dahin ausschließlich `MASTERPLAN.md` und die freigegebene
+> Phase-0-Spezifikation.
+
 > Was nach dem Launch wöchentlich und im Notfall zu tun ist. Für den Founder / das Ops-Team.
 > Grundsatz: Das Protokoll läuft ohne Betreiber. Ops ist **Überwachung + Negativ-Eingriffe**,
 > nie Geldbewegung. Es gibt keine Funktion, die Nutzergeld entnimmt — auch nicht für uns.

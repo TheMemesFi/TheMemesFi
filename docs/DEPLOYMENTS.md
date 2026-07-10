@@ -1,6 +1,12 @@
 # Deployments
 
-## Robinhood Testnet (Chain-ID 46630) — 09.07.2026 ✅ LIVE
+> **Nicht release-gültig:** Die unten stehenden Adressen gehören zu einem historischen
+> Teil-Deployment vom 09.07.2026. Es enthält nicht das freigegebene Acht-Contract-System
+> und darf weder von Wallet, Scanner noch Launch-Runbook als aktuelle Konfiguration
+> verwendet werden. Gültig sind künftig ausschließlich schema-validierte Receipts unter
+> `deployments/<chainId>/` mit Codehash-, Rollen-, Routen- und Source-Verifikationsbelegen.
+
+## Historisches Robinhood-Testnet-Teil-Deployment (Chain-ID 46630) — 09.07.2026
 
 Explorer: https://explorer.testnet.chain.robinhood.com
 
@@ -19,5 +25,8 @@ totalSupply = 1 mETF (Bootstrap), Deployer-Wallet = Owner (nur Quarantäne/Pause
 
 Deploy-Wallet (NUR Testnet): `0xd47aF0111dc7e3ECAa1Ecdb30382E0b03CF57Dd9`
 
-Noch nicht deployed: ZapRouter (Testnet hat keine Uniswap-Meme-Pools), FeeHook (kommt mit
-eigenem v4-Pool), GenesisEscrow (kommt zum Launch). Mainnet: NUR nach Audit.
+Fehlend sind unter anderem die freigegebenen Versionen von ZapRouter, FeeHook,
+FeeCollector, GenesisEscrow, LiquiditySeedEscrow und LiquidityLock. Auch Token und Vault
+stammen aus einer überholten Architektur. Dieses Deployment ist daher nur historische
+Dokumentation. Es existiert derzeit kein freigegebener Mainnet- oder vollständiger
+Testnet-Release.

@@ -26,7 +26,7 @@
 
 ## 1. Das Konzept in einem Satz
 
-**Ein Coin, den man wie jeden Memecoin kauft — dahinter liegt ein echter Memecoin-Korb, vollständig hinterlegt, jederzeit gegen den Inhalt einlösbar.**
+**Ein handelbarer Anteil an einem festen Fünferkorb von Robinhood-Chain-Memecoins — on-chain proportional einlösbar, mit transparenten Ausnahme-, Claim- und Pausepfaden statt einer Wert- oder Ausführungsgarantie.**
 
 Pitch: *„Keine Ahnung, welches Meme explodiert? Musst du auch nicht. Kauf einfach alle."*
 Prinzip: supersimpel vorne, komplex hinten.

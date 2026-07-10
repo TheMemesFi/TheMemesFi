@@ -1,6 +1,6 @@
 # mETF — Memecoin-Index auf der Robinhood Chain
 
-**Ein Coin, den man wie jeden Memecoin kauft — dahinter ein echter, vollständig hinterlegter Korb der besten Memecoins der Robinhood Chain.**
+**Ein handelbarer Anteil an fünf festgeschriebenen Memecoins der Robinhood Chain — mit offen prüfbarem Vault, zwei Exitwegen und ausdrücklich ohne Preis- oder Ausführungsgarantie.**
 
 Dies ist der zentrale Projekt-Ordner. **Alles** zum Projekt liegt hier. Jedes KI-Tool (Claude Code, Codex, Cursor) findet den vollen Kontext automatisch über seine jeweilige Kontext-Datei — alle zeigen auf denselben Masterplan.
 
@@ -21,22 +21,22 @@ meme-etf/
 ├── .cursorrules       ← Kontext für Cursor
 ├── docs/              ← vertiefende Dokumente (Architektur, Recht, Glossar)
 ├── research/          ← Roh-Recherchen (7 Workflows, verifiziert, mit Quellen)
-├── contracts/         ← Solidity-Code (Foundry) — noch leer, kommt als Nächstes
-└── website/           ← Frontend — noch leer
+├── contracts/         ← Solidity-System und Foundry-Tests
+└── website/           ← Wallet-App und Browser-Tests
 ```
 
-## 🎯 Projekt-Status (Stand 09.07.2026)
+## 🎯 Projekt-Status (Stand 10.07.2026)
 
-- **Phase:** Planung abgeschlossen, Masterplan v1.1 (14 Fehler nach Review korrigiert).
-- **Nächster Schritt:** Foundry-Grundgerüst in `contracts/`, Deploy aufs Robinhood-Testnet (Chain-ID 46630).
-- **Zeitkritisch:** Robinhood-Gas-Gratis-Fenster endet ~29.09.2026 → Launch-Ziel davor.
+- **Phase:** Die freigegebene Phase-0-Architektur wird gegen interne Security-, Release- und Browser-Gates fertiggestellt.
+- **Deployment:** Das alte Teil-Deployment ist kein Release-Kandidat. Ein gültiges Deployment braucht alle acht Contracts und ein schema-validiertes Receipt.
+- **Grenze:** Kein Mainnet-Broadcast, kein echtes Kapital und keine Founder-Signatur durch Codex.
 - **Founder:** wohnt in der Schweiz → FINMA-Recht relevant (siehe Masterplan §7).
 
 ## ⚠️ Die drei Dinge, die jeder wissen muss, der hier arbeitet
 
-1. **Nicht „ETF" im offiziellen Namen** ohne Anwalts-OK — rechtlich heikel (Schweiz + EU). Details im Masterplan §7/§8.
+1. **„ETF" im Namen ist ein dokumentiertes Rechtsrisiko.** Vor Mainnet bleiben FINMA-Unterstellungsanfrage und juristische Prüfung offene Founder-Gates.
 2. **Phase 0 = fester Korb, keine Rotation.** Erst nicht mehr versprechen, als Phase 0 liefert.
-3. **Echtes Kundengeld → Audit vor Mainnet ist Pflicht.** Circuit Breaker + Virtual Shares + Escrow sind nicht optional.
+3. **Das System ist extern unauditiert.** Der Founder hat keinen externen Audit eingeplant; deshalb sind Testnet, adversariale Tests, Source-Verifikation und der dauerhafte `UNAUDITED`-Hinweis harte Gates.
 
 ## 🔗 Wichtigste technische Fakten
 
