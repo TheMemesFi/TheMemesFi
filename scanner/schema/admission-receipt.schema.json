@@ -1,0 +1,277 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://meme-etf.example/schema/admission-receipt.schema.json",
+  "title": "mETF fail-closed admission receipt",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "receiptType",
+    "schemaVersion",
+    "launchable",
+    "chainId",
+    "rpcUrl",
+    "snapshotBlock",
+    "snapshotBlockHash",
+    "snapshotTimestamp",
+    "confirmationBlock",
+    "confirmationBlockHash",
+    "generatedAtUtc",
+    "generatedAtUtcAuthoritative",
+    "gitCommit",
+    "gitClean",
+    "scannerVersion",
+    "toolchain",
+    "inputConfig",
+    "deploymentReceipt",
+    "deploymentSourceManifest",
+    "routeCandidateManifest",
+    "routeHash",
+    "system",
+    "rawEvidence",
+    "tokens",
+    "reproduceCommand"
+  ],
+  "properties": {
+    "receiptType": {"const": "metf.phase0.admission"},
+    "schemaVersion": {"const": 1},
+    "launchable": {"type": "boolean"},
+    "chainId": {"const": 4663},
+    "rpcUrl": {"type": "string", "pattern": "^https://"},
+    "snapshotBlock": {"type": "integer", "minimum": 1},
+    "snapshotBlockHash": {"$ref": "#/$defs/nonZeroBytes32"},
+    "snapshotTimestamp": {"type": "integer", "minimum": 1},
+    "confirmationBlock": {"type": "integer", "minimum": 2},
+    "confirmationBlockHash": {"$ref": "#/$defs/nonZeroBytes32"},
+    "generatedAtUtc": {"type": "string", "format": "date-time"},
+    "generatedAtUtcAuthoritative": {"const": false},
+    "gitCommit": {"$ref": "#/$defs/commit"},
+    "gitClean": {"const": true},
+    "scannerVersion": {"type": "string", "minLength": 1},
+    "toolchain": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["python", "implementation"],
+      "properties": {
+        "python": {"type": "string", "minLength": 1},
+        "implementation": {"type": "string", "minLength": 1}
+      }
+    },
+    "inputConfig": {"$ref": "#/$defs/artifact"},
+    "deploymentReceipt": {"$ref": "#/$defs/deploymentArtifact"},
+    "deploymentSourceManifest": {"$ref": "#/$defs/sourceManifest"},
+    "routeCandidateManifest": {"$ref": "#/$defs/artifact"},
+    "routeHash": {"$ref": "#/$defs/nonZeroBytes32"},
+    "system": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["contracts", "libraries", "infrastructure", "routeInfrastructure", "runtimeEvidenceSha256", "routeGraphEvidenceSha256"],
+      "properties": {
+        "contracts": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["metf", "basketVault", "zapRouter", "feeCollector", "feeHook", "genesisEscrow", "liquiditySeedEscrow", "liquidityLock"],
+          "properties": {
+            "metf": {"$ref": "#/$defs/contract"},
+            "basketVault": {"$ref": "#/$defs/contract"},
+            "zapRouter": {"$ref": "#/$defs/contract"},
+            "feeCollector": {"$ref": "#/$defs/contract"},
+            "feeHook": {"$ref": "#/$defs/contract"},
+            "genesisEscrow": {"$ref": "#/$defs/contract"},
+            "liquiditySeedEscrow": {"$ref": "#/$defs/contract"},
+            "liquidityLock": {"$ref": "#/$defs/contract"}
+          }
+        },
+        "libraries": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["genesisSystemValidation", "genesisVerification", "liquiditySeedValidation"],
+          "properties": {
+            "genesisSystemValidation": {"$ref": "#/$defs/contract"},
+            "genesisVerification": {"$ref": "#/$defs/contract"},
+            "liquiditySeedValidation": {"$ref": "#/$defs/contract"}
+          }
+        },
+        "infrastructure": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["poolManager", "positionManager", "universalRouter", "quoter", "permit2"],
+          "properties": {
+            "poolManager": {"$ref": "#/$defs/contract"},
+            "positionManager": {"$ref": "#/$defs/contract"},
+            "universalRouter": {"$ref": "#/$defs/contract"},
+            "quoter": {"$ref": "#/$defs/contract"},
+            "permit2": {"$ref": "#/$defs/contract"}
+          }
+        },
+        "routeInfrastructure": {"$ref": "#/$defs/routeInfrastructure"},
+        "runtimeEvidenceSha256": {
+          "type": "array",
+          "minItems": 42,
+          "maxItems": 42,
+          "uniqueItems": true,
+          "items": {"$ref": "#/$defs/sha256"}
+        },
+        "routeGraphEvidenceSha256": {
+          "type": "array",
+          "minItems": 21,
+          "maxItems": 21,
+          "uniqueItems": true,
+          "items": {"$ref": "#/$defs/sha256"}
+        }
+      }
+    },
+    "rawEvidence": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/rawEvidence"}},
+    "tokens": {
+      "type": "array",
+      "minItems": 5,
+      "maxItems": 5,
+      "prefixItems": [
+        {"allOf": [{"$ref": "#/$defs/token"}, {"properties": {"index": {"const": 0}, "symbol": {"const": "CASHCAT"}, "address": {"const": "0x020bfc650a365f8bb26819deaabf3e21291018b4"}}}]},
+        {"allOf": [{"$ref": "#/$defs/token"}, {"properties": {"index": {"const": 1}, "symbol": {"const": "DIH"}, "address": {"const": "0x17bb0c898254406b1ea2e8e99b0c263e26c9e4a4"}}}]},
+        {"allOf": [{"$ref": "#/$defs/token"}, {"properties": {"index": {"const": 2}, "symbol": {"const": "ARROW"}, "address": {"const": "0xf2915d1e3c1b0c769d0c756ec43f1c1f6c99cd03"}}}]},
+        {"allOf": [{"$ref": "#/$defs/token"}, {"properties": {"index": {"const": 3}, "symbol": {"const": "MARIAN"}, "address": {"const": "0x01637b14b7378b99de75a64d50656d98488d9a4d"}}}]},
+        {"allOf": [{"$ref": "#/$defs/token"}, {"properties": {"index": {"const": 4}, "symbol": {"const": "4663"}, "address": {"const": "0xd4052415613b34af236024b895574c467f65b6dd"}}}]}
+      ]
+    },
+    "reproduceCommand": {"type": "string", "minLength": 1}
+  },
+  "$defs": {
+    "address": {"type": "string", "pattern": "^0x[0-9a-f]{40}$"},
+    "nonZeroBytes32": {"type": "string", "pattern": "^(?!0x0{64}$)0x[0-9a-f]{64}$"},
+    "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "commit": {"type": "string", "pattern": "^[0-9a-f]{40}$"},
+    "artifact": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["file", "sha256"],
+      "properties": {"file": {"type": "string", "minLength": 1}, "sha256": {"$ref": "#/$defs/sha256"}}
+    },
+    "deploymentArtifact": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["file", "sha256", "gitCommit"],
+      "properties": {"file": {"type": "string", "minLength": 1}, "sha256": {"$ref": "#/$defs/sha256"}, "gitCommit": {"$ref": "#/$defs/commit"}}
+    },
+    "sourceManifest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["gitCommit", "contractsTree", "dependenciesLockSha256", "foundryTomlSha256"],
+      "properties": {
+        "gitCommit": {"$ref": "#/$defs/commit"},
+        "contractsTree": {"type": "string", "pattern": "^[0-9a-f]{40,64}$"},
+        "dependenciesLockSha256": {"$ref": "#/$defs/sha256"},
+        "foundryTomlSha256": {"$ref": "#/$defs/sha256"}
+      }
+    },
+    "contract": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["address", "codehash"],
+      "properties": {"address": {"$ref": "#/$defs/address"}, "codehash": {"$ref": "#/$defs/nonZeroBytes32"}}
+    },
+    "routeInfrastructure": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["weth", "v2", "v3"],
+      "properties": {
+        "weth": {"$ref": "#/$defs/contract"},
+        "v2": {"$ref": "#/$defs/venueInfrastructure"},
+        "v3": {"$ref": "#/$defs/venueInfrastructure"}
+      }
+    },
+    "venueInfrastructure": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["router", "factory"],
+      "properties": {
+        "router": {"$ref": "#/$defs/contract"},
+        "factory": {"$ref": "#/$defs/contract"}
+      }
+    },
+    "gate": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["status", "detail", "origin", "evidenceSha256"],
+      "properties": {
+        "status": {"enum": ["pass", "fail", "unknown"]},
+        "detail": {"type": "string", "minLength": 1},
+        "origin": {"enum": ["none", "authored", "fixture-nonlaunchable", "scanner-rpc", "scanner-collector"]},
+        "evidenceSha256": {"type": "array", "uniqueItems": true, "items": {"$ref": "#/$defs/sha256"}}
+      }
+    },
+    "rawEvidence": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["source", "file", "sha256", "method", "params", "blockNumber"],
+      "properties": {
+        "source": {"type": "string", "minLength": 1},
+        "file": {"type": "string", "minLength": 1},
+        "sha256": {"$ref": "#/$defs/sha256"},
+        "method": {"type": "string", "minLength": 1},
+        "params": {"type": "array"},
+        "blockNumber": {"type": ["integer", "null"], "minimum": 1}
+      }
+    },
+    "token": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["index", "symbol", "address", "decimals", "tokenCodehash", "venue", "pool", "poolCodehash", "fee", "router", "routerCodehash", "factory", "factoryCodehash", "admitted", "blockers", "gates"],
+      "properties": {
+        "index": {"type": "integer", "minimum": 0, "maximum": 4},
+        "symbol": {"type": "string"},
+        "address": {"$ref": "#/$defs/address"},
+        "decimals": {"type": "integer", "minimum": 0, "maximum": 36},
+        "tokenCodehash": {"$ref": "#/$defs/nonZeroBytes32"},
+        "venue": {"enum": ["v2", "v3"]},
+        "pool": {"$ref": "#/$defs/address"},
+        "poolCodehash": {"$ref": "#/$defs/nonZeroBytes32"},
+        "fee": {"type": "integer", "minimum": 0, "maximum": 16777215},
+        "router": {"$ref": "#/$defs/address"},
+        "routerCodehash": {"$ref": "#/$defs/nonZeroBytes32"},
+        "factory": {"$ref": "#/$defs/address"},
+        "factoryCodehash": {"$ref": "#/$defs/nonZeroBytes32"},
+        "admitted": {"type": "boolean"},
+        "blockers": {"type": "array", "uniqueItems": true, "items": {"enum": ["bytecode", "admin_code_freeze", "route_roundtrip", "lp_lock", "holder_concentration", "minimum_twal", "age", "trading_continuity"]}},
+        "gates": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["bytecode", "admin_code_freeze", "route_roundtrip", "lp_lock", "holder_concentration", "minimum_twal", "age", "trading_continuity"],
+          "properties": {
+            "bytecode": {"$ref": "#/$defs/observedBytecodeGate"},
+            "admin_code_freeze": {"$ref": "#/$defs/unimplementedGate"},
+            "route_roundtrip": {"$ref": "#/$defs/unimplementedGate"},
+            "lp_lock": {"$ref": "#/$defs/unimplementedGate"},
+            "holder_concentration": {"$ref": "#/$defs/unimplementedGate"},
+            "minimum_twal": {"$ref": "#/$defs/unimplementedGate"},
+            "age": {"$ref": "#/$defs/unimplementedGate"},
+            "trading_continuity": {"$ref": "#/$defs/unimplementedGate"}
+          }
+        }
+      }
+    },
+    "observedBytecodeGate": {
+      "allOf": [
+        {"$ref": "#/$defs/gate"},
+        {
+          "properties": {
+            "status": {"enum": ["fail", "unknown"]},
+            "origin": {"const": "scanner-rpc"},
+            "evidenceSha256": {"minItems": 1}
+          }
+        }
+      ]
+    },
+    "unimplementedGate": {
+      "allOf": [
+        {"$ref": "#/$defs/gate"},
+        {
+          "properties": {
+            "status": {"const": "unknown"},
+            "origin": {"const": "none"},
+            "evidenceSha256": {"maxItems": 0}
+          }
+        }
+      ]
+    }
+  }
+}

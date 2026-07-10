@@ -867,7 +867,10 @@ def render_markdown(run_ts: str, universe: dict[str, dict], survivors: list[dict
     top5 = native[:5]
     lines: list[str] = []
     a = lines.append
-    a(f"# mETF Coin-Scanner — Report {run_ts[:10]}")
+    a(f"# mETF Discovery-Report — {run_ts[:10]}")
+    a("")
+    a("> **NON-BINDING / NICHT LAUNCHFÄHIG:** Dieser `latest`-Report ist nur Discovery. "
+      "Ein Admission-Receipt entsteht ausschließlich über den expliziten `admission`-Befehl.")
     a("")
     a(f"Chain: Robinhood Chain (4663) · Lauf: {run_ts} · Universum: {len(universe)} Token "
       f"· Gates bestanden: {len(survivors)} · abgelehnt: {len(rejected)}")
@@ -960,11 +963,11 @@ def render_markdown(run_ts: str, universe: dict[str, dict], survivors: list[dict
 
 # ------------------------------------------------------------------------------ main
 
-def main() -> int:
+def legacy_main() -> int:
     run_dt = datetime.now(timezone.utc)
     run_ts = run_dt.strftime("%Y-%m-%dT%H:%M:%SZ")
     iso_date = run_dt.date().isoformat()
-    log(f"mETF scanner — {run_ts} — chain {CHAIN_ID}")
+    log(f"mETF NON-BINDING discovery — {run_ts} — chain {CHAIN_ID}")
 
     # Layer 1 — discovery
     universe: dict[str, dict] = {}
@@ -1016,6 +1019,9 @@ def main() -> int:
     # Output
     REPORTS_DIR.mkdir(parents=True, exist_ok=True)
     report = {
+        "report_type": "metf.discovery.non-binding",
+        "binding": False,
+        "launchable": False,
         "run_ts": run_ts,
         "chain_id": CHAIN_ID,
         "thresholds": {
@@ -1041,6 +1047,26 @@ def main() -> int:
     log(f"[Output] {md_path}")
     print(md)
     return 0
+
+
+def main(argv: Optional[list[str]] = None) -> int:
+    """Require an explicit launch admission or non-binding discovery command."""
+    args = list(sys.argv[1:] if argv is None else argv)
+    if args and args[0] == "admission":
+        try:
+            from scanner.metf.cli import main as admission_main
+        except ModuleNotFoundError:
+            # When this file is executed directly, its directory (not the repo
+            # root) is on sys.path, so the local namespace is simply ``metf``.
+            from metf.cli import main as admission_main
+        return admission_main(args[1:])
+    if args == ["discovery"]:
+        return legacy_main()
+    print(
+        "usage: python3 scanner/scan.py {admission --chain ... | discovery}",
+        file=sys.stderr,
+    )
+    return 2
 
 
 if __name__ == "__main__":

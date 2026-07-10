@@ -1,0 +1,78 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://meme-etf.example/schema/admission-input.schema.json",
+  "title": "mETF deployment-bound admission input",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "manifestType",
+    "chainId",
+    "rpcUrl",
+    "deploymentReceipt",
+    "routeCandidateManifest",
+    "policy"
+  ],
+  "properties": {
+    "schemaVersion": {"const": 1},
+    "manifestType": {"const": "metf.phase0.deployment-bound-admission-input"},
+    "chainId": {"enum": [4663, 46630]},
+    "rpcUrl": {"type": "string", "pattern": "^https://"},
+    "deploymentReceipt": {"$ref": "#/$defs/deploymentArtifact"},
+    "routeCandidateManifest": {"$ref": "#/$defs/artifact"},
+    "policy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "maximumRoundtripLossBps",
+        "maxHolderShareBps",
+        "minimumLockedUsdMicros",
+        "minimumTwalUsdMicros",
+        "minimumTwalObservationSeconds",
+        "maximumTwalSampleGapSeconds",
+        "minimumAgeSeconds",
+        "minimumContinuityDays",
+        "trustedLockerCodehashes"
+      ],
+      "properties": {
+        "maximumRoundtripLossBps": {"type": "integer", "minimum": 0, "maximum": 9999},
+        "maxHolderShareBps": {"type": "integer", "minimum": 1, "maximum": 10000},
+        "minimumLockedUsdMicros": {"type": "integer", "minimum": 1},
+        "minimumTwalUsdMicros": {"type": "integer", "minimum": 1},
+        "minimumTwalObservationSeconds": {"type": "integer", "minimum": 1},
+        "maximumTwalSampleGapSeconds": {"type": "integer", "minimum": 1},
+        "minimumAgeSeconds": {"type": "integer", "minimum": 1},
+        "minimumContinuityDays": {"type": "integer", "minimum": 1},
+        "trustedLockerCodehashes": {
+          "type": "array",
+          "items": {"$ref": "#/$defs/nonZeroBytes32"},
+          "uniqueItems": true
+        }
+      }
+    }
+  },
+  "$defs": {
+    "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "commit": {"type": "string", "pattern": "^[0-9a-f]{40}$"},
+    "nonZeroBytes32": {"type": "string", "pattern": "^(?!0x0{64}$)0x[0-9a-f]{64}$"},
+    "artifact": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["file", "sha256"],
+      "properties": {
+        "file": {"type": "string", "minLength": 1},
+        "sha256": {"$ref": "#/$defs/sha256"}
+      }
+    },
+    "deploymentArtifact": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["file", "sha256", "gitCommit"],
+      "properties": {
+        "file": {"type": "string", "minLength": 1},
+        "sha256": {"$ref": "#/$defs/sha256"},
+        "gitCommit": {"$ref": "#/$defs/commit"}
+      }
+    }
+  }
+}

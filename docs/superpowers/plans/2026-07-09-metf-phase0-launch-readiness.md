@@ -664,6 +664,8 @@ Commit:
 feat: emit fail-closed basket admission receipts
 ~~~
 
+Partial checkpoint 10 July 2026 (Task 12 remains open): the independently reviewed trust core passes 74/74 tests and content-addresses the Task-10/Task-11 deployment, route, codehash, role and Git-provenance graph. It deliberately emits `launchable=false`: a clean Source-A runtime rebuild, verified MPT/state-root proofs and the seven scanner-owned live collectors are not implemented yet and therefore remain `UNKNOWN`.
+
 ### Task 13: Build the capacity and Founder-budget engine
 
 **Files:**

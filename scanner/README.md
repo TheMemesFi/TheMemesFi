@@ -1,11 +1,19 @@
-# mETF Coin-Scanner
+# mETF Discovery- und Admission-Scanner
 
 Off-chain automation of the five-layer criteria catalog from [`MASTERPLAN.md`](../MASTERPLAN.md) §5
-("Etagen"). One file, no dependencies: macOS system `python3` (3.9+), stdlib only.
+("Etagen"). Python 3.9+, ausschließlich Standardbibliothek.
+
+> **Launch-Regel:** `discovery` ist immer unverbindlich. Nur `admission` erzeugt einen
+> Deployment-gebundenen Receipt. Aktuell bleiben sieben Collector-Gates bewusst
+> `UNKNOWN`: Admin/Code-Freeze, Roundtrip, LP-Lock, Holder-Konzentration, TWAL,
+> Token-Alter und Trading-Kontinuität. Zusätzlich bleibt auch `bytecode` `UNKNOWN`,
+> bis eine Task10-Build-Attestation durch einen unabhängigen Clean-Source-A-Rebuild
+> verifiziert werden kann. Daher ist aktuell kein Receipt `launchable`.
 
 ```
 scanner/
-├── scan.py                  # the scanner (layers 1-4, batch)
+├── scan.py                  # expliziter Dispatcher: admission oder discovery
+├── metf/                    # fail-closed Admission-Core + RPC-/Receipt-Belege
 ├── watch.py                 # Layer-5 watchdog (24/7 tripwire monitoring, detection-only)
 ├── reports/scan-<date>.json # full machine-readable result per run
 ├── reports/scan-<date>.md   # human report (TOP 5 + rejections per gate)
@@ -14,9 +22,17 @@ scanner/
 
 ## How to run
 
+Unverbindliche Discovery:
+
 ```bash
-cd scanner
-python3 scan.py
+python3 scanner/scan.py discovery
+```
+
+Deployment-gebundene Admission (erst nach Task10-Deployment-Receipt):
+
+```bash
+python3 scanner/scan.py admission --chain 4663 --block 12345678 \
+  --tokens config/admission-4663.json --out scanner/evidence/run-001
 ```
 
 - Takes ~3–5 minutes (deliberately slow: ≥ 1.25 s between API calls, ≥ 2.6 s against
@@ -26,9 +42,15 @@ python3 scan.py
 - Running twice on the same day overwrites that day's report (idempotent); every run
   appends a price snapshot to `state/price-history.json`.
 
-## What is BINDING, what is ADVISORY, what is TODO
+## Was ist bindend?
 
-### Binding (a token is only a candidate if ALL of these pass)
+Nur der explizite Admission-Pfad ist bindend. Er prüft content-addressed Task10-/Task11-
+Artefakte, Git-Provenance, blockgepinnte RPC-Antworten und berechnet Gate-Status aus den
+archivierten Rohbelegen neu. Ein fehlendes oder `UNKNOWN` Gate blockiert den Launch.
+
+Die folgenden Abschnitte beschreiben den älteren Discovery-Report und sind **nicht bindend**.
+
+### Legacy-Discovery-Filter (NON-BINDING)
 
 | Layer | Check | Threshold (launch-calibrated) | Source |
 |-------|-------|-------------------------------|--------|
@@ -79,7 +101,7 @@ the young chain (July 2026) and should be tightened as the chain matures.
   public yet); pool/locker holders are excluded heuristically (our pool list + Blockscout
   `is_contract`).
 
-### TODO (documented stubs in `scan.py`, binding once implemented)
+### TODO im Legacy-Discovery-Pfad
 
 1. **LP-NFT-lock** — verify the v3/v4 position NFT is held by a burn address or a
    bytecode-verified locker; needs a curated locker-contract registry for chain 4663
@@ -92,8 +114,9 @@ the young chain (July 2026) and should be tightened as the chain matures.
 
 Note: **momentum (Layer 3)**, **holder concentration (Layer 2)**, **Layer 5 tripwires**
 (`watch.py`), the **fork-based honeypot probe** (`contracts/test/HoneypotProbe.t.sol`) and a
-**partial nativeness check** are now IMPLEMENTED. The only check still blocked is LP-NFT-lock
-(needs a chain-4663 locker registry that does not exist yet).
+**partial nativeness check** exist in Discovery/Watchdog. Das bedeutet ausdrücklich nicht,
+dass der Launch-Admission-Pfad vollständig ist; dort fehlen die sieben oben genannten
+Scanner-eigenen Collector.
 
 ## Known limitations (honest notes)
 
@@ -110,7 +133,7 @@ Note: **momentum (Layer 3)**, **holder concentration (Layer 2)**, **Layer 5 trip
 
 ## Weekly ops (Phase 0)
 
-1. **Monday (or any fixed weekday): `python3 scan.py`**, commit `reports/` + `state/`.
+1. **Monday (or any fixed weekday): `python3 scanner/scan.py discovery`**, commit `reports/` + `state/`.
    Regular runs matter — they build the price history that unlocks momentum.
 2. Read the **"Abgleich mit aktuellem Phase-0-Korb"** section:
    - All 5 basket coins still passing all gates? If one fails (e.g. liquidity collapsed,
@@ -121,8 +144,8 @@ Note: **momentum (Layer 3)**, **holder concentration (Layer 2)**, **Layer 5 trip
 3. Check the **flag section** (OWNED contracts, missing socials) for anything new.
 4. Feed the numbers into the weekly "Vault-Report" (MASTERPLAN §9: holdings, counter,
    proof links).
-5. Before ANY basket decision: manually cover the TODO checks (honeypot sim, LP lock,
-   holder concentration) — the scanner explicitly does not decide these yet.
+5. Vor einem Launch muss ein Admission-Receipt alle Pflicht-Gates mit Scanner-eigenen,
+   reproduzierbaren Belegen bestehen. Manuelle oder selbst geschriebene PASS-Angaben zählen nicht.
 
 ## Result of the first real run (2026-07-09)
 
