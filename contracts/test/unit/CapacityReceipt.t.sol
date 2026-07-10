@@ -48,6 +48,7 @@ contract CapacityReceiptTest is Test {
     uint256 internal constant MIN_RAISE = 10 ether;
     uint256 internal constant MAX_RAISE = 100 ether;
     bytes32 internal constant ROUTES_HASH = keccak256("five-final-routes");
+    bytes32 internal constant SEED_CONFIG_HASH = keccak256("final-seed-config");
 
     CapacityReceiptHarness internal harness;
     address internal signer;
@@ -60,10 +61,10 @@ contract CapacityReceiptTest is Test {
         harness = new CapacityReceiptHarness();
     }
 
-    function test_hashCapacityReceiptMatchesExactNineFieldType() public view {
+    function test_hashCapacityReceiptMatchesExactTenFieldType() public view {
         CapacityReceipt.CapacityReceiptData memory data = _validData(17);
         bytes32 expectedTypehash = keccak256(
-            "CapacityReceiptData(uint256 chainId,address genesis,bytes32 routesHash,uint256 snapshotBlock,uint256 snapshotTimestamp,uint256 cap,uint256 founderNotional,uint256 expiresAt,uint256 nonce)"
+            "CapacityReceiptData(uint256 chainId,address genesis,bytes32 routesHash,bytes32 seedConfigHash,uint256 snapshotBlock,uint256 snapshotTimestamp,uint256 cap,uint256 founderNotional,uint256 expiresAt,uint256 nonce)"
         );
         bytes32 expected = keccak256(
             abi.encode(
@@ -71,6 +72,7 @@ contract CapacityReceiptTest is Test {
                 data.chainId,
                 data.genesis,
                 data.routesHash,
+                data.seedConfigHash,
                 data.snapshotBlock,
                 data.snapshotTimestamp,
                 data.cap,
@@ -96,6 +98,9 @@ contract CapacityReceiptTest is Test {
         changed = original;
         changed.routesHash = bytes32(uint256(1));
         assertNotEq(harness.hashCapacityReceipt(changed), expected, "routesHash");
+        changed = original;
+        changed.seedConfigHash = bytes32(uint256(1));
+        assertNotEq(harness.hashCapacityReceipt(changed), expected, "seedConfigHash");
         changed = original;
         changed.snapshotBlock += 1;
         assertNotEq(harness.hashCapacityReceipt(changed), expected, "snapshotBlock");
@@ -207,6 +212,24 @@ contract CapacityReceiptTest is Test {
         _expectValidationRevert(CapacityReceipt.WrongRoutesHash.selector, data, SIGNER_KEY, _rules());
     }
 
+    function test_rejectsWrongSeedConfigHashEvenWhenExpectedSignerSignedIt() public {
+        CapacityReceipt.CapacityReceiptData memory data = _validData(31);
+        data.seedConfigHash = keccak256("different-seed-config");
+        bytes memory signature = _sign(data, SIGNER_KEY);
+
+        vm.expectRevert(CapacityReceipt.WrongSeedConfigHash.selector);
+        harness.authenticate(data, signature, _staticRules());
+    }
+
+    function test_rejectsWrongFounderNotionalEvenWhenExpectedSignerSignedIt() public {
+        CapacityReceipt.CapacityReceiptData memory data = _validData(32);
+        data.founderNotional += 1;
+        bytes memory signature = _sign(data, SIGNER_KEY);
+
+        vm.expectRevert(CapacityReceipt.WrongFounderNotional.selector);
+        harness.authenticate(data, signature, _staticRules());
+    }
+
     function test_rejectsSignatureFromWrongSigner() public {
         CapacityReceipt.CapacityReceiptData memory data = _validData(4);
 
@@ -229,6 +252,34 @@ contract CapacityReceiptTest is Test {
         bytes memory signature = _signDigest(wrongDigest, SIGNER_KEY);
         vm.expectRevert(CapacityReceipt.InvalidSignature.selector);
         harness.validateAndConsume(data, signature, _rules());
+    }
+
+    function test_rejectsLegacyNineFieldSignature() public {
+        CapacityReceipt.CapacityReceiptData memory data = _validData(35);
+        bytes32 legacyTypehash = keccak256(
+            "CapacityReceiptData(uint256 chainId,address genesis,bytes32 routesHash,uint256 snapshotBlock,uint256 snapshotTimestamp,uint256 cap,uint256 founderNotional,uint256 expiresAt,uint256 nonce)"
+        );
+        bytes32 legacyStructHash = keccak256(
+            abi.encode(
+                legacyTypehash,
+                data.chainId,
+                data.genesis,
+                data.routesHash,
+                data.snapshotBlock,
+                data.snapshotTimestamp,
+                data.cap,
+                data.founderNotional,
+                data.expiresAt,
+                data.nonce
+            )
+        );
+        bytes32 legacyDigest = keccak256(
+            abi.encodePacked("\x19\x01", harness.domainSeparator(data.chainId, data.genesis), legacyStructHash)
+        );
+        bytes memory legacySignature = _signDigest(legacyDigest, SIGNER_KEY);
+
+        vm.expectRevert(CapacityReceipt.InvalidSignature.selector);
+        harness.validateAndConsume(data, legacySignature, _rules());
     }
 
     function test_rejectsMalformedSignatureWithoutConsumingNonce() public {
@@ -355,6 +406,58 @@ contract CapacityReceiptTest is Test {
         _expectValidationRevert(CapacityReceipt.InvalidExpectedSigner.selector, data, SIGNER_KEY, rules);
     }
 
+    function test_rejectsZeroExpectedSeedConfigHash() public {
+        CapacityReceipt.CapacityReceiptData memory data = _validData(33);
+        CapacityReceipt.StaticRules memory rules = _staticRules();
+        rules.expectedSeedConfigHash = bytes32(0);
+        bytes memory signature = _sign(data, SIGNER_KEY);
+
+        vm.expectRevert(CapacityReceipt.InvalidExpectedSeedConfigHash.selector);
+        harness.authenticate(data, signature, rules);
+    }
+
+    function test_rejectsZeroExpectedFounderNotional() public {
+        CapacityReceipt.CapacityReceiptData memory data = _validData(34);
+        CapacityReceipt.StaticRules memory rules = _staticRules();
+        rules.expectedFounderNotional = 0;
+        bytes memory signature = _sign(data, SIGNER_KEY);
+
+        vm.expectRevert(CapacityReceipt.InvalidExpectedFounderNotional.selector);
+        harness.authenticate(data, signature, rules);
+    }
+
+    function test_validateForwardsExpectedSeedAndFounderRules() public {
+        CapacityReceipt.CapacityReceiptData memory seedData = _validData(36);
+        CapacityReceipt.ValidationRules memory seedRules = _rules();
+        seedRules.expectedSeedConfigHash = keccak256("other-expected-seed");
+        _expectValidationRevert(CapacityReceipt.WrongSeedConfigHash.selector, seedData, SIGNER_KEY, seedRules);
+
+        CapacityReceipt.CapacityReceiptData memory founderData = _validData(37);
+        CapacityReceipt.ValidationRules memory founderRules = _rules();
+        founderRules.expectedFounderNotional += 1;
+        _expectValidationRevert(CapacityReceipt.WrongFounderNotional.selector, founderData, SIGNER_KEY, founderRules);
+    }
+
+    function testFuzz_expectedSeedConfigCannotBeReplacedByAnAuthenticallySignedValue(bytes32 replacement) public {
+        if (replacement == SEED_CONFIG_HASH) replacement = bytes32(uint256(replacement) ^ 1);
+        CapacityReceipt.CapacityReceiptData memory data = _validData(38);
+        data.seedConfigHash = replacement;
+        bytes memory signature = _sign(data, SIGNER_KEY);
+
+        vm.expectRevert(CapacityReceipt.WrongSeedConfigHash.selector);
+        harness.authenticate(data, signature, _staticRules());
+    }
+
+    function testFuzz_expectedFounderNotionalCannotBeReplacedByAnAuthenticallySignedValue(uint256 replacement) public {
+        if (replacement == 0 || replacement == 25 ether) replacement = 25 ether + 1;
+        CapacityReceipt.CapacityReceiptData memory data = _validData(39);
+        data.founderNotional = replacement;
+        bytes memory signature = _sign(data, SIGNER_KEY);
+
+        vm.expectRevert(CapacityReceipt.WrongFounderNotional.selector);
+        harness.authenticate(data, signature, _staticRules());
+    }
+
     function test_rejectsInvalidValidationDomainAndZeroFounderNotional() public {
         CapacityReceipt.CapacityReceiptData memory data = _validData(24);
         CapacityReceipt.ValidationRules memory rules = _rules();
@@ -381,6 +484,7 @@ contract CapacityReceiptTest is Test {
             chainId: CHAIN_ID,
             genesis: address(harness),
             routesHash: ROUTES_HASH,
+            seedConfigHash: SEED_CONFIG_HASH,
             snapshotBlock: block.number,
             snapshotTimestamp: block.timestamp - 30 minutes,
             cap: 80 ether,
@@ -394,6 +498,8 @@ contract CapacityReceiptTest is Test {
         rules = CapacityReceipt.ValidationRules({
             expectedGenesis: address(harness),
             expectedRoutesHash: ROUTES_HASH,
+            expectedSeedConfigHash: SEED_CONFIG_HASH,
+            expectedFounderNotional: 25 ether,
             expectedSigner: signer,
             minRaise: MIN_RAISE,
             maxRaise: MAX_RAISE,
@@ -406,6 +512,8 @@ contract CapacityReceiptTest is Test {
         rules = CapacityReceipt.StaticRules({
             expectedGenesis: address(harness),
             expectedRoutesHash: ROUTES_HASH,
+            expectedSeedConfigHash: SEED_CONFIG_HASH,
+            expectedFounderNotional: 25 ether,
             expectedSigner: signer,
             minRaise: MIN_RAISE,
             maxRaise: MAX_RAISE

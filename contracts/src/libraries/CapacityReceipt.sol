@@ -8,7 +8,7 @@ library CapacityReceipt {
     uint256 internal constant MAX_RECEIPT_AGE = 1 hours;
 
     bytes32 internal constant CAPACITY_RECEIPT_TYPEHASH = keccak256(
-        "CapacityReceiptData(uint256 chainId,address genesis,bytes32 routesHash,uint256 snapshotBlock,uint256 snapshotTimestamp,uint256 cap,uint256 founderNotional,uint256 expiresAt,uint256 nonce)"
+        "CapacityReceiptData(uint256 chainId,address genesis,bytes32 routesHash,bytes32 seedConfigHash,uint256 snapshotBlock,uint256 snapshotTimestamp,uint256 cap,uint256 founderNotional,uint256 expiresAt,uint256 nonce)"
     );
     bytes32 internal constant EIP712_DOMAIN_TYPEHASH =
         keccak256("EIP712Domain(string name,string version,uint256 chainId,address verifyingContract)");
@@ -19,6 +19,7 @@ library CapacityReceipt {
         uint256 chainId;
         address genesis;
         bytes32 routesHash;
+        bytes32 seedConfigHash;
         uint256 snapshotBlock;
         uint256 snapshotTimestamp;
         uint256 cap;
@@ -30,6 +31,8 @@ library CapacityReceipt {
     struct StaticRules {
         address expectedGenesis;
         bytes32 expectedRoutesHash;
+        bytes32 expectedSeedConfigHash;
+        uint256 expectedFounderNotional;
         address expectedSigner;
         uint256 minRaise;
         uint256 maxRaise;
@@ -38,6 +41,8 @@ library CapacityReceipt {
     struct ValidationRules {
         address expectedGenesis;
         bytes32 expectedRoutesHash;
+        bytes32 expectedSeedConfigHash;
+        uint256 expectedFounderNotional;
         address expectedSigner;
         uint256 minRaise;
         uint256 maxRaise;
@@ -48,8 +53,12 @@ library CapacityReceipt {
     error WrongChain();
     error WrongGenesis();
     error WrongRoutesHash();
+    error WrongSeedConfigHash();
+    error WrongFounderNotional();
     error InvalidExpectedGenesis();
     error InvalidExpectedRoutesHash();
+    error InvalidExpectedSeedConfigHash();
+    error InvalidExpectedFounderNotional();
     error InvalidExpectedSigner();
     error InvalidRaiseBounds();
     error InvalidFounderNotional();
@@ -73,6 +82,7 @@ library CapacityReceipt {
                 data.chainId,
                 data.genesis,
                 data.routesHash,
+                data.seedConfigHash,
                 data.snapshotBlock,
                 data.snapshotTimestamp,
                 data.cap,
@@ -103,13 +113,17 @@ library CapacityReceipt {
     ) internal view returns (bytes32 authenticatedDigest) {
         if (rules.expectedGenesis == address(0)) revert InvalidExpectedGenesis();
         if (rules.expectedRoutesHash == bytes32(0)) revert InvalidExpectedRoutesHash();
+        if (rules.expectedSeedConfigHash == bytes32(0)) revert InvalidExpectedSeedConfigHash();
+        if (rules.expectedFounderNotional == 0) revert InvalidExpectedFounderNotional();
         if (rules.expectedSigner == address(0)) revert InvalidExpectedSigner();
         if (rules.minRaise == 0 || rules.minRaise > rules.maxRaise) revert InvalidRaiseBounds();
         if (data.chainId != block.chainid) revert WrongChain();
         if (data.genesis != rules.expectedGenesis) revert WrongGenesis();
         if (data.routesHash != rules.expectedRoutesHash) revert WrongRoutesHash();
+        if (data.seedConfigHash != rules.expectedSeedConfigHash) revert WrongSeedConfigHash();
         if (nonceAlreadyUsed) revert NonceAlreadyUsed();
         if (data.founderNotional == 0) revert InvalidFounderNotional();
+        if (data.founderNotional != rules.expectedFounderNotional) revert WrongFounderNotional();
 
         if (data.snapshotBlock == 0) revert InvalidSnapshotBlock();
         if (data.snapshotBlock > block.number) revert SnapshotBlockInFuture();
@@ -142,6 +156,8 @@ library CapacityReceipt {
         StaticRules memory staticRules = StaticRules({
             expectedGenesis: rules.expectedGenesis,
             expectedRoutesHash: rules.expectedRoutesHash,
+            expectedSeedConfigHash: rules.expectedSeedConfigHash,
+            expectedFounderNotional: rules.expectedFounderNotional,
             expectedSigner: rules.expectedSigner,
             minRaise: rules.minRaise,
             maxRaise: rules.maxRaise
