@@ -2,6 +2,129 @@
 pragma solidity 0.8.26;
 
 import {GenesisTestBase, IGenesisEscrow} from "../mocks/GenesisTestBase.sol";
+import {GenesisZapMock} from "../mocks/GenesisSystemMocks.sol";
+import {GenesisEscrow} from "../../src/GenesisEscrow.sol";
+import {Test} from "forge-std/Test.sol";
+
+contract GenesisTrancheValidationHarness is GenesisEscrow {
+    constructor(uint256 minExecutable, uint256 maximumRaise)
+        GenesisEscrow(address(1), address(2), address(3), address(4), address(5), minExecutable, maximumRaise)
+    {}
+
+    function validateSequenceStep(uint256 budget, uint256 amount, uint256 remaining) external {
+        basketBudget = budget;
+        _validateTranche(amount, remaining);
+    }
+}
+
+contract GenesisTrancheReachabilityFuzzTest is Test {
+    struct SequenceBounds {
+        uint256 budget;
+        uint256 finalMinimum;
+        uint256 normalMinimum;
+        uint256 maximum;
+        uint256 count;
+    }
+
+    GenesisTrancheValidationHarness[] private validators;
+
+    function setUp() public {
+        validators.push(new GenesisTrancheValidationHarness(1, 2 ether));
+        validators.push(new GenesisTrancheValidationHarness(0.01 ether, 3 ether));
+        validators.push(new GenesisTrancheValidationHarness(0.05 ether, 5 ether));
+        validators.push(new GenesisTrancheValidationHarness(0.075 ether, 10 ether));
+        validators.push(new GenesisTrancheValidationHarness(0.09 ether, 20 ether));
+    }
+
+    function testFuzz_everyMathematicallyExecutableSequenceRemainsExecutable(
+        uint8 rawValidator,
+        uint96 rawTotal,
+        bytes32 orderingSeed
+    ) public {
+        GenesisTrancheValidationHarness validator = validators[uint256(rawValidator) % validators.length];
+        uint256 upper = validator.minRaise() + 2 ether;
+        if (upper > validator.maxRaise()) upper = validator.maxRaise();
+        uint256 total = bound(uint256(rawTotal), validator.minRaise(), upper);
+        total -= total % 500;
+        SequenceBounds memory bounds = _sequenceBounds(validator, total);
+        assertGt(bounds.count, 0, "constructor-derived committed budget must have a complete execution sequence");
+        _assertExecutableSequence(validator, bounds, orderingSeed);
+    }
+
+    function _assertExecutableSequence(
+        GenesisTrancheValidationHarness validator,
+        SequenceBounds memory bounds,
+        bytes32 orderingSeed
+    ) private {
+        uint256[20] memory sequence;
+        uint256 minimumTotal = bounds.finalMinimum;
+        for (uint256 i; i + 1 < bounds.count; ++i) {
+            sequence[i] = bounds.normalMinimum;
+            minimumTotal += bounds.normalMinimum;
+        }
+        sequence[bounds.count - 1] = bounds.finalMinimum;
+
+        uint256 slack = bounds.budget - minimumTotal;
+        uint256 offset = uint256(orderingSeed) % bounds.count;
+        for (uint256 step; step < bounds.count && slack != 0; ++step) {
+            uint256 index = (offset + step) % bounds.count;
+            uint256 capacity = bounds.maximum - sequence[index];
+            uint256 addition = capacity < slack ? capacity : slack;
+            sequence[index] += addition;
+            slack -= addition;
+        }
+        assertEq(slack, 0, "reachable interval capacity must absorb every aligned remainder");
+
+        uint256 remaining = bounds.budget;
+        for (uint256 i; i < bounds.count; ++i) {
+            uint256 amount = sequence[i];
+            (bool success, bytes memory reason) = address(validator)
+                .call(abi.encodeCall(validator.validateSequenceStep, (bounds.budget, amount, remaining)));
+            assertTrue(success, string.concat("executable sequence rejected: ", vm.toString(reason)));
+            remaining -= amount;
+        }
+        assertEq(remaining, 0);
+    }
+
+    function _sequenceBounds(GenesisTrancheValidationHarness validator, uint256 total)
+        private
+        view
+        returns (SequenceBounds memory bounds)
+    {
+        bounds.budget = total - total / 100;
+        bounds.finalMinimum = validator.minExecutableTranche();
+        bounds.normalMinimum = _alignUp(_ceilDiv(bounds.budget * 5, 100), 5);
+        if (bounds.normalMinimum < bounds.finalMinimum) bounds.normalMinimum = bounds.finalMinimum;
+        bounds.maximum = _alignDown(bounds.budget / 10, 5);
+        bounds.count = _reachableCount(bounds.budget, bounds.finalMinimum, bounds.normalMinimum, bounds.maximum);
+    }
+
+    function _reachableCount(uint256 total, uint256 finalMinimum, uint256 normalMinimum, uint256 maximum)
+        private
+        pure
+        returns (uint256)
+    {
+        for (uint256 count = 1; count <= 20; ++count) {
+            uint256 minimum = finalMinimum + (count - 1) * normalMinimum;
+            uint256 upper = count * maximum;
+            if (minimum <= total && total <= upper) return count;
+        }
+        return 0;
+    }
+
+    function _ceilDiv(uint256 value, uint256 divisor) private pure returns (uint256) {
+        return value == 0 ? 0 : (value - 1) / divisor + 1;
+    }
+
+    function _alignUp(uint256 value, uint256 unit) private pure returns (uint256) {
+        uint256 remainder = value % unit;
+        return remainder == 0 ? value : value + unit - remainder;
+    }
+
+    function _alignDown(uint256 value, uint256 unit) private pure returns (uint256) {
+        return value - value % unit;
+    }
+}
 
 contract GenesisTranchesTest is GenesisTestBase {
     function test_commitmentBindsChainGenesisRouteNonceExecutedAmountMinOutAndSalt() public {
@@ -31,12 +154,13 @@ contract GenesisTranchesTest is GenesisTestBase {
     function test_revealDelayIsInclusiveAtBlockPlusFifty() public {
         _readyForTranches();
         (uint256 amount, uint256[5] memory minOut, bytes32 salt) = _commitNext("delay");
+        uint256 commitBlock = genesis.pendingTrancheBlock();
 
-        vm.roll(block.number + 49);
+        vm.roll(commitBlock + 49);
         vm.prank(keeper);
         vm.expectRevert();
         genesis.executeTranche(amount, minOut, salt);
-        vm.roll(block.number + 1);
+        vm.roll(commitBlock + 50);
         vm.prank(keeper);
         genesis.executeTranche(amount, minOut, salt);
 
@@ -52,7 +176,7 @@ contract GenesisTranchesTest is GenesisTestBase {
         genesis.executeTranche(amount, minOut, salt);
         assertEq(genesis.totalExecutedETH(), amount);
 
-        vm.warp(block.timestamp + 12 minutes);
+        vm.warp(vm.getBlockTimestamp() + 12 minutes);
         (, minOut, salt) = _commitNext("expiry-two");
         commitBlock = genesis.pendingTrancheBlock();
         vm.roll(commitBlock + 1_200);
@@ -73,7 +197,7 @@ contract GenesisTranchesTest is GenesisTestBase {
         bytes32 commitment = _trancheCommitment(belowFivePercent, minOut, salt);
         vm.prank(keeper);
         genesis.commitTranche(commitment);
-        vm.roll(block.number + 50);
+        vm.roll(genesis.pendingTrancheBlock() + 50);
         vm.prank(keeper);
         vm.expectRevert();
         genesis.executeTranche(belowFivePercent, minOut, salt);
@@ -87,7 +211,7 @@ contract GenesisTranchesTest is GenesisTestBase {
         commitment = _trancheCommitment(unaligned, minOut, salt);
         vm.prank(keeper);
         genesis.commitTranche(commitment);
-        vm.roll(block.number + 50);
+        vm.roll(genesis.pendingTrancheBlock() + 50);
         vm.prank(keeper);
         vm.expectRevert();
         genesis.executeTranche(unaligned, minOut, salt);
@@ -103,7 +227,7 @@ contract GenesisTranchesTest is GenesisTestBase {
         bytes32 commitment = _trancheCommitment(amount, minOut, salt);
         vm.prank(keeper);
         genesis.commitTranche(commitment);
-        vm.roll(block.number + 50);
+        vm.roll(genesis.pendingTrancheBlock() + 50);
 
         vm.prank(keeper);
         vm.expectRevert();
@@ -114,13 +238,13 @@ contract GenesisTranchesTest is GenesisTestBase {
     function test_successCooldownIsTwelveMinutesAndFailedExecutionDoesNotAdvanceIt() public {
         _readyForTranches();
         (uint256 amount, uint256[5] memory minOut, bytes32 salt) = _commitNext("first");
-        vm.roll(block.number + 50);
+        vm.roll(genesis.pendingTrancheBlock() + 50);
         vm.prank(keeper);
         genesis.executeTranche(amount, minOut, salt);
-        uint256 firstAt = block.timestamp;
+        uint256 firstAt = genesis.lastSuccessfulTrancheAt();
 
         (, minOut, salt) = _commitNext("second");
-        vm.roll(block.number + 50);
+        vm.roll(genesis.pendingTrancheBlock() + 50);
         vm.warp(firstAt + 12 minutes - 1);
         vm.prank(keeper);
         vm.expectRevert();
@@ -145,13 +269,39 @@ contract GenesisTranchesTest is GenesisTestBase {
         bytes32 commitment = _trancheCommitment(amount, minOut, salt);
         vm.prank(keeper);
         genesis.commitTranche(commitment);
-        vm.roll(block.number + 50);
+        vm.roll(genesis.pendingTrancheBlock() + 50);
         vm.warp(genesis.lastSuccessfulTrancheAt() + 12 minutes);
 
         vm.prank(keeper);
         vm.expectRevert();
         genesis.executeTranche(amount, minOut, salt);
         assertEq(genesis.basketBudget() - genesis.totalExecutedETH(), remaining);
+    }
+
+    function test_trancheCannotEnterGapBetweenReachableFutureSequenceIntervals() public {
+        genesis = _deployGenesis(setupAuthority, opener, keeper, capacitySigner, founder, 0.09 ether, MAX_RAISE);
+        _deploySystem(GenesisZapMock.Venue.V3);
+        _configureAndOpen();
+        _depositMinimum();
+        _commitGenesis();
+
+        assertEq(genesis.basketBudget(), 0.99 ether);
+        assertEq(genesis.minExecutableTranche(), 0.09 ether);
+        uint256 amount = 0.095 ether;
+        uint256 unreachableRemainder = genesis.basketBudget() - amount;
+        assertEq(unreachableRemainder, 0.895 ether);
+
+        uint256[5] memory minOut = _minimumOut(amount);
+        bytes32 salt = keccak256("unreachable-interval-gap");
+        bytes32 commitment = _trancheCommitment(amount, minOut, salt);
+        vm.prank(keeper);
+        genesis.commitTranche(commitment);
+        vm.roll(genesis.pendingTrancheBlock() + 50);
+
+        vm.prank(keeper);
+        vm.expectRevert(GenesisEscrow.InvalidTranche.selector);
+        genesis.executeTranche(amount, minOut, salt);
+        assertEq(genesis.totalExecutedETH(), 0);
     }
 
     function test_finalRemainderMayBeBelowFivePercentButNotBelowMinimumAndLastWaitsTwoHours() public {
@@ -172,7 +322,7 @@ contract GenesisTranchesTest is GenesisTestBase {
         bytes32 commitment = _trancheCommitment(remainder, minOut, salt);
         vm.prank(keeper);
         genesis.commitTranche(commitment);
-        vm.roll(block.number + 50);
+        vm.roll(genesis.pendingTrancheBlock() + 50);
         vm.warp(genesis.firstSuccessfulTrancheAt() + 2 hours - 1);
         vm.prank(keeper);
         vm.expectRevert();
@@ -187,7 +337,7 @@ contract GenesisTranchesTest is GenesisTestBase {
     function test_failedAtomicZapKeepsCommitmentEthAndCountersForRetry() public {
         _readyForTranches();
         (uint256 amount, uint256[5] memory minOut, bytes32 salt) = _commitNext("atomic-fail");
-        vm.roll(block.number + 50);
+        vm.roll(genesis.pendingTrancheBlock() + 50);
         uint256 trackedBefore = genesis.trackedEthBalance();
         zap.setFailExecution(true);
 
@@ -232,9 +382,9 @@ contract GenesisTranchesTest is GenesisTestBase {
         bytes32 commitment = _trancheCommitment(amount, minOut, salt);
         vm.prank(keeper);
         genesis.commitTranche(commitment);
-        vm.roll(block.number + 50);
+        vm.roll(genesis.pendingTrancheBlock() + 50);
         uint256 earliest = genesis.lastSuccessfulTrancheAt() + 12 minutes;
-        if (block.timestamp < earliest) vm.warp(earliest);
+        if (vm.getBlockTimestamp() < earliest) vm.warp(earliest);
         vm.prank(keeper);
         genesis.executeTranche(amount, minOut, salt);
     }

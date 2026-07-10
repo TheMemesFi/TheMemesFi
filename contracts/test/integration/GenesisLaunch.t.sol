@@ -81,7 +81,7 @@ contract GenesisLaunchIntegrationTest is GenesisTestBase {
         bytes32 commitment = _trancheCommitment(remaining, minOut, salt);
         vm.prank(keeper);
         genesis.commitTranche(commitment);
-        vm.roll(block.number + 50);
+        vm.roll(genesis.pendingTrancheBlock() + 50);
         vm.warp(genesis.firstSuccessfulTrancheAt() + 2 hours);
         uint256 beforeExecuted = genesis.totalExecutedETH();
         uint256 beforeTracked = genesis.trackedEthBalance();
@@ -145,9 +145,9 @@ contract GenesisLaunchIntegrationTest is GenesisTestBase {
             bytes32 commitment = _trancheCommitment(max, minOut, salt);
             vm.prank(keeper);
             genesis.commitTranche(commitment);
-            vm.roll(block.number + 50);
+            vm.roll(genesis.pendingTrancheBlock() + 50);
             uint256 earliest = genesis.lastSuccessfulTrancheAt() + 12 minutes;
-            if (block.timestamp < earliest) vm.warp(earliest);
+            if (vm.getBlockTimestamp() < earliest) vm.warp(earliest);
             vm.prank(keeper);
             genesis.executeTranche(max, minOut, salt);
         }
@@ -171,35 +171,39 @@ contract GenesisV2CheckpointIntegrationTest is GenesisTestBase {
         uint256 end = genesis.windowEnd();
 
         vm.warp(end - 3_601);
-        vm.expectRevert();
+        vm.expectRevert(GenesisEscrow.InvalidTime.selector);
         genesis.checkpointV2Start();
         vm.warp(end - 3_600);
         genesis.checkpointV2Start();
+        assertEq(uint256(genesis.state()), uint256(IGenesisEscrow.State.Open));
         vm.warp(end - 2_100);
         genesis.checkpointV2Start();
         assertEq(genesis.v2StartTimestamp(), end - 2_100);
         vm.warp(end - 2_099);
-        vm.expectRevert();
+        vm.expectRevert(GenesisEscrow.InvalidTime.selector);
         genesis.checkpointV2Start();
 
         vm.warp(end - 301);
-        vm.expectRevert();
+        vm.expectRevert(GenesisEscrow.InvalidTime.selector);
         genesis.checkpointV2End();
         vm.warp(end - 300);
         genesis.checkpointV2End();
-        vm.warp(end - 120);
+        vm.warp(end);
         genesis.checkpointV2End();
-        assertEq(genesis.v2EndTimestamp(), end - 120);
+        assertEq(genesis.v2EndTimestamp(), end);
+        assertEq(uint256(genesis.state()), uint256(IGenesisEscrow.State.Open));
 
         vm.warp(end + 60);
-        mixedV3.setExpectedWindow(1_980, 180);
+        mixedV3.setExpectedWindow(1_860, 60);
         CapacityReceipt.CapacityReceiptData memory receipt = _receipt(genesis.activeCap(), FOUNDER_NOTIONAL);
         genesis.commit(receipt, _sign(receipt));
 
-        assertEq(genesis.observedEnd(), end - 120);
+        assertEq(genesis.observedEnd(), end);
         for (uint256 i; i < 5; ++i) {
             assertEq(genesis.referenceRateX18(i), 1e18);
         }
+        vm.expectRevert(GenesisEscrow.WrongState.selector);
+        genesis.checkpointV2End();
     }
 
     function test_missingAnyRequiredV2ObservationObjectivelyEntersRefundWithoutTokenQueries() public {
@@ -406,28 +410,30 @@ contract GenesisRealVaultZapIntegrationTest is Test {
             );
             vm.prank(keeper);
             genesis.commitTranche(trancheHash);
-            vm.roll(block.number + 50);
+            vm.roll(genesis.pendingTrancheBlock() + 50);
             uint256 earliest = genesis.lastSuccessfulTrancheAt() + 12 minutes;
             if (genesis.firstSuccessfulTrancheAt() != 0 && amount == remaining) {
                 earliest = _max(earliest, genesis.firstSuccessfulTrancheAt() + 2 hours);
             }
-            if (block.timestamp < earliest) vm.warp(earliest);
+            if (vm.getBlockTimestamp() < earliest) vm.warp(earliest);
             vm.prank(keeper);
             genesis.executeTranche(amount, minOut, salt);
         }
     }
 
     function _realReceipt(uint256 nonce) private view returns (CapacityReceipt.CapacityReceiptData memory receipt) {
+        uint256 snapshotBlock = vm.getBlockNumber();
+        uint256 snapshotTimestamp = vm.getBlockTimestamp();
         receipt = CapacityReceipt.CapacityReceiptData({
             chainId: block.chainid,
             genesis: address(genesis),
             routesHash: realZap.computeRouteHash(),
             seedConfigHash: SEED_HASH,
-            snapshotBlock: block.number,
-            snapshotTimestamp: block.timestamp,
+            snapshotBlock: snapshotBlock,
+            snapshotTimestamp: snapshotTimestamp,
             cap: 20 ether,
             founderNotional: FOUNDER_NOTIONAL,
-            expiresAt: block.timestamp + 1 hours,
+            expiresAt: snapshotTimestamp + 1 hours,
             nonce: nonce
         });
     }

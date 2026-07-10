@@ -139,6 +139,27 @@ contract GenesisParticipantsTest is GenesisTestBase {
         assertEq(assets[0].balanceOf(address(genesis)), 0);
     }
 
+    function test_tokenRefundRemainingUnitsShareNegativeRebaseLossProRata() public {
+        _enterRefundAfterOneTranche();
+        uint256 balanceBefore = assets[0].balanceOf(address(genesis));
+        assets[0].burn(address(genesis), balanceBefore / 3);
+        uint256 rebasedBalance = assets[0].balanceOf(address(genesis));
+        uint256 aliceUnits = genesis.userCommittedETH(alice);
+        uint256 expectedAlice = (rebasedBalance * aliceUnits) / genesis.totalCommittedETH();
+
+        vm.prank(alice);
+        (uint256 debit, uint256 credit) = genesis.claimRefundToken(0, aliceUnits, alice, expectedAlice);
+        assertEq(debit, expectedAlice);
+        assertEq(credit, expectedAlice);
+
+        uint256 bobUnits = genesis.userCommittedETH(bob);
+        (,,, uint256 bobPayout) = genesis.previewRefundToken(bob, 0, bobUnits);
+        assertEq(bobPayout, assets[0].balanceOf(address(genesis)));
+        vm.prank(bob);
+        genesis.claimRefundToken(0, bobUnits, bob, bobPayout);
+        assertEq(assets[0].balanceOf(address(genesis)), 0);
+    }
+
     function test_tokenRefundSupportsSelectedPartialUnitsUnderPermanentTransferCap() public {
         _enterRefundAfterOneTranche();
         uint256 aliceUnits = genesis.userCommittedETH(alice);
@@ -168,6 +189,20 @@ contract GenesisParticipantsTest is GenesisTestBase {
 
         assertEq(genesis.refundUnitsUsed(alice, 1), units);
         vm.clearMockedCalls();
+    }
+
+    function test_stateSensitiveSiblingCannotBlockHealthySelectedLegAfterEffects() public {
+        _enterRefundAfterOneTranche();
+        uint256 units = genesis.userCommittedETH(alice) / 2;
+        (,,, uint256 payout) = genesis.previewRefundToken(alice, 0, units);
+        assets[1].setRefundStateBalanceGuard(address(genesis), alice, 1, units);
+
+        vm.prank(alice);
+        genesis.claimRefundToken(0, units, alice, payout);
+
+        assertEq(genesis.refundUnitsUsed(alice, 1), units);
+        assertEq(assets[0].balanceOf(alice), payout);
+        assets[1].clearRefundStateBalanceGuard();
     }
 
     function test_feeOnTransferUsesMeasuredNetAndZeroCreditOrSenderSurchargeKeepsUnitsOpen() public {
@@ -201,18 +236,17 @@ contract GenesisParticipantsTest is GenesisTestBase {
         assertEq(genesis.refundUnitsUsed(alice, 1), units);
     }
 
-    function test_hostileTokenCallbackCannotMutateSiblingDuringRefundClaim() public {
+    function test_selectedLegCallbackCannotMakeSiblingStateAClaimDependency() public {
         _enterRefundAfterOneTranche();
         uint256 units = genesis.userCommittedETH(alice) / 4;
         assets[0].setCallback(address(assets[1]), abi.encodeWithSignature("mint(address,uint256)", address(genesis), 1));
         uint256 siblingBefore = assets[1].balanceOf(address(genesis));
 
         vm.prank(alice);
-        vm.expectRevert();
         genesis.claimRefundToken(0, units, alice, 1);
 
-        assertEq(genesis.refundUnitsUsed(alice, 1), 0);
-        assertEq(assets[1].balanceOf(address(genesis)), siblingBefore);
+        assertEq(genesis.refundUnitsUsed(alice, 1), units);
+        assertEq(assets[1].balanceOf(address(genesis)), siblingBefore + 1);
     }
 
     function test_metfClaimsAreBackedInFinalizedAndLastWeightMovesAllDustToLock() public {
@@ -283,7 +317,7 @@ contract GenesisParticipantsTest is GenesisTestBase {
         bytes32 commitment = _trancheCommitment(amount, minOut, salt);
         vm.prank(keeper);
         genesis.commitTranche(commitment);
-        vm.roll(block.number + 50);
+        vm.roll(genesis.pendingTrancheBlock() + 50);
         vm.prank(keeper);
         genesis.executeTranche(amount, minOut, salt);
         vm.warp(genesis.launchDeadline());

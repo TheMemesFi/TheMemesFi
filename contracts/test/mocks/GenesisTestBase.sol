@@ -305,13 +305,13 @@ abstract contract GenesisTestBase is Test {
             bytes32 commitment = _trancheCommitment(amount, minOut, salt);
             vm.prank(keeper);
             genesis.commitTranche(commitment);
-            vm.roll(block.number + 50);
+            vm.roll(genesis.pendingTrancheBlock() + 50);
 
             uint256 earliest = genesis.lastSuccessfulTrancheAt() + 12 minutes;
             if (genesis.firstSuccessfulTrancheAt() != 0 && amount == remaining) {
                 earliest = Math.max(earliest, genesis.firstSuccessfulTrancheAt() + 2 hours);
             }
-            if (block.timestamp < earliest) vm.warp(earliest);
+            if (vm.getBlockTimestamp() < earliest) vm.warp(earliest);
             vm.prank(keeper);
             genesis.executeTranche(amount, minOut, salt);
         }
@@ -354,16 +354,18 @@ abstract contract GenesisTestBase is Test {
         internal
         returns (CapacityReceipt.CapacityReceiptData memory data)
     {
+        uint256 snapshotBlock = vm.getBlockNumber();
+        uint256 snapshotTimestamp = vm.getBlockTimestamp();
         data = CapacityReceipt.CapacityReceiptData({
             chainId: block.chainid,
             genesis: address(genesis),
             routesHash: ROUTES_HASH,
             seedConfigHash: SEED_CONFIG_HASH,
-            snapshotBlock: block.number,
-            snapshotTimestamp: block.timestamp,
+            snapshotBlock: snapshotBlock,
+            snapshotTimestamp: snapshotTimestamp,
             cap: cap,
             founderNotional: founderNotional,
-            expiresAt: block.timestamp + 1 hours,
+            expiresAt: snapshotTimestamp + 1 hours,
             nonce: nextReceiptNonce++
         });
     }

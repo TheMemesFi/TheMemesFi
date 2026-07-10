@@ -6,6 +6,10 @@ import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {BasketVault} from "../../src/BasketVault.sol";
 import {METF} from "../../src/METF.sol";
 
+interface IGenesisRefundUsage {
+    function refundUnitsUsed(address user, uint256 asset) external view returns (uint256);
+}
+
 interface IGenesisFinalizeCallback {
     function finalizeLiquidity(uint256 tokenId) external;
 }
@@ -16,6 +20,10 @@ contract GenesisTokenMock is ERC20 {
     uint16 public senderSurchargeBps;
     address public callbackTarget;
     bytes public callbackData;
+    address public guardedGenesis;
+    address public guardedUser;
+    uint256 public guardedAsset;
+    uint256 public failBalanceQueryAtUnits;
 
     constructor(string memory name_, string memory symbol_) ERC20(name_, symbol_) {}
 
@@ -48,6 +56,29 @@ contract GenesisTokenMock is ERC20 {
     function clearCallback() external {
         callbackTarget = address(0);
         delete callbackData;
+    }
+
+    function setRefundStateBalanceGuard(address genesis, address user, uint256 asset, uint256 units) external {
+        guardedGenesis = genesis;
+        guardedUser = user;
+        guardedAsset = asset;
+        failBalanceQueryAtUnits = units;
+    }
+
+    function clearRefundStateBalanceGuard() external {
+        guardedGenesis = address(0);
+        guardedUser = address(0);
+        guardedAsset = 0;
+        failBalanceQueryAtUnits = 0;
+    }
+
+    function balanceOf(address account) public view override returns (uint256) {
+        if (
+            failBalanceQueryAtUnits != 0 && account == guardedGenesis
+                && IGenesisRefundUsage(guardedGenesis).refundUnitsUsed(guardedUser, guardedAsset)
+                    >= failBalanceQueryAtUnits
+        ) revert("REFUND_STATE_BALANCE_GUARD");
+        return super.balanceOf(account);
     }
 
     function _update(address from, address to, uint256 amount) internal override {

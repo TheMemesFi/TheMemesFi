@@ -95,11 +95,6 @@ contract GenesisEscrow is ReentrancyGuard {
         Recovery
     }
 
-    struct ClaimSnapshot {
-        uint8 queryableMask;
-        uint256[5] balances;
-    }
-
     uint256 private constant GENESIS_TOTAL_SUPPLY = 1_000_000_000e18;
     uint256 private constant LOCKED_BOOTSTRAP_SHARES = 1_000_000;
     uint256 private constant WINDOW_DURATION = 72 hours;
@@ -109,6 +104,7 @@ contract GenesisEscrow is ReentrancyGuard {
     uint256 private constant MIN_EXECUTION_SPAN = 2 hours;
     uint256 private constant REVEAL_DELAY_BLOCKS = 50;
     uint256 private constant REVEAL_EXPIRY_BLOCKS = 1_200;
+    uint256 private constant MAX_FUTURE_TRANCHES = 20;
     uint256 private constant MAX_REFERENCE_RATE_X18 = type(uint256).max / 97;
     uint256 private constant REFUND_PUSH_GAS = 1_000_000;
     bytes32 private constant EMPTY_CODEHASH = keccak256("");
@@ -587,20 +583,26 @@ contract GenesisEscrow is ReentrancyGuard {
         if (state != State.Refund) revert WrongState();
         _requireReceiver(receiver);
         if (leg >= 5 || units == 0) revert InvalidClaimUnits();
-        uint256 asset = uint256(leg) + 1;
-        uint256 committed = userCommittedETH[msg.sender];
-        uint256 used = refundUnitsUsed[msg.sender][asset];
-        if (units > committed - used) revert InvalidClaimUnits();
-        uint256 denominator = refundRemainingUnits[asset];
-        if (denominator == 0) revert NothingToClaim();
-        ClaimSnapshot memory snapshot = _snapshotQueryableBalances();
-        if (snapshot.queryableMask & uint8(1 << leg) == 0) revert NoClaimProgress();
-        uint256 payout = Math.mulDiv(snapshot.balances[leg], units, denominator);
-        if (payout == 0) revert NoClaimProgress();
+        address token = _basket[leg];
+        uint256 balanceBefore;
+        uint256 payout;
+        {
+            uint256 asset = uint256(leg) + 1;
+            uint256 committed = userCommittedETH[msg.sender];
+            uint256 used = refundUnitsUsed[msg.sender][asset];
+            if (units > committed - used) revert InvalidClaimUnits();
+            uint256 denominator = refundRemainingUnits[asset];
+            if (denominator == 0) revert NothingToClaim();
+            bool queryable;
+            (queryable, balanceBefore) = MeasuredTransfer.tryBalanceOf(token, address(this));
+            if (!queryable) revert NoClaimProgress();
+            payout = Math.mulDiv(balanceBefore, units, denominator);
+            if (payout == 0) revert NoClaimProgress();
 
-        refundUnitsUsed[msg.sender][asset] = used + units;
-        refundRemainingUnits[asset] = denominator - units;
-        try this.executeRefundTokenPush{gas: REFUND_PUSH_GAS}(_basket[leg], receiver, payout, minNet) returns (
+            refundUnitsUsed[msg.sender][asset] = used + units;
+            refundRemainingUnits[asset] = denominator - units;
+        }
+        try this.executeRefundTokenPush{gas: REFUND_PUSH_GAS}(token, receiver, payout, minNet) returns (
             uint256 measuredDebit, uint256 measuredCredit
         ) {
             debit = measuredDebit;
@@ -608,7 +610,7 @@ contract GenesisEscrow is ReentrancyGuard {
         } catch {
             revert NoClaimProgress();
         }
-        _requirePostClaimBalances(snapshot, leg, payout);
+        _requireSelectedPostClaimBalance(token, balanceBefore, debit);
         emit RefundTokenClaimed(msg.sender, receiver, leg, units, debit, credit);
     }
 
@@ -689,8 +691,26 @@ contract GenesisEscrow is ReentrancyGuard {
         uint256 afterAmount = remaining - amount;
         if (afterAmount != 0) {
             uint256 minNormal = _alignUp(Math.mulDiv(basketBudget, 5, 100, Math.Rounding.Ceil), 5);
-            if (amount < minNormal || afterAmount < minExecutableTranche) revert InvalidTranche();
+            minNormal = Math.max(minNormal, minExecutableTranche);
+            if (amount < minNormal || !_isRemainderReachable(afterAmount, minNormal, maxTranche)) {
+                revert InvalidTranche();
+            }
         }
+    }
+
+    function _isRemainderReachable(uint256 remainder, uint256 minNormal, uint256 maxTranche)
+        internal
+        view
+        returns (bool)
+    {
+        uint256 finalMinimum = minExecutableTranche;
+        if (remainder < finalMinimum) return false;
+        uint256 excessOverFinal = remainder - finalMinimum;
+        for (uint256 count = 1; count <= MAX_FUTURE_TRANCHES; ++count) {
+            if (count > 1 && minNormal > excessOverFinal / (count - 1)) return false;
+            if (Math.ceilDiv(remainder, count) <= maxTranche) return true;
+        }
+        return false;
     }
 
     function _validateMinOut(uint256 amount, uint256[5] calldata minOut) internal view {
@@ -738,23 +758,9 @@ contract GenesisEscrow is ReentrancyGuard {
         }
     }
 
-    function _snapshotQueryableBalances() internal view returns (ClaimSnapshot memory snapshot) {
-        for (uint256 i; i < 5; ++i) {
-            (bool queryable, uint256 balance) = MeasuredTransfer.tryBalanceOf(_basket[i], address(this));
-            if (queryable) {
-                snapshot.queryableMask |= uint8(1 << i);
-                snapshot.balances[i] = balance;
-            }
-        }
-    }
-
-    function _requirePostClaimBalances(ClaimSnapshot memory snapshot, uint8 claimedLeg, uint256 payout) internal view {
-        for (uint256 i; i < 5; ++i) {
-            if (snapshot.queryableMask & uint8(1 << i) == 0) continue;
-            (bool queryable, uint256 balance) = MeasuredTransfer.tryBalanceOf(_basket[i], address(this));
-            uint256 expected = snapshot.balances[i] - (i == claimedLeg ? payout : 0);
-            if (!queryable || balance != expected) revert BalanceIntegrity();
-        }
+    function _requireSelectedPostClaimBalance(address token, uint256 balanceBefore, uint256 debit) internal view {
+        (bool queryable, uint256 balanceAfter) = MeasuredTransfer.tryBalanceOf(token, address(this));
+        if (!queryable || balanceAfter != balanceBefore - debit) revert BalanceIntegrity();
     }
 
     function _requireSystemReady() internal view {

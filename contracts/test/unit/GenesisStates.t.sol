@@ -4,7 +4,7 @@ pragma solidity 0.8.26;
 import {GenesisTestBase, IGenesisEscrow} from "../mocks/GenesisTestBase.sol";
 import {CapacityReceipt} from "../../src/libraries/CapacityReceipt.sol";
 import {GenesisEscrow} from "../../src/GenesisEscrow.sol";
-import {GenesisFeeCollectorMock} from "../mocks/GenesisSystemMocks.sol";
+import {GenesisFeeCollectorMock, GenesisZapMock} from "../mocks/GenesisSystemMocks.sol";
 
 contract GenesisStatesTest is GenesisTestBase {
     function test_constructorIsGraphIndependentAndDerivesAlignedSafetyBounds() public view {
@@ -148,7 +148,7 @@ contract GenesisStatesTest is GenesisTestBase {
         bytes32 commitment = _trancheCommitment(amount, minOut, salt);
         vm.prank(keeper);
         genesis.commitTranche(commitment);
-        vm.roll(block.number + 50);
+        vm.roll(genesis.pendingTrancheBlock() + 50);
         vm.prank(keeper);
         genesis.executeTranche(amount, minOut, salt);
         assertEq(uint256(genesis.state()), uint256(IGenesisEscrow.State.Executing));
@@ -199,21 +199,34 @@ contract GenesisStatesTest is GenesisTestBase {
     }
 
     function test_everyMutatingActionIsStateGatedAcrossAllEightStates() public {
+        genesis = _deployGenesis(setupAuthority, opener, keeper, capacitySigner, founder, MIN_EXECUTABLE, MAX_RAISE);
+        _deploySystem(GenesisZapMock.Venue.V2);
         _configureAndOpen();
         vm.prank(alice);
         genesis.deposit{value: 500}();
-        vm.warp(genesis.windowEnd());
         uint256 stateSlot;
 
         for (uint8 rawState; rawState < 8; ++rawState) {
             for (uint8 action; action < 16; ++action) {
                 uint256 snapshot = vm.snapshotState();
                 _forceState(stateSlot, rawState);
-                bool success = _probeAction(action);
+                (bool success, bytes memory returndata) = _probeAction(rawState, action);
+                bytes4 selector = _revertSelector(returndata);
                 if (!_actionAllowed(rawState, action)) {
                     assertFalse(
                         success,
                         string.concat("state/action escaped: ", vm.toString(rawState), "/", vm.toString(action))
+                    );
+                    assertEq(
+                        bytes32(selector),
+                        bytes32(GenesisEscrow.WrongState.selector),
+                        string.concat("wrong state selector: ", vm.toString(rawState), "/", vm.toString(action))
+                    );
+                } else {
+                    assertNotEq(
+                        bytes32(selector),
+                        bytes32(GenesisEscrow.WrongState.selector),
+                        string.concat("allowed state rejected: ", vm.toString(rawState), "/", vm.toString(action))
                     );
                 }
                 vm.revertToState(snapshot);
@@ -228,7 +241,8 @@ contract GenesisStatesTest is GenesisTestBase {
         vm.store(address(genesis), bytes32(slot), bytes32(packed));
     }
 
-    function _probeAction(uint8 action) internal returns (bool success) {
+    function _probeAction(uint8 rawState, uint8 action) internal returns (bool success, bytes memory returndata) {
+        _prepareActionBoundary(rawState, action);
         bytes memory data;
         address caller = address(this);
         uint256 value;
@@ -280,7 +294,32 @@ contract GenesisStatesTest is GenesisTestBase {
             caller = alice;
         }
         vm.prank(caller);
-        (success,) = address(genesis).call{value: value}(data);
+        (success, returndata) = address(genesis).call{value: value}(data);
+    }
+
+    function _prepareActionBoundary(uint8 rawState, uint8 action) internal {
+        if (action <= 2) {
+            vm.warp(genesis.windowStart());
+        } else if (action == 3) {
+            vm.warp(genesis.windowEnd() - 3_600);
+        } else if (action == 4) {
+            vm.warp(genesis.windowEnd() - 300);
+        } else if (action >= 5 && action <= 8) {
+            vm.warp(genesis.windowEnd());
+        } else if (action == 9) {
+            vm.warp(rawState == uint8(IGenesisEscrow.State.Open) ? genesis.windowEnd() : genesis.launchDeadline());
+        } else if (action == 10) {
+            vm.warp(genesis.launchDeadline());
+        } else if (action == 11) {
+            vm.warp(genesis.launchDeadline() - 1);
+        }
+    }
+
+    function _revertSelector(bytes memory returndata) internal pure returns (bytes4 selector) {
+        if (returndata.length < 4) return bytes4(0);
+        assembly ("memory-safe") {
+            selector := mload(add(returndata, 0x20))
+        }
     }
 
     function _actionAllowed(uint8 rawState, uint8 action) internal pure returns (bool) {
