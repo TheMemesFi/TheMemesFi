@@ -774,27 +774,27 @@ feat: add resolvable watchdog incidents and heartbeat
 - Produces QuoteState idle, loading, fresh, stale, unavailable.
 - Produces three actions buy, sellToETH and redeemInKind.
 
-- [ ] **Step 1: Scaffold pinned TypeScript tests**
+- [x] **Step 1: Scaffold pinned TypeScript tests**
 
 Use React 19.2.7 and viem 2.55.0 directly for injected-provider reads/writes, without wagmi. Use Vitest for quote/state/component tests and Playwright for browser flows. Pin Node 24.18.0, npm 11.16.0, TypeScript 7.0.2, Vite 8.1.4, @vitejs/plugin-react 6.0.3, React/react-dom 19.2.7, Vitest 4.1.10 and Playwright 1.61.1 exactly; npm ci must be deterministic.
 
-- [ ] **Step 2: Write stale and route-selection tests**
+- [x] **Step 2: Write stale and route-selection tests**
 
 Quotes expire after 15 seconds or 200 blocks. Missing data disables writes. Buy and ETH-sell compare complete unsplit Pool versus Zap net outputs and select one; redeemInKind never depends on ETH quotes.
 
-- [ ] **Step 3: Implement chain and contract state**
+- [x] **Step 3: Implement chain and contract state**
 
 Load only schema-valid deployment receipts. Read eight contract addresses, five tokens, route hash, canonical pool key, balances, claims, pauses, quarantine and Genesis state. Never show fixture or fallback values as live.
 
-- [ ] **Step 4: Implement transaction confirmation**
+- [x] **Step 4: Implement transaction confirmation**
 
 Show selected route, expected and minimum output, project/LP/underlying/gas/impact costs, quote block/time, failure behavior and UNAUDITED confirmation before writeContract.
 
-- [ ] **Step 5: Replace all public copy**
+- [x] **Step 5: Replace all public copy**
 
 Remove 100-percent-backed, always-redeem, fixed-20-percent, every-transaction-fee, audit and legal-classification claims. Permanently display UNAUDITED and the exact risks in spec section 8.
 
-- [ ] **Step 6: Build and commit**
+- [x] **Step 6: Build and commit**
 
 ~~~bash
 cd website
@@ -808,6 +808,8 @@ Commit:
 ~~~text
 feat: ship transparent three-action metf app
 ~~~
+
+Closed 10 July 2026 after independent re-review: deterministic install, 77/77 unit/component tests, TypeScript and production build pass. The app accepts only a schema-valid deployment receipt and live runtime/codehash evidence, has no fixture fallback, compares complete Pool/Zap quotes, encodes canonical v4 exact-input calldata locally, rechecks capabilities after approvals and immediately before every write, and keeps in-kind redemption independent. Pool buy and pool sell have direction-specific trust graphs: the independent pool exit survives unrelated Vault/Genesis/Seed/Lock/PositionManager/Zap drift, while trustworthy `Recovery` always remains Zap-only. UNAUDITED and exact risk/cost language are permanent. The exhaustive injected-wallet Playwright matrix remains Task 16 and is not implied by this closure.
 
 ### Task 16: Prove the complete browser experience
 

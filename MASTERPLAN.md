@@ -155,7 +155,7 @@ Generischer „erster Meme-ETF"-Claim tot (MEMEETF seit 2023, METF-Leiche auf So
 1. Die acht Contract-Bausteine inklusive geschlossener Genesis-State-Machine und atomarem Seed-/Full-Range-v4-/Permanent-Lock-Pfad sind implementiert. Seed-Mathematik läuft über sieben Properties mit je 10.000 Fuzz-Runs; echter BasketVault/METF- und upstream-v4-PositionManager-Pfad sind grün. In `Finalized` existiert ausdrücklich kein Founder-Recovery-Pfad.
 2. Die fünf festen Mainnet-Routen sind an Block 5.782.662 mit Token-/Pool-/Infrastruktur-Codehashes und 5/5 vollständigen Buy-Transfer-Sell-Roundtrips bewiesen. Sie bleiben bis zum echten Deployment nur Kandidaten; der domain-gebundene `routeHash` entsteht erst mit Task 10.
 3. Als Nächstes: deterministischer Acht-Contract-Deploygraph samt gelinkter Seed-Validation-Library, Setup-Erasure und Deployment-Receipt; danach Scanner-Live-Collectors sowie stateful Kapazitäts-/Founder-Budget-Rechnung.
-4. Die typed Wallet-App befindet sich im finalen unabhängigen Review; vollständige Playwright-Zustandsmatrix und Release-Gate folgen getrennt.
+4. Die typed Wallet-App ist nach 77 Unit-/Komponentenfällen unabhängig freigegeben: receipt- und codehash-gebundene Live-Daten, lokale v4-Calldata, Pool-vs.-Zap-Vergleich, In-kind-Redeem und richtungsspezifische Exit-Gates sind grün. Die vollständige Playwright-Zustandsmatrix und das Release-Gate folgen getrennt.
 5. Danach: Clean-Clone-Gesamtgate, frische vollständige Robinhood-Testnet-Generalprobe, Source-Verifikation, interne Mehrfachprüfung und Founder-Handoff. Mainnet, echtes Geld, DNS und Founder-Signaturen bleiben gestoppt.
 6. Außerhalb der technischen Umsetzung offen: FINMA-Voranfrage, Entity/Handles, Zielregionen und abschließende Founder-Risikoentscheidung.
 
