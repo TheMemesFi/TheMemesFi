@@ -427,7 +427,7 @@ forge test --match-path 'test/unit/GenesisTwap.t.sol' -vv
 feat: pin genesis capacity and twap receipts
 ~~~
 
-Completed in `5cae76b`: 22 CapacityReceipt and 29 deterministic/adversarial TWAP tests passed. The EIP-712 receipt binds all nine fields and a fixed domain, accepts only canonical low-s 65-byte signatures, enforces one-hour snapshot/expiry freshness and leaves nonce consumption to Genesis after successful validation.
+Completed in `5cae76b` with two-phase authentication hardening in `2594703`: 24 CapacityReceipt and 29 deterministic/adversarial TWAP tests passed. The EIP-712 receipt binds all nine fields and a fixed domain, accepts only canonical low-s 65-byte signatures and enforces one-hour snapshot/expiry freshness. Genesis first calls `authenticate` for signature/static validity, then consumes the nonce and applies live cap/prefund checks; an invalid signature can therefore never masquerade as an objective Refund condition.
 
 ### Task 8: Rebuild the complete Genesis state machine
 

@@ -149,7 +149,7 @@ Generischer „erster Meme-ETF"-Claim tot (MEMEETF seit 2023, METF-Leiche auf So
 ## 11. Nächste Schritte
 
 1. Token, Vault und ZapRouter sind implementiert; Task-5-Gate: 53 fokussierte Tests plus 10.000 Fee-Fuzz-Cases, ZapRouter 22.246 Bytes Runtime.
-2. FeeHook v1 inklusive echtem CREATE2-`0x20cc`-Deploy-Gate ist implementiert: 22/22 fokussierte Tests, echter PoolManager und 5.331 Bytes Runtime. CapacityReceipt sowie gepinnte v2/v3-TWAP-Adapter sind ebenfalls implementiert und mit 51/51 Tests geprüft. Als Nächstes folgt GenesisEscrow; der vollständige Gesamtbuild folgt nach Migration aller Legacy-Consumer.
+2. FeeHook v1 inklusive echtem CREATE2-`0x20cc`-Deploy-Gate ist implementiert: 22/22 fokussierte Tests, echter PoolManager und 5.331 Bytes Runtime. CapacityReceipt sowie gepinnte v2/v3-TWAP-Adapter sind ebenfalls implementiert und mit 53/53 Tests geprüft; Signaturauthentizität wird vor jeder live-state Refund-Entscheidung bewiesen. Als Nächstes folgt GenesisEscrow; der vollständige Gesamtbuild folgt nach Migration aller Legacy-Consumer.
 3. Launch-Day-Token-/Pool-Gates und stateful Pool-Tiefen-Rechnung für Genesis-Cap und Founder-Seedbudget.
 4. Backtest (Startkorb UND Rotation; vorregistriert).
 5. Website-MVP (Live-Split, Zähler, ehrliche Risiko-Zeile).
