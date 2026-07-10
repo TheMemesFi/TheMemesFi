@@ -31,12 +31,14 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 from .capacity import (
     LIFECYCLE_REHEARSAL_CHAIN_ID,
     NODE_INTERFACE,
+    PREDEPLOY_TOOLCHAIN,
     ZERO_ADDRESS,
     CapacityPolicy,
     CapacityValidationError,
     _address,
     _capacity_authorization_from_calldata,
     _decimalize_ints,
+    _deployment_plan_identity,
     _expected_lifecycle_actions,
     _hash,
     _hex_bytes,
@@ -48,6 +50,7 @@ from .capacity import (
     _safe_artifact,
     _selector,
     _strict_json,
+    _source_replay_identity,
     _uint_string,
     capacity_receipt_digest,
     validate_founder_gas_evidence,
@@ -876,9 +879,9 @@ def _capture_orbit(
     chain = rpc.record("eth_chainId", [])
     if _rpc_quantity(chain, "Orbit chainId") != 4663:
         raise GasCollectionError("Orbit RPC returned the wrong chain")
-    block = rpc.record("eth_getBlockByNumber", ["latest", False])
+    block = rpc.record("eth_getBlockByNumber", ["finalized", False])
     if not isinstance(block, dict):
-        raise GasCollectionError("Orbit latest block is missing")
+        raise GasCollectionError("Orbit finalized block is missing")
     block_number = _rpc_quantity(block.get("number"), "Orbit block number")
     block_hash = _hash(block.get("hash"), "Orbit block hash")
     block_timestamp = _rpc_quantity(block.get("timestamp"), "Orbit block timestamp")
@@ -934,6 +937,7 @@ def _capture_orbit(
     pricing = {
         "rpcUrl": ROBINHOOD_MAINNET_RPC,
         "nodeInterface": NODE_INTERFACE,
+        "pricingBlockTag": "finalized",
         "ethGasPriceWei": str(gas_price),
         "blockBaseFeePerGasWei": str(block_base_fee),
         "configuredL2GasPriceWei": str(max(gas_price, block_base_fee)),
@@ -1111,10 +1115,28 @@ def collect_operational_gas(
             root,
         )
         predeploy_request = {
+            "requestType": "metf.phase0.predeploy-operational-reserve-request",
+            "schemaVersion": 1,
             "chainId": 4663,
-            "snapshotBlock": pricing["pricingBlockNumber"],
-            "snapshotBlockHash": pricing["pricingBlockHash"],
-            "snapshotTimestamp": pricing["pricingBlockTimestamp"],
+            "snapshot": {
+                "blockNumber": pricing["pricingBlockNumber"],
+                "blockHash": pricing["pricingBlockHash"],
+                "timestamp": pricing["pricingBlockTimestamp"],
+                "finality": {
+                    "tag": "finalized",
+                    "blockNumber": pricing["pricingBlockNumber"],
+                    "blockHash": pricing["pricingBlockHash"],
+                },
+            },
+            "expiresAt": str(pricing["pricingBlockTimestamp"] + policy.freshness_seconds),
+            "policyIdentity": {
+                "schemaVersion": 1,
+                "policyType": "metf.phase0.capacity-policy",
+                "sha256": references["capacityPolicy"]["sha256"],
+            },
+            "deploymentPlanIdentity": _deployment_plan_identity(deployment),
+            "sourceReplayIdentity": _source_replay_identity(deployment),
+            "toolchain": dict(PREDEPLOY_TOOLCHAIN),
             "references": {
                 "capacityPolicy": references["capacityPolicy"],
                 "deploymentPlan": references["deploymentPlan"],

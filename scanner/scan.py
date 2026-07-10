@@ -543,13 +543,15 @@ def honeypot_simulation(tok: dict) -> None:
         # High round-trip LOSS is NOT auto-reject: on thin/fragmented v3 liquidity the
         # quoter overstates loss (verified false positive: ARROW read 38.9% here but is
         # clean under the fork probe). So flag + require confirmation via the fork test
-        # (contracts/test/HoneypotProbe.t.sol) before any basket decision. Only a SELL
-        # REVERT (above) is a hard reject.
+        # (contracts/test/fork/Task12CandidatesFork.t.sol) before any basket decision.
+        # This remains candidate-only; only an Admission receipt can bind launch status.
+        # Only a SELL REVERT (above) is a hard reject.
         tok["gates"]["honeypot_sim"] = {"pass": None,
             "detail": detail + " — FLAG: Fork-Probe zur Bestätigung nötig (kann Fehlalarm bei dünner v3-Liquidität sein)"}
         _gate(tok, "honeypot_sim", None, f"Hoher Roundtrip-Verlust {loss*100:.1f}% — Fork-Probe nötig (kein Auto-Reject)")
         tok["flags"].append(
-            f"Hoher Roundtrip-Verlust {loss*100:.1f}% (Quoter) — mit HoneypotProbe.t.sol bestätigen; "
+            f"Hoher Roundtrip-Verlust {loss*100:.1f}% (Quoter) — mit dem candidate-only "
+            "Task12CandidatesFork.t.sol prüfen; "
             f"kann Fehlalarm bei dünner/fragmentierter v3-Liquidität sein")
     else:
         tok["gates"]["honeypot_sim"] = {"pass": True, "detail": detail}

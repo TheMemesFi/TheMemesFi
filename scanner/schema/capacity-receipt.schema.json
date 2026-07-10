@@ -115,13 +115,15 @@
     "policy": {
       "type": "object", "additionalProperties": false,
       "required": [
-        "sha256", "chainId", "basketSize", "projectFeeBps", "canonicalPoolLpFeePips",
+        "schemaVersion", "policyType", "sha256", "chainId", "basketSize", "projectFeeBps", "canonicalPoolLpFeePips",
         "maximumModeledPriceImpactBps", "maximumTwalAllocationBps", "quoteSizesWei",
         "minimumRecommendedOrderWei", "safetyMarginBps", "receiptFreshnessSeconds",
         "genesisTrancheCount", "genesisCommitmentGranularityWei", "tenTrancheCapGranularityWei",
         "binarySearchIterations", "gasReserveMultiplierBps", "maximumTransactionExecutionGasUnits"
       ],
       "properties": {
+        "schemaVersion": {"const": 1},
+        "policyType": {"const": "metf.phase0.capacity-policy"},
         "sha256": {"$ref": "#/$defs/sha256"},
         "chainId": {"const": 4663},
         "basketSize": {"const": 5},
@@ -439,13 +441,14 @@
     "gasPricing": {
       "type": "object", "additionalProperties": false,
       "required": [
-        "rpcUrl", "nodeInterface", "ethGasPriceWei", "blockBaseFeePerGasWei",
+        "rpcUrl", "nodeInterface", "pricingBlockTag", "ethGasPriceWei", "blockBaseFeePerGasWei",
         "configuredL2GasPriceWei", "nodeInterfaceBaseFeeWei", "l1BaseFeeEstimateWei", "pricingBlockNumber",
         "pricingBlockHash", "pricingBlockTimestamp"
       ],
       "properties": {
         "rpcUrl": {"const": "https://rpc.mainnet.chain.robinhood.com"},
         "nodeInterface": {"const": "0x00000000000000000000000000000000000000c8"},
+        "pricingBlockTag": {"const": "finalized"},
         "ethGasPriceWei": {"$ref": "#/$defs/positiveUintString"},
         "blockBaseFeePerGasWei": {"$ref": "#/$defs/positiveUintString"},
         "configuredL2GasPriceWei": {"$ref": "#/$defs/positiveUintString"},

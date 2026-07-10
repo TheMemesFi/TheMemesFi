@@ -196,6 +196,49 @@ class DeploymentBoundAdmissionInputTest(unittest.TestCase):
                 fixture.library_address,
             )
 
+    def test_runtime_loader_rejects_extra_contract_binding_fields(self) -> None:
+        input_attacks = (
+            ("v3-position-manager", lambda fixture: fixture.input_payload["collectorInfrastructure"]["v3PositionManager"]),
+            ("lp-custodian", lambda fixture: fixture.input_payload["collectorInfrastructure"]["lpCustodians"][0]),
+        )
+        for name, select in input_attacks:
+            with self.subTest(name=name), tempfile.TemporaryDirectory() as temp:
+                fixture = AdmissionInputFixture(Path(temp))
+                select(fixture)["attackerControlled"] = True
+                fixture.rewrite_input_only()
+                with self.assertRaisesRegex(InputValidationError, "exact fields"):
+                    load_admission_input(
+                        fixture.config_path,
+                        repo_root=fixture.root,
+                        expected_chain_id=4663,
+                        provenance=fixture.provenance(),
+                    )
+
+        deployment_attacks = (
+            ("factory", lambda fixture: fixture.deployment_payload["deploymentFactory"]),
+            ("contract", lambda fixture: fixture.deployment_payload["contracts"]["metf"]),
+            ("library", lambda fixture: fixture.deployment_payload["libraries"]["genesisVerification"]),
+            ("infrastructure", lambda fixture: fixture.deployment_payload["infrastructure"]["poolManager"]),
+        )
+        for name, select in deployment_attacks:
+            with self.subTest(name=name), tempfile.TemporaryDirectory() as temp:
+                fixture = AdmissionInputFixture(Path(temp))
+                select(fixture)["attackerControlled"] = True
+                deployment_raw = AdmissionInputFixture._write_json(
+                    fixture.deployment_path, fixture.deployment_payload
+                )
+                fixture.input_payload["deploymentReceipt"]["sha256"] = hashlib.sha256(
+                    deployment_raw
+                ).hexdigest()
+                fixture.rewrite_input_only()
+                with self.assertRaisesRegex(InputValidationError, "exact fields"):
+                    load_admission_input(
+                        fixture.config_path,
+                        repo_root=fixture.root,
+                        expected_chain_id=4663,
+                        provenance=fixture.provenance(),
+                    )
+
     def test_predeployment_candidate_is_never_an_admission_input(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
             fixture = AdmissionInputFixture(Path(temp))
@@ -513,6 +556,88 @@ class DeploymentBoundAdmissionInputTest(unittest.TestCase):
             {"deploymentReceipt", "routeCandidateManifest", "policy"}.issubset(
                 set(schema["required"])
             )
+        )
+
+    def test_usd_reference_is_canonical_and_has_no_author_supplied_decimals(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            fixture = AdmissionInputFixture(Path(temp))
+            source = fixture.input_payload["collectorInfrastructure"][
+                "usdPriceSource"
+            ]
+            self.assertNotIn("stableDecimals", source)
+            loaded = load_admission_input(
+                fixture.config_path,
+                repo_root=fixture.root,
+                expected_chain_id=4663,
+                provenance=fixture.provenance(),
+            )
+            self.assertEqual(
+                loaded.collector_infrastructure.usd_price_source.pool.address,
+                "0x69bfaf19c9f377bb306a89aed9f6b07e2c1a8d9a",
+            )
+            self.assertEqual(loaded.collector_infrastructure.usd_price_source.fee, 500)
+
+    def test_usd_reference_substitution_and_depth_inflation_are_rejected(self) -> None:
+        attacks = (
+            ("pool", "address", address(0xDEAD)),
+            ("pool", "codehash", hash32(0xAD)),
+            ("stableToken", "address", address(0xBEEF)),
+            ("stableImplementation", "address", address(0xBEE0)),
+            ("factory", "address", address(0xCAFE)),
+            ("weth", "address", address(0xF00D)),
+        )
+        for binding, field, value in attacks:
+            with self.subTest(binding=binding, field=field), tempfile.TemporaryDirectory() as temp:
+                fixture = AdmissionInputFixture(Path(temp))
+                fixture.input_payload["collectorInfrastructure"]["usdPriceSource"][
+                    binding
+                ][field] = value
+                fixture.rewrite_input_only()
+                with self.assertRaisesRegex(InputValidationError, "canonical USD reference"):
+                    load_admission_input(
+                        fixture.config_path,
+                        repo_root=fixture.root,
+                        expected_chain_id=4663,
+                        provenance=fixture.provenance(),
+                    )
+
+        for policy_field, forged_value in (
+            ("minimumUsdReferenceStableReserveRaw", 1),
+            ("minimumUsdReferenceActiveLiquidity", 1),
+        ):
+            with self.subTest(policy_field=policy_field), tempfile.TemporaryDirectory() as temp:
+                fixture = AdmissionInputFixture(Path(temp))
+                fixture.input_payload["policy"][policy_field] = forged_value
+                fixture.rewrite_input_only()
+                with self.assertRaisesRegex(InputValidationError, "canonical USD reference"):
+                    load_admission_input(
+                        fixture.config_path,
+                        repo_root=fixture.root,
+                        expected_chain_id=4663,
+                        provenance=fixture.provenance(),
+                    )
+
+    def test_schema_pins_complete_usd_reference_identity_and_depth(self) -> None:
+        schema = json.loads(
+            (Path(__file__).resolve().parents[1] / "schema" / "admission-input.schema.json").read_text()
+        )
+        source = schema["properties"]["collectorInfrastructure"]["properties"][
+            "usdPriceSource"
+        ]
+        self.assertNotIn("stableDecimals", source["properties"])
+        self.assertEqual(source["properties"]["fee"]["const"], 500)
+        self.assertEqual(
+            source["properties"]["pool"]["properties"]["address"]["const"],
+            "0x69bfaf19c9f377bb306a89aed9f6b07e2c1a8d9a",
+        )
+        policy = schema["properties"]["policy"]["properties"]
+        self.assertEqual(
+            policy["minimumUsdReferenceStableReserveRaw"]["const"],
+            1_000_000_000_000,
+        )
+        self.assertEqual(
+            policy["minimumUsdReferenceActiveLiquidity"]["const"],
+            1_000_000_000_000_000_000,
         )
 
 

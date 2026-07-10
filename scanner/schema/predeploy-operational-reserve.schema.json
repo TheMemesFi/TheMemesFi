@@ -6,7 +6,7 @@
   "additionalProperties": false,
   "required": [
     "receiptType", "schemaVersion", "status", "launchable", "blockers", "chainId",
-    "snapshot", "expiresAt", "bindings", "deploymentPlanIdentity", "sourceReplayIdentity", "policy",
+    "snapshot", "expiresAt", "bindings", "deploymentPlanIdentity", "sourceReplayIdentity", "toolchain", "policy",
     "gasEvidence", "configuredValidatedOperationalReserve", "typedData",
     "eip712Digest", "reproduceCommand"
   ],
@@ -22,7 +22,14 @@
     },
     "chainId": {"const": 4663},
     "snapshot": {
-      "$ref": "capacity-receipt.schema.json#/$defs/snapshot"
+      "type": "object", "additionalProperties": false,
+      "required": ["blockNumber", "blockHash", "timestamp", "finality"],
+      "properties": {
+        "blockNumber": {"type": "integer", "minimum": 1},
+        "blockHash": {"$ref": "capacity-receipt.schema.json#/$defs/nonZeroBytes32"},
+        "timestamp": {"type": "integer", "minimum": 1},
+        "finality": {"$ref": "#/$defs/finality"}
+      }
     },
     "expiresAt": {
       "$ref": "capacity-receipt.schema.json#/$defs/positiveUintString"
@@ -53,6 +60,7 @@
     },
     "deploymentPlanIdentity": {"$ref": "#/$defs/deploymentPlanIdentity"},
     "sourceReplayIdentity": {"$ref": "#/$defs/sourceReplayIdentity"},
+    "toolchain": {"$ref": "#/$defs/toolchain"},
     "policy": {
       "$ref": "capacity-receipt.schema.json#/$defs/policy"
     },
@@ -67,6 +75,15 @@
     "reproduceCommand": {"type": "string", "minLength": 1}
   },
   "$defs": {
+    "finality": {
+      "type": "object", "additionalProperties": false,
+      "required": ["tag", "blockNumber", "blockHash"],
+      "properties": {
+        "tag": {"const": "finalized"},
+        "blockNumber": {"type": "integer", "minimum": 1},
+        "blockHash": {"$ref": "capacity-receipt.schema.json#/$defs/nonZeroBytes32"}
+      }
+    },
     "roles": {
       "type": "object", "additionalProperties": false,
       "required": ["guardian", "feeRecipient", "opener", "keeper", "capacitySigner", "founder"],
@@ -86,6 +103,25 @@
         "attestationSha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
         "compilerInputSha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
         "compilerOutputSha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+      }
+    },
+    "toolchain": {
+      "type": "object", "additionalProperties": false,
+      "required": [
+        "foundryVersion", "foundryCommit", "solcIdentity", "evmVersion",
+        "optimizer", "viaIR"
+      ],
+      "properties": {
+        "foundryVersion": {"const": "1.7.1"},
+        "foundryCommit": {"const": "4072e48705af9d93e3c0f6e29e93b5e9a40caed8"},
+        "solcIdentity": {"const": "0.8.26+commit.8a97fa7a"},
+        "evmVersion": {"const": "cancun"},
+        "optimizer": {
+          "type": "object", "additionalProperties": false,
+          "required": ["enabled", "runs"],
+          "properties": {"enabled": {"const": true}, "runs": {"const": 200}}
+        },
+        "viaIR": {"const": false}
       }
     },
     "deploymentPlanIdentity": {

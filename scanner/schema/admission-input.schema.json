@@ -11,6 +11,7 @@
     "rpcUrl",
     "deploymentReceipt",
     "routeCandidateManifest",
+    "collectorInfrastructure",
     "policy"
   ],
   "properties": {
@@ -20,6 +21,88 @@
     "rpcUrl": {"type": "string", "pattern": "^https://"},
     "deploymentReceipt": {"$ref": "#/$defs/deploymentArtifact"},
     "routeCandidateManifest": {"$ref": "#/$defs/artifact"},
+    "collectorInfrastructure": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["v3PositionManager", "usdPriceSource", "lpCustodians", "v3Positions"],
+      "properties": {
+        "v3PositionManager": {"$ref": "#/$defs/contract"},
+        "usdPriceSource": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["pool", "stableToken", "stableImplementation", "weth", "factory", "fee"],
+          "properties": {
+            "pool": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["address", "codehash"],
+              "properties": {
+                "address": {"const": "0x69bfaf19c9f377bb306a89aed9f6b07e2c1a8d9a"},
+                "codehash": {"const": "0x74a16c3b1b4ac8903c54a9edad666d4c87512cb78ed0723538acd84d1b56c5b5"}
+              }
+            },
+            "stableToken": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["address", "codehash"],
+              "properties": {
+                "address": {"const": "0x5fc5360d0400a0fd4f2af552add042d716f1d168"},
+                "codehash": {"const": "0x864cc9ad53b338b82da1f7cab85ab0b3d5c8861acb422b6fec63cf36234f36a6"}
+              }
+            },
+            "stableImplementation": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["address", "codehash"],
+              "properties": {
+                "address": {"const": "0x68184c449e1a8f34fa18d289737129fd27b66f8f"},
+                "codehash": {"const": "0x3a551ac5c744af57e68a1d1431ac403c0f516ffd7d224a75746aee11fc4f3baf"}
+              }
+            },
+            "weth": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["address", "codehash"],
+              "properties": {
+                "address": {"const": "0x0bd7d308f8e1639fab988df18a8011f41eacad73"},
+                "codehash": {"const": "0x5706be52f64875fee65a2cec0d80e47a23d8793cbe85d214b48445e2d05f5353"}
+              }
+            },
+            "factory": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["address", "codehash"],
+              "properties": {
+                "address": {"const": "0x1f7d7550b1b028f7571e69a784071f0205fd2efa"},
+                "codehash": {"const": "0xec72b1abd1f2faee020cfea9c646bd8994f9fb389054f6e574f103a895091739"}
+              }
+            },
+            "fee": {"const": 500}
+          }
+        },
+        "lpCustodians": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {"$ref": "#/$defs/contract"}
+        },
+        "v3Positions": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["tokenIndex", "custodian", "positionId"],
+            "properties": {
+              "tokenIndex": {"type": "integer", "minimum": 0, "maximum": 4},
+              "custodian": {"$ref": "#/$defs/address"},
+              "positionId": {"type": "integer", "minimum": 0}
+            }
+          }
+        }
+      }
+    },
     "policy": {
       "type": "object",
       "additionalProperties": false,
@@ -32,6 +115,8 @@
         "maximumTwalSampleGapSeconds",
         "minimumAgeSeconds",
         "minimumContinuityDays",
+        "minimumUsdReferenceStableReserveRaw",
+        "minimumUsdReferenceActiveLiquidity",
         "trustedLockerCodehashes"
       ],
       "properties": {
@@ -43,6 +128,8 @@
         "maximumTwalSampleGapSeconds": {"type": "integer", "minimum": 1},
         "minimumAgeSeconds": {"type": "integer", "minimum": 1},
         "minimumContinuityDays": {"type": "integer", "minimum": 1},
+        "minimumUsdReferenceStableReserveRaw": {"const": 1000000000000},
+        "minimumUsdReferenceActiveLiquidity": {"const": 1000000000000000000},
         "trustedLockerCodehashes": {
           "type": "array",
           "items": {"$ref": "#/$defs/nonZeroBytes32"},
@@ -55,6 +142,16 @@
     "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
     "commit": {"type": "string", "pattern": "^[0-9a-f]{40}$"},
     "nonZeroBytes32": {"type": "string", "pattern": "^(?!0x0{64}$)0x[0-9a-f]{64}$"},
+    "address": {"type": "string", "pattern": "^0x[0-9a-f]{40}$"},
+    "contract": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["address", "codehash"],
+      "properties": {
+        "address": {"$ref": "#/$defs/address"},
+        "codehash": {"$ref": "#/$defs/nonZeroBytes32"}
+      }
+    },
     "artifact": {
       "type": "object",
       "additionalProperties": false,

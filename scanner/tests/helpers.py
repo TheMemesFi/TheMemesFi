@@ -3,7 +3,25 @@ from __future__ import annotations
 import hashlib
 import json
 from pathlib import Path
-from typing import Any, Dict
+from typing import Any, Dict, Mapping, Sequence, Tuple
+
+from scanner.metf.rpc import keccak256
+
+from scanner.metf.admission_input import (
+    CANONICAL_USD_REFERENCE_FACTORY_ADDRESS_4663,
+    CANONICAL_USD_REFERENCE_FACTORY_CODEHASH_4663,
+    CANONICAL_USD_REFERENCE_FEE_4663,
+    CANONICAL_USD_REFERENCE_POOL_ADDRESS_4663,
+    CANONICAL_USD_REFERENCE_POOL_CODEHASH_4663,
+    CANONICAL_USD_REFERENCE_STABLE_ADDRESS_4663,
+    CANONICAL_USD_REFERENCE_STABLE_CODEHASH_4663,
+    CANONICAL_USD_REFERENCE_STABLE_IMPLEMENTATION_ADDRESS_4663,
+    CANONICAL_USD_REFERENCE_STABLE_IMPLEMENTATION_CODEHASH_4663,
+    CANONICAL_USD_REFERENCE_WETH_ADDRESS_4663,
+    CANONICAL_USD_REFERENCE_WETH_CODEHASH_4663,
+    MINIMUM_USD_REFERENCE_ACTIVE_LIQUIDITY_4663,
+    MINIMUM_USD_REFERENCE_STABLE_RESERVE_RAW_4663,
+)
 
 
 BASKET = (
@@ -28,6 +46,163 @@ def address(number: int) -> str:
 
 def hash32(byte: int) -> str:
     return "0x" + ("{:02x}".format(byte) * 32)
+
+
+def rlp_encode(value: Any) -> bytes:
+    """Encode the strict RLP subset used by synthetic Ethereum test tries."""
+
+    if isinstance(value, int):
+        if value < 0:
+            raise ValueError("RLP integer must be non-negative")
+        value = b"" if value == 0 else value.to_bytes(
+            (value.bit_length() + 7) // 8, "big"
+        )
+    if isinstance(value, bytes):
+        if len(value) == 1 and value[0] < 0x80:
+            return value
+        if len(value) < 56:
+            return bytes((0x80 + len(value),)) + value
+        length = len(value).to_bytes((len(value).bit_length() + 7) // 8, "big")
+        return bytes((0xB7 + len(length),)) + length + value
+    if isinstance(value, (list, tuple)):
+        payload = b"".join(rlp_encode(item) for item in value)
+        if len(payload) < 56:
+            return bytes((0xC0 + len(payload),)) + payload
+        length = len(payload).to_bytes(
+            (len(payload).bit_length() + 7) // 8, "big"
+        )
+        return bytes((0xF7 + len(length),)) + length + payload
+    raise ValueError("unsupported RLP value")
+
+
+def _trie_nibbles(raw: bytes) -> Tuple[int, ...]:
+    return tuple(part for byte in raw for part in (byte >> 4, byte & 0x0F))
+
+
+def _trie_compact(path: Sequence[int], *, leaf: bool) -> bytes:
+    nibbles = list(path)
+    flag = 2 if leaf else 0
+    if len(nibbles) % 2:
+        nibbles.insert(0, flag + 1)
+    else:
+        nibbles[0:0] = [flag, 0]
+    return bytes(
+        (nibbles[index] << 4) | nibbles[index + 1]
+        for index in range(0, len(nibbles), 2)
+    )
+
+
+class SyntheticMpt:
+    """Deterministic dependency-free MPT builder plus inclusion/absence proofs.
+
+    Keys are the already-hashed 32-byte trie paths used by Ethereum's account
+    and storage tries. Values are the bytes stored in the leaf (account RLP or
+    storage-value RLP). The returned proof omits embedded child nodes exactly
+    as an EIP-1186 client does.
+    """
+
+    def __init__(self, values: Mapping[bytes, bytes]) -> None:
+        if not values:
+            raise ValueError("synthetic MPT requires at least one value")
+        if any(len(key) != 32 for key in values):
+            raise ValueError("synthetic MPT keys must be bytes32")
+        items = tuple(
+            sorted(
+                ((_trie_nibbles(key), value) for key, value in values.items()),
+                key=lambda item: item[0],
+            )
+        )
+        self._root = self._build(items, 0)
+        self._root_encoded = self._encode(self._root)
+        self.root_hash = keccak256(self._root_encoded)
+
+    @classmethod
+    def _build(cls, items, depth: int):
+        if len(items) == 1:
+            key, value = items[0]
+            return ("leaf", key[depth:], value)
+        common = 0
+        while all(
+            depth + common < len(key)
+            and key[depth + common] == items[0][0][depth + common]
+            for key, _value in items
+        ):
+            common += 1
+        if common:
+            return (
+                "extension",
+                items[0][0][depth : depth + common],
+                cls._build(items, depth + common),
+            )
+        groups = {}
+        branch_value = b""
+        for key, value in items:
+            if depth == len(key):
+                if branch_value:
+                    raise ValueError("duplicate synthetic MPT key")
+                branch_value = value
+            else:
+                groups.setdefault(key[depth], []).append((key, value))
+        children = tuple(
+            cls._build(tuple(groups[index]), depth + 1)
+            if index in groups
+            else None
+            for index in range(16)
+        )
+        return ("branch", children, branch_value)
+
+    @classmethod
+    def _encode(cls, node) -> bytes:
+        kind = node[0]
+        if kind == "leaf":
+            return rlp_encode([_trie_compact(node[1], leaf=True), node[2]])
+        if kind == "extension":
+            child = cls._encode(node[2])
+            reference = child if len(child) < 32 else keccak256(child)
+            return rlp_encode(
+                [_trie_compact(node[1], leaf=False), reference]
+            )
+        children, value = node[1], node[2]
+        encoded_children = []
+        for child_node in children:
+            if child_node is None:
+                encoded_children.append(b"")
+                continue
+            child = cls._encode(child_node)
+            encoded_children.append(child if len(child) < 32 else keccak256(child))
+        return rlp_encode(encoded_children + [value])
+
+    def proof(self, key: bytes) -> Tuple[bytes, ...]:
+        """Return a canonical inclusion proof, or an authenticated absence proof."""
+
+        if len(key) != 32:
+            raise ValueError("synthetic MPT proof key must be bytes32")
+        path = _trie_nibbles(key)
+        node = self._root
+        depth = 0
+        proof = [self._root_encoded]
+        while True:
+            kind = node[0]
+            if kind == "leaf":
+                return tuple(proof)
+            if kind == "extension":
+                segment = node[1]
+                if tuple(path[depth : depth + len(segment)]) != segment:
+                    return tuple(proof)
+                depth += len(segment)
+                child_node = node[2]
+            else:
+                children = node[1]
+                if depth >= len(path):
+                    return tuple(proof)
+                child_node = children[path[depth]]
+                depth += 1
+                if child_node is None:
+                    return tuple(proof)
+            child = self._encode(child_node)
+            if len(child) >= 32:
+                proof.append(child)
+            node = child_node
 
 
 PROJECT_KEYS = (
@@ -71,6 +246,16 @@ class AdmissionInputFixture:
         self.weth_address = address(0x700)
         self.venue_routers = {"v2": address(0x501), "v3": address(0x500)}
         self.venue_factories = {"v2": address(0x601), "v3": address(0x600)}
+        self.collector_addresses = {
+            "v3PositionManager": address(0x800),
+            "usdPool": CANONICAL_USD_REFERENCE_POOL_ADDRESS_4663,
+            "stableToken": CANONICAL_USD_REFERENCE_STABLE_ADDRESS_4663,
+            "stableImplementation": CANONICAL_USD_REFERENCE_STABLE_IMPLEMENTATION_ADDRESS_4663,
+            "usdWeth": CANONICAL_USD_REFERENCE_WETH_ADDRESS_4663,
+            "usdFactory": CANONICAL_USD_REFERENCE_FACTORY_ADDRESS_4663,
+            "noxaLocker": address(0x803),
+            "marianLocker": address(0x804),
+        }
         self.router_addresses = [
             self.venue_routers["v2" if index == 2 else "v3"] for index in range(5)
         ]
@@ -108,6 +293,14 @@ class AdmissionInputFixture:
                 "hash": hash32(0x12),
                 "timestamp": 1_800_000_000,
             },
+            "deploymentFactory": {
+                "address": address(0x0F0),
+                "codehash": RUNTIME_HASH,
+                "deploymentTx": hash32(0x0F),
+                "sourceVerificationUrl": "https://explorer.example/address/{}?tab=contract".format(
+                    address(0x0F0)
+                ),
+            },
             "contracts": {key: self._contract(key) for key in PROJECT_KEYS},
             "libraries": {
                 key: {"address": library_address, "codehash": RUNTIME_HASH}
@@ -118,6 +311,8 @@ class AdmissionInputFixture:
                 for symbol, token in BASKET
             ],
             "routeHash": ROUTE_HASH,
+            "seedConfigHash": hash32(0x66),
+            "requiredFounderNotional": 10,
             "canonicalPoolKey": {
                 "currency0": ZERO_ADDRESS,
                 "currency1": self.project_addresses["metf"],
@@ -218,6 +413,55 @@ class AdmissionInputFixture:
                 "file": self.route_path.relative_to(self.root).as_posix(),
                 "sha256": hashlib.sha256(route_raw).hexdigest(),
             },
+            "collectorInfrastructure": {
+                "v3PositionManager": {
+                    "address": self.collector_addresses["v3PositionManager"],
+                    "codehash": RUNTIME_HASH,
+                },
+                "usdPriceSource": {
+                    "pool": {
+                        "address": self.collector_addresses["usdPool"],
+                        "codehash": CANONICAL_USD_REFERENCE_POOL_CODEHASH_4663,
+                    },
+                    "stableToken": {
+                        "address": self.collector_addresses["stableToken"],
+                        "codehash": CANONICAL_USD_REFERENCE_STABLE_CODEHASH_4663,
+                    },
+                    "stableImplementation": {
+                        "address": self.collector_addresses["stableImplementation"],
+                        "codehash": CANONICAL_USD_REFERENCE_STABLE_IMPLEMENTATION_CODEHASH_4663,
+                    },
+                    "weth": {
+                        "address": self.collector_addresses["usdWeth"],
+                        "codehash": CANONICAL_USD_REFERENCE_WETH_CODEHASH_4663,
+                    },
+                    "factory": {
+                        "address": self.collector_addresses["usdFactory"],
+                        "codehash": CANONICAL_USD_REFERENCE_FACTORY_CODEHASH_4663,
+                    },
+                    "fee": CANONICAL_USD_REFERENCE_FEE_4663,
+                },
+                "lpCustodians": [
+                    {
+                        "address": self.collector_addresses["noxaLocker"],
+                        "codehash": RUNTIME_HASH,
+                    },
+                    {
+                        "address": self.collector_addresses["marianLocker"],
+                        "codehash": RUNTIME_HASH,
+                    },
+                ],
+                "v3Positions": [
+                    {
+                        "tokenIndex": index,
+                        "custodian": self.collector_addresses[
+                            "marianLocker" if index == 3 else "noxaLocker"
+                        ],
+                        "positionId": 100 + index,
+                    }
+                    for index in (0, 1, 3, 4)
+                ],
+            },
             "policy": {
                 "maximumRoundtripLossBps": 3000,
                 "maxHolderShareBps": 1000,
@@ -227,6 +471,8 @@ class AdmissionInputFixture:
                 "maximumTwalSampleGapSeconds": 3_600,
                 "minimumAgeSeconds": 432_000,
                 "minimumContinuityDays": 5,
+                "minimumUsdReferenceStableReserveRaw": MINIMUM_USD_REFERENCE_STABLE_RESERVE_RAW_4663,
+                "minimumUsdReferenceActiveLiquidity": MINIMUM_USD_REFERENCE_ACTIVE_LIQUIDITY_4663,
                 "trustedLockerCodehashes": [],
             },
         }

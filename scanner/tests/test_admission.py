@@ -175,6 +175,7 @@ class LiquidityLockTest(unittest.TestCase):
             "poolAddress": "0x" + "11" * 20,
             "positionId": 123,
             "owner": "0x000000000000000000000000000000000000dead",
+            "ownerKind": "burn",
             "positionBelongsToPool": True,
             "ownershipVerified": True,
             "valuationVerified": True,
@@ -207,6 +208,7 @@ class LiquidityLockTest(unittest.TestCase):
             "poolAddress": "0x" + "11" * 20,
             "positionId": 123,
             "owner": "0x000000000000000000000000000000000000dead",
+            "ownerKind": "burn",
             "lockedUsdMicros": 150_000_000_000,
             "positionBelongsToPool": True,
             "ownershipVerified": True,
@@ -224,12 +226,25 @@ class LiquidityLockTest(unittest.TestCase):
         gates["lp_lock"] = result
         self.assertFalse(decide_admission(gates).admitted)
 
+        lower_bound = evaluate_lp_lock(
+            [position], 100_000_000_000, set(), complete=False
+        )
+        self.assertEqual(lower_bound.status, GateStatus.PASS)
+        below = evaluate_lp_lock(
+            [dict(position, lockedUsdMicros=99_999_999_999)],
+            100_000_000_000,
+            set(),
+            complete=False,
+        )
+        self.assertEqual(below.status, GateStatus.UNKNOWN)
+
     def test_duplicate_or_unbound_lp_position_identity_is_unknown(self) -> None:
         position = {
             "venue": "v3",
             "poolAddress": "0x" + "11" * 20,
             "positionId": 987,
             "owner": "0x000000000000000000000000000000000000dead",
+            "ownerKind": "burn",
             "lockedUsdMicros": 75_000_000_000,
             "positionBelongsToPool": True,
             "ownershipVerified": True,
@@ -266,6 +281,39 @@ class LiquidityLockTest(unittest.TestCase):
             ).status,
             GateStatus.PASS,
         )
+
+    def test_complete_unlocked_positions_produce_fail_not_unknown(self) -> None:
+        common = {
+            "venue": "v2",
+            "poolAddress": "0x" + "11" * 20,
+            "lpTokenAddress": "0x" + "11" * 20,
+            "positionBelongsToPool": True,
+            "ownershipVerified": True,
+            "valuationVerified": True,
+            "ownerEvidenceSha256": "aa" * 32,
+            "positionEvidenceSha256": "bb" * 32,
+            "valuationEvidenceSha256": "cc" * 32,
+            "lockVerified": False,
+        }
+        positions = [
+            dict(
+                common,
+                owner="0x" + "22" * 20,
+                ownerKind="eoa",
+                lockedUsdMicros=140_000_000_000,
+            ),
+            dict(
+                common,
+                owner="0x" + "33" * 20,
+                ownerKind="unlocked-contract",
+                lockedUsdMicros=10_000_000_000,
+            ),
+        ]
+        result = evaluate_lp_lock(
+            positions, 1, set(), complete=True
+        )
+        self.assertEqual(result.status, GateStatus.FAIL)
+        self.assertIn("verified locked value 0", result.detail)
 
 
 class MarketEvidenceSemanticsTest(unittest.TestCase):

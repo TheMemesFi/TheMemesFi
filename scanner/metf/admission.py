@@ -196,19 +196,40 @@ def evaluate_holder_concentration(
 
         if address in BURN_ADDRESSES:
             continue
+        if holder.get("conservativelyIncluded") is True:
+            # No EOA claim is made. Unknown/unclassified contracts remain in the
+            # concentration denominator and can themselves be the largest
+            # holder; only positively proven pools/lockers are excluded.
+            circulating += balance
+            if balance > largest_balance:
+                largest_balance = balance
+                largest_address = address
+            continue
         if holder.get("isContract") is True:
             if (
-                holder.get("classification") not in EXCLUDABLE_CONTRACT_CLASSIFICATIONS
-                or holder.get("classificationVerified") is not True
-                or not _valid_codehash(holder.get("codehash"))
-                or not _valid_sha256(holder.get("classificationEvidenceSha256"))
+                holder.get("classification") in EXCLUDABLE_CONTRACT_CLASSIFICATIONS
+                and holder.get("classificationVerified") is True
+                and _valid_codehash(holder.get("codehash"))
+                and _valid_sha256(holder.get("classificationEvidenceSha256"))
             ):
+                continue
+            if (
+                holder.get("classification") == "other"
+                and holder.get("classificationVerified") is True
+                and _valid_codehash(holder.get("codehash"))
+                and _valid_sha256(holder.get("classificationEvidenceSha256"))
+            ):
+                circulating += balance
+                if balance > largest_balance:
+                    largest_balance = balance
+                    largest_address = address
+                continue
+            else:
                 return _fixture(
                     name,
                     GateStatus.UNKNOWN,
                     "contract holder {} lacks verified classification".format(address),
                 )
-            continue
         if holder.get("isContract") is not False:
             return _fixture(name, GateStatus.UNKNOWN, "holder type is not proven")
         circulating += balance
@@ -227,7 +248,7 @@ def evaluate_holder_concentration(
     return _fixture(
         name,
         status,
-        "largest EOA {} has {} bps of classified circulating supply (limit {} bps)".format(
+        "largest non-excluded holder {} has {} bps of classified circulating supply (limit {} bps)".format(
             largest_address or "none", share_bps, max_share_bps
         ),
     )
@@ -241,8 +262,6 @@ def evaluate_lp_lock(
     complete: bool,
 ) -> GateResult:
     name = "lp_lock"
-    if complete is not True:
-        return _fixture(name, GateStatus.UNKNOWN, "LP enumeration is incomplete")
     if (
         isinstance(minimum_locked_usd_micros, bool)
         or not isinstance(minimum_locked_usd_micros, int)
@@ -254,6 +273,7 @@ def evaluate_lp_lock(
 
     trusted = {value.lower() for value in trusted_locker_codehashes if _valid_codehash(value)}
     verified_locked = 0
+    uncertain_locked = 0
     seen_positions = set()
     for position in positions:
         if not isinstance(position, Mapping):
@@ -299,14 +319,46 @@ def evaluate_lp_lock(
                     GateStatus.UNKNOWN,
                     "v2 LP-token identity is missing or does not match the pool",
                 )
-            identity = (venue, pool, "lpTokenAddress", lp_token)
+            # A v2 pool is itself the fungible LP token, so one enumerated
+            # position exists per current holder, not per pool.  Omitting the
+            # holder from the identity would incorrectly reject every pool with
+            # more than one LP holder as a duplicate.
+            identity = (venue, pool, "lpTokenHolder", lp_token, owner)
         if identity in seen_positions:
             return _fixture(name, GateStatus.UNKNOWN, "duplicate LP position identity")
         seen_positions.add(identity)
 
+        owner_kind = position.get("ownerKind")
         if owner in BURN_ADDRESSES:
+            if owner_kind != "burn":
+                return _fixture(
+                    name,
+                    GateStatus.UNKNOWN,
+                    "burn ownership is not classified consistently",
+                )
             verified_locked += value
             continue
+        if owner_kind in ("eoa", "unlocked-contract"):
+            # Complete enumeration must include unlocked positions as well. They
+            # contribute zero, but their existence is not an unknown fact and
+            # must not prevent the scanner from proving that the locked subset
+            # falls below the minimum.
+            if position.get("lockVerified") is not False:
+                return _fixture(
+                    name,
+                    GateStatus.UNKNOWN,
+                    "unlocked LP owner is not classified consistently",
+                )
+            continue
+        if owner_kind in ("unknown", "locker-candidate"):
+            # The position is real and valued, but its custody semantics are not
+            # proven.  Preserve its full value as a conservative upper bound.
+            # This allows a hard FAIL when even every uncertain position being
+            # locked could not reach the policy minimum.
+            uncertain_locked += value
+            continue
+        if owner_kind != "locker":
+            return _fixture(name, GateStatus.UNKNOWN, "LP owner classification is missing")
         codehash = str(position.get("ownerCodehash") or "").lower()
         if (
             not _valid_codehash(codehash)
@@ -316,13 +368,22 @@ def evaluate_lp_lock(
             return _fixture(name, GateStatus.UNKNOWN, "locker contract is not semantically verified")
         verified_locked += value
 
-    status = GateStatus.PASS if verified_locked >= minimum_locked_usd_micros else GateStatus.FAIL
+    if verified_locked >= minimum_locked_usd_micros:
+        status = GateStatus.PASS
+    elif complete is not True:
+        status = GateStatus.UNKNOWN
+    elif verified_locked + uncertain_locked < minimum_locked_usd_micros:
+        status = GateStatus.FAIL
+    else:
+        status = GateStatus.UNKNOWN
     return _fixture(
         name,
         status,
-        "verified locked value {} micros {} minimum {} micros".format(
+        "verified locked value {} micros; uncertain upper bound {} micros; enumeration {}; {} minimum {} micros".format(
             verified_locked,
-            ">=" if status is GateStatus.PASS else "<",
+            uncertain_locked,
+            "complete" if complete is True else "incomplete",
+            ">=" if status is GateStatus.PASS else "potentially reaches" if status is GateStatus.UNKNOWN else "cannot reach",
             minimum_locked_usd_micros,
         ),
     )
@@ -479,11 +540,12 @@ def evaluate_trading_continuity(
             isinstance(trades, bool)
             or not isinstance(trades, int)
             or trades <= 0
-            or isinstance(volume, bool)
-            or not isinstance(volume, int)
-            or volume <= 0
         ):
             return _fixture(name, GateStatus.FAIL, "zero or invalid trading day")
+        if volume is not None and (
+            isinstance(volume, bool) or not isinstance(volume, int) or volume <= 0
+        ):
+            return _fixture(name, GateStatus.FAIL, "zero or invalid trading volume")
         parsed.append(current)
     if parsed[-1] != expected_end:
         return _fixture(name, GateStatus.UNKNOWN, "continuity does not end at snapshot date")

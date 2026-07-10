@@ -4,11 +4,11 @@ Off-chain automation of the five-layer criteria catalog from [`MASTERPLAN.md`](.
 ("Etagen"). Python 3.9+, ausschließlich Standardbibliothek.
 
 > **Launch-Regel:** `discovery` ist immer unverbindlich. Nur `admission` erzeugt einen
-> Deployment-gebundenen Receipt. Aktuell bleiben sieben Collector-Gates bewusst
-> `UNKNOWN`: Admin/Code-Freeze, Roundtrip, LP-Lock, Holder-Konzentration, TWAL,
-> Token-Alter und Trading-Kontinuität. Zusätzlich bleibt auch `bytecode` `UNKNOWN`,
-> bis eine Task10-Build-Attestation durch einen unabhängigen Clean-Source-A-Rebuild
-> verifiziert werden kann. Daher ist aktuell kein Receipt `launchable`.
+> Deployment-gebundenen Receipt. Fehlende kryptografische Beweise bleiben immer
+> `UNKNOWN`: insbesondere dürfen archivierte `ownerOf`-/`positions`-/`balanceOf`-/
+> `slot0`-Calls weder LP-Lock noch TWAL auf `PASS` setzen. Der aktuelle 24h-TWAL-Pfad
+> besitzt noch keinen stateRoot-gebundenen, protokollakkumulierten Vollbeweis. Daher
+> ist noch kein Receipt `launchable`.
 
 ```
 scanner/
@@ -47,8 +47,22 @@ python3 scanner/scan.py admission --chain 4663 --block 12345678 \
 Nur der explizite Admission-Pfad ist bindend. Er prüft content-addressed Task10-/Task11-
 Artefakte, Git-Provenance, blockgepinnte RPC-Antworten und berechnet Gate-Status aus den
 archivierten Rohbelegen neu. Ein fehlendes oder `UNKNOWN` Gate blockiert den Launch.
+Jeder Snapshot- und Bestätigungsblock wird aus dem vollständigen Nitro/Ethereum-Header
+neu gehasht. Erst danach bindet der Scanner `stateRoot`, `mixHash` und Robinhood Nitros
+`l1BlockNumber` (Bytes 8–15 des `mixHash`) an den beworbenen Block-Hash.
 
 Die folgenden Abschnitte beschreiben den älteren Discovery-Report und sind **nicht bindend**.
+
+### NOXA-Verträge ohne Explorer-Source
+
+Für NOXA-Token und den gemeinsamen Robinhood-LP-Locker akzeptiert Admission keinen
+Explorer-Namen als Beweis. Der Scanner archiviert stattdessen den exakten
+stateRoot-gebundenen Runtime-Code, das SHA-256-gepinnte NOXA-Frontend-ABI und zwei
+content-addressed Semantik-Receipts. Der konvergente EVM-Fixpoint muss jeden
+Dispatcher-Einstieg, jeden `SSTORE` und jeden externen Call erfassen. Token dürfen nur
+die drei ERC-20-Schreiber besitzen; der Locker darf weder NFT-Transfer noch
+Liquiditätsabbau, Proxy, `delegatecall`, `create` oder `selfdestruct` erreichen. Jede
+Abweichung wird `UNKNOWN`/`FAIL`, niemals stillschweigend `PASS`.
 
 ### Legacy-Discovery-Filter (NON-BINDING)
 
@@ -62,7 +76,7 @@ Die folgenden Abschnitte beschreiben den älteren Discovery-Report und sind **ni
 | 2 | Holder count | ≥ 500 | Blockscout |
 | 2 | Not an obvious infra/stock token | symbol denylist (WETH, USDG, USDE, USDC, USDT, DAI, WBTC, …) + name contains "Robinhood Token" (tokenized stocks) | metadata |
 | 2 | Contract bytecode exists | `eth_getCode` non-empty | JSON-RPC (mainnet 4663) |
-| 2 | **Honeypot sell-simulation** — QuoterV2 buy then sell at the working fee tier; **sell-revert ⇒ hard reject**. High round-trip loss ⇒ **FLAG only** (confirm with the fork probe — the quoter overstates loss on thin/fragmented v3 liquidity; verified false positive: ARROW read 38.9% but is clean under the fork test) | `eth_call` to QuoterV2 + `contracts/test/HoneypotProbe.t.sol` | JSON-RPC / fork |
+| 2 | **Honeypot sell-simulation** — QuoterV2 buy then sell at the working fee tier; **sell-revert ⇒ hard reject**. High round-trip loss ⇒ **FLAG only** (candidate-only fork follow-up; kein Admission-Beweis) | `eth_call` to QuoterV2 + `contracts/test/fork/Task12CandidatesFork.t.sol` | JSON-RPC / fork |
 | 2 | **Holder concentration** — largest single non-pool, non-contract EOA share, normalised against on-chain `totalSupply` | ≤ 35% | Blockscout holders + RPC `totalSupply` |
 | 3 | Ranking of survivors: `score = 0.4·pct(liquidity) + 0.3·pct(holders) + 0.3·pct(volume_consistency)` with `volume_consistency = min(vol24h, 2·liquidity)` | percentiles within this run's survivor field | computed |
 
@@ -113,10 +127,11 @@ the young chain (July 2026) and should be tightened as the chain matures.
    curated bridge-contract registry for chain 4663 — same gap as LP-NFT-lock.
 
 Note: **momentum (Layer 3)**, **holder concentration (Layer 2)**, **Layer 5 tripwires**
-(`watch.py`), the **fork-based honeypot probe** (`contracts/test/HoneypotProbe.t.sol`) and a
-**partial nativeness check** exist in Discovery/Watchdog. Das bedeutet ausdrücklich nicht,
-dass der Launch-Admission-Pfad vollständig ist; dort fehlen die sieben oben genannten
-Scanner-eigenen Collector.
+(`watch.py`), der **candidate-only Fork-Test**
+(`contracts/test/fork/Task12CandidatesFork.t.sol`) und eine **partial nativeness check**
+existieren in Discovery/Watchdog. Das ist kein Launch-Beleg. Admission bleibt blockiert,
+solange LP-Custody/-Bewertung und 24h-TWAL nicht vollständig stateRoot-/protokollgebunden
+reproduziert werden können.
 
 ## Known limitations (honest notes)
 
@@ -127,8 +142,15 @@ Scanner-eigenen Collector.
   indexed pools, so coverage is complete; when the chain outgrows this, switch discovery
   to `new_pools` + per-token pool endpoints or on-chain pool-created event scanning
   (the Layer-1 "lückenlos" requirement).
-- **Liquidity figures are GeckoTerminal snapshots**, not the time-weighted TWAL the
-  catalog ultimately wants. TWAL needs the same stored history as momentum.
+- **Liquidity figures are GeckoTerminal snapshots**, nicht der bindende TWAL. Sparse
+  RPC-Samples zählen ausdrücklich nicht als 24h-Beweis; Admission benötigt vollständige,
+  stateRoot-gebundene Protokollakkumulatoren oder einen äquivalenten kryptografischen Replay.
+- Am gepinnten Block `5,932,200` beweist der v3-Oracle-Ring selbst die Blockade:
+  CASHCAT deckt `32,724 s`, DIH `959 s`, MARIAN `144 s`, 4663 `30 s` und die
+  kanonische USDG/WETH-Referenz `11,780 s` ab — jeweils weniger als `86,400 s`.
+  `increaseObservationCardinalityNext` ist read-only als permissionless simulierbar,
+  erzeugt aber keine rückwirkende Historie; bis zu echter 24h-Abdeckung bleibt TWAL
+  `UNKNOWN`.
 - Pool **age ≠ token age** (a token can be older than its oldest indexed pool).
 
 ## Weekly ops (Phase 0)
@@ -155,3 +177,4 @@ CASHCAT, ARROW, VIRTUAL⚠️, DIH, JUGGERNAUT — vs. the founder-curated Phase
 4663 (#8) are outscored on liquidity/holders by VIRTUAL (bridged platform token, OWNED
 flag, would fail a nativeness check) and JUGGERNAUT (native meme, clean profile —
 legitimate Phase-1 watchlist candidate). Full details: `reports/scan-2026-07-09.md`.
+Diese Aussage gilt ausschließlich für den unverbindlichen Legacy-Discovery-Report.

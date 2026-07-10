@@ -1,0 +1,27 @@
+{
+  "schemaVersion": 1,
+  "forge": {
+    "version": "1.7.1",
+    "commit": "4072e48705af9d93e3c0f6e29e93b5e9a40caed8",
+    "platforms": {
+      "darwin-arm64": {
+        "sha256": "e729589084ca2f1479354353d1ec3d4789451b577f4cdee4e7dc57cae64a38fa"
+      },
+      "linux-x86_64": {
+        "sha256": "4f77da0810de94325734855d0ad58d70640aa8a5b2a837608ddf8c26da34355c"
+      }
+    }
+  },
+  "solc": {
+    "version": "0.8.26",
+    "longVersion": "0.8.26+commit.8a97fa7a",
+    "platforms": {
+      "darwin-arm64": {
+        "sha256": "0ff016aef2396b12d1fc65429d8ea6cf53c2ee4b041bb8925644615ee1c30ab9"
+      },
+      "linux-x86_64": {
+        "sha256": "d5f23436f443edb85d8e76906d12f0a86ce0490e7663a9e608efeb7a93f149ef"
+      }
+    }
+  }
+}

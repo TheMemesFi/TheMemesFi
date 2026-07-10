@@ -24,6 +24,40 @@ BASKET_4663: Tuple[Tuple[str, str], ...] = (
     ("MARIAN", "0x01637b14b7378b99de75a64d50656d98488d9a4d"),
     ("4663", "0xd4052415613b34af236024b895574c467f65b6dd"),
 )
+CANONICAL_USD_REFERENCE_POOL_ADDRESS_4663 = (
+    "0x69bfaf19c9f377bb306a89aed9f6b07e2c1a8d9a"
+)
+CANONICAL_USD_REFERENCE_POOL_CODEHASH_4663 = (
+    "0x74a16c3b1b4ac8903c54a9edad666d4c87512cb78ed0723538acd84d1b56c5b5"
+)
+CANONICAL_USD_REFERENCE_STABLE_ADDRESS_4663 = (
+    "0x5fc5360d0400a0fd4f2af552add042d716f1d168"
+)
+CANONICAL_USD_REFERENCE_STABLE_CODEHASH_4663 = (
+    "0x864cc9ad53b338b82da1f7cab85ab0b3d5c8861acb422b6fec63cf36234f36a6"
+)
+CANONICAL_USD_REFERENCE_STABLE_IMPLEMENTATION_ADDRESS_4663 = (
+    "0x68184c449e1a8f34fa18d289737129fd27b66f8f"
+)
+CANONICAL_USD_REFERENCE_STABLE_IMPLEMENTATION_CODEHASH_4663 = (
+    "0x3a551ac5c744af57e68a1d1431ac403c0f516ffd7d224a75746aee11fc4f3baf"
+)
+CANONICAL_USD_REFERENCE_WETH_ADDRESS_4663 = (
+    "0x0bd7d308f8e1639fab988df18a8011f41eacad73"
+)
+CANONICAL_USD_REFERENCE_WETH_CODEHASH_4663 = (
+    "0x5706be52f64875fee65a2cec0d80e47a23d8793cbe85d214b48445e2d05f5353"
+)
+CANONICAL_USD_REFERENCE_FACTORY_ADDRESS_4663 = (
+    "0x1f7d7550b1b028f7571e69a784071f0205fd2efa"
+)
+CANONICAL_USD_REFERENCE_FACTORY_CODEHASH_4663 = (
+    "0xec72b1abd1f2faee020cfea9c646bd8994f9fb389054f6e574f103a895091739"
+)
+CANONICAL_USD_REFERENCE_FEE_4663 = 500
+CANONICAL_USD_REFERENCE_STABLE_DECIMALS_4663 = 6
+MINIMUM_USD_REFERENCE_STABLE_RESERVE_RAW_4663 = 1_000_000_000_000
+MINIMUM_USD_REFERENCE_ACTIVE_LIQUIDITY_4663 = 1_000_000_000_000_000_000
 PROJECT_CONTRACT_KEYS = (
     "metf",
     "basketVault",
@@ -55,6 +89,8 @@ POLICY_KEYS = (
     "maximumTwalSampleGapSeconds",
     "minimumAgeSeconds",
     "minimumContinuityDays",
+    "minimumUsdReferenceStableReserveRaw",
+    "minimumUsdReferenceActiveLiquidity",
     "trustedLockerCodehashes",
 )
 ADDRESS_RE = re.compile(r"^0x[0-9a-fA-F]{40}$")
@@ -114,6 +150,31 @@ class VenueInfrastructureBinding:
 
 
 @dataclass(frozen=True)
+class UsdPriceSourceBinding:
+    pool: ContractBinding
+    stable_token: ContractBinding
+    stable_implementation: ContractBinding
+    weth: ContractBinding
+    factory: ContractBinding
+    fee: int
+
+
+@dataclass(frozen=True)
+class V3PositionHint:
+    token_index: int
+    custodian: str
+    position_id: int
+
+
+@dataclass(frozen=True)
+class CollectorInfrastructure:
+    v3_position_manager: ContractBinding
+    usd_price_source: UsdPriceSourceBinding
+    lp_custodians: Tuple[ContractBinding, ...]
+    v3_positions: Tuple[V3PositionHint, ...]
+
+
+@dataclass(frozen=True)
 class TokenBinding:
     index: int
     symbol: str
@@ -140,6 +201,8 @@ class AdmissionPolicy:
     maximum_twal_sample_gap_seconds: int
     minimum_age_seconds: int
     minimum_continuity_days: int
+    minimum_usd_reference_stable_reserve_raw: int
+    minimum_usd_reference_active_liquidity: int
     trusted_locker_codehashes: Tuple[str, ...]
 
 
@@ -152,11 +215,15 @@ class AdmissionInput:
     deployment_receipt: ArtifactReference
     route_candidate_manifest: ArtifactReference
     route_hash: str
+    seed_config_hash: str
+    required_founder_notional: int
+    deployment_factory: ContractBinding
     project_contracts: Mapping[str, ContractBinding]
     libraries: Mapping[str, ContractBinding]
     infrastructure: Mapping[str, ContractBinding]
     weth: ContractBinding
     venue_infrastructure: Mapping[str, VenueInfrastructureBinding]
+    collector_infrastructure: CollectorInfrastructure
     tokens: Tuple[TokenBinding, ...]
     policy: AdmissionPolicy
     deployment_source_manifest: DeploymentSourceManifest
@@ -198,7 +265,9 @@ def _object(value: Any, label: str) -> Dict[str, Any]:
 
 def _exact_keys(value: Mapping[str, Any], expected: Sequence[str], label: str) -> None:
     if set(value) != set(expected):
-        raise InputValidationError("{} must contain exactly {}".format(label, ", ".join(expected)))
+        raise InputValidationError(
+            "{} must contain exact fields: {}".format(label, ", ".join(expected))
+        )
 
 
 def _address(value: Any, label: str, allow_zero: bool = False) -> str:
@@ -383,7 +452,11 @@ def _parse_source_manifest(
 
 
 def _parse_contract_set(
-    payload: Any, expected_keys: Sequence[str], label: str
+    payload: Any,
+    expected_keys: Sequence[str],
+    label: str,
+    *,
+    receipt_metadata: bool = False,
 ) -> Dict[str, ContractBinding]:
     values = _object(payload, label)
     _exact_keys(values, expected_keys, label)
@@ -391,13 +464,40 @@ def _parse_contract_set(
     seen = set()
     for key in expected_keys:
         item = _object(values[key], "{}.{}".format(label, key))
+        expected_item_fields = (
+            ("address", "codehash", "deploymentTx", "sourceVerificationUrl")
+            if receipt_metadata
+            else ("address", "codehash")
+        )
+        _exact_keys(item, expected_item_fields, "{}.{}".format(label, key))
         contract_address = _address(item.get("address"), "{}.{}.address".format(label, key))
         codehash = _hash(item.get("codehash"), "{}.{}.codehash".format(label, key))
+        if receipt_metadata:
+            _hash(item.get("deploymentTx"), "{}.{}.deploymentTx".format(label, key))
+            source_url = item.get("sourceVerificationUrl")
+            if not isinstance(source_url, str) or urlparse(source_url).scheme != "https":
+                raise InputValidationError(
+                    "{}.{}.sourceVerificationUrl must be HTTPS".format(label, key)
+                )
         if contract_address in seen:
             raise InputValidationError("{} addresses must be unique".format(label))
         seen.add(contract_address)
         result[key] = ContractBinding(contract_address, codehash)
     return result
+
+
+def _parse_contract_binding(payload: Any, label: str) -> ContractBinding:
+    value = _object(payload, label)
+    return ContractBinding(
+        _address(value.get("address"), "{}.address".format(label)),
+        _hash(value.get("codehash"), "{}.codehash".format(label)),
+    )
+
+
+def _parse_exact_contract_binding(payload: Any, label: str) -> ContractBinding:
+    value = _object(payload, label)
+    _exact_keys(value, ("address", "codehash"), label)
+    return _parse_contract_binding(value, label)
 
 
 def _require_globally_unique_addresses(
@@ -505,7 +605,7 @@ def _parse_policy(payload: Any) -> AdmissionPolicy:
     if not isinstance(trusted, list):
         raise InputValidationError("policy.trustedLockerCodehashes must be an array")
     trusted_hashes = tuple(_hash(item, "trusted locker codehash") for item in trusted)
-    return AdmissionPolicy(
+    policy = AdmissionPolicy(
         maximum_roundtrip_loss_bps=_integer(value["maximumRoundtripLossBps"], "maximumRoundtripLossBps", 0, 9_999),
         max_holder_share_bps=_integer(value["maxHolderShareBps"], "maxHolderShareBps", 1, 10_000),
         minimum_locked_usd_micros=_integer(value["minimumLockedUsdMicros"], "minimumLockedUsdMicros", 1),
@@ -514,8 +614,28 @@ def _parse_policy(payload: Any) -> AdmissionPolicy:
         maximum_twal_sample_gap_seconds=_integer(value["maximumTwalSampleGapSeconds"], "maximumTwalSampleGapSeconds", 1),
         minimum_age_seconds=_integer(value["minimumAgeSeconds"], "minimumAgeSeconds", 1),
         minimum_continuity_days=_integer(value["minimumContinuityDays"], "minimumContinuityDays", 1),
+        minimum_usd_reference_stable_reserve_raw=_integer(
+            value["minimumUsdReferenceStableReserveRaw"],
+            "minimumUsdReferenceStableReserveRaw",
+            1,
+        ),
+        minimum_usd_reference_active_liquidity=_integer(
+            value["minimumUsdReferenceActiveLiquidity"],
+            "minimumUsdReferenceActiveLiquidity",
+            1,
+        ),
         trusted_locker_codehashes=trusted_hashes,
     )
+    if (
+        policy.minimum_usd_reference_stable_reserve_raw
+        != MINIMUM_USD_REFERENCE_STABLE_RESERVE_RAW_4663
+        or policy.minimum_usd_reference_active_liquidity
+        != MINIMUM_USD_REFERENCE_ACTIVE_LIQUIDITY_4663
+    ):
+        raise InputValidationError(
+            "policy canonical USD reference depth must use the pinned thresholds"
+        )
+    return policy
 
 
 def load_admission_input(
@@ -546,6 +666,7 @@ def load_admission_input(
             "rpcUrl",
             "deploymentReceipt",
             "routeCandidateManifest",
+            "collectorInfrastructure",
             "policy",
         ),
         "admission input",
@@ -558,6 +679,147 @@ def load_admission_input(
     rpc_url = payload.get("rpcUrl")
     if not isinstance(rpc_url, str) or urlparse(rpc_url).scheme != "https":
         raise InputValidationError("rpcUrl must be HTTPS")
+
+    collector_value = _object(
+        payload.get("collectorInfrastructure"), "collectorInfrastructure"
+    )
+    _exact_keys(
+        collector_value,
+        ("v3PositionManager", "usdPriceSource", "lpCustodians", "v3Positions"),
+        "collectorInfrastructure",
+    )
+    v3_position_manager = _parse_exact_contract_binding(
+        collector_value.get("v3PositionManager"),
+        "collectorInfrastructure.v3PositionManager",
+    )
+    price_value = _object(
+        collector_value.get("usdPriceSource"),
+        "collectorInfrastructure.usdPriceSource",
+    )
+    _exact_keys(
+        price_value,
+        (
+            "pool",
+            "stableToken",
+            "stableImplementation",
+            "weth",
+            "factory",
+            "fee",
+        ),
+        "collectorInfrastructure.usdPriceSource",
+    )
+    usd_price_source = UsdPriceSourceBinding(
+        pool=_parse_exact_contract_binding(
+            price_value.get("pool"), "collectorInfrastructure.usdPriceSource.pool"
+        ),
+        stable_token=_parse_exact_contract_binding(
+            price_value.get("stableToken"),
+            "collectorInfrastructure.usdPriceSource.stableToken",
+        ),
+        stable_implementation=_parse_exact_contract_binding(
+            price_value.get("stableImplementation"),
+            "collectorInfrastructure.usdPriceSource.stableImplementation",
+        ),
+        weth=_parse_exact_contract_binding(
+            price_value.get("weth"),
+            "collectorInfrastructure.usdPriceSource.weth",
+        ),
+        factory=_parse_exact_contract_binding(
+            price_value.get("factory"),
+            "collectorInfrastructure.usdPriceSource.factory",
+        ),
+        fee=_integer(
+            price_value.get("fee"),
+            "collectorInfrastructure.usdPriceSource.fee",
+            1,
+            (1 << 24) - 1,
+        ),
+    )
+    canonical_reference_bindings = (
+        (
+            "pool",
+            usd_price_source.pool,
+            CANONICAL_USD_REFERENCE_POOL_ADDRESS_4663,
+            CANONICAL_USD_REFERENCE_POOL_CODEHASH_4663,
+        ),
+        (
+            "stableToken",
+            usd_price_source.stable_token,
+            CANONICAL_USD_REFERENCE_STABLE_ADDRESS_4663,
+            CANONICAL_USD_REFERENCE_STABLE_CODEHASH_4663,
+        ),
+        (
+            "stableImplementation",
+            usd_price_source.stable_implementation,
+            CANONICAL_USD_REFERENCE_STABLE_IMPLEMENTATION_ADDRESS_4663,
+            CANONICAL_USD_REFERENCE_STABLE_IMPLEMENTATION_CODEHASH_4663,
+        ),
+        (
+            "weth",
+            usd_price_source.weth,
+            CANONICAL_USD_REFERENCE_WETH_ADDRESS_4663,
+            CANONICAL_USD_REFERENCE_WETH_CODEHASH_4663,
+        ),
+        (
+            "factory",
+            usd_price_source.factory,
+            CANONICAL_USD_REFERENCE_FACTORY_ADDRESS_4663,
+            CANONICAL_USD_REFERENCE_FACTORY_CODEHASH_4663,
+        ),
+    )
+    if any(
+        binding.address != expected_address
+        or binding.codehash != expected_codehash
+        for _name, binding, expected_address, expected_codehash
+        in canonical_reference_bindings
+    ) or usd_price_source.fee != CANONICAL_USD_REFERENCE_FEE_4663:
+        raise InputValidationError(
+            "collectorInfrastructure canonical USD reference identity is required"
+        )
+    custodian_values = collector_value.get("lpCustodians")
+    if not isinstance(custodian_values, list) or not custodian_values:
+        raise InputValidationError(
+            "collectorInfrastructure.lpCustodians must be non-empty"
+        )
+    lp_custodians = tuple(
+        _parse_exact_contract_binding(
+            item, "collectorInfrastructure.lpCustodians[{}]".format(index)
+        )
+        for index, item in enumerate(custodian_values)
+    )
+    position_values = collector_value.get("v3Positions")
+    if not isinstance(position_values, list) or not position_values:
+        raise InputValidationError(
+            "collectorInfrastructure.v3Positions must be non-empty"
+        )
+    v3_positions_list = []
+    for index, item_value in enumerate(position_values):
+        item = _object(item_value, "v3Positions[{}]".format(index))
+        _exact_keys(
+            item,
+            ("tokenIndex", "custodian", "positionId"),
+            "v3Positions[{}]".format(index),
+        )
+        v3_positions_list.append(
+            V3PositionHint(
+                token_index=_integer(
+                    item.get("tokenIndex"), "v3Positions.tokenIndex", 0, 4
+                ),
+                custodian=_address(
+                    item.get("custodian"), "v3Positions.custodian"
+                ),
+                position_id=_integer(
+                    item.get("positionId"), "v3Positions.positionId", 0
+                ),
+            )
+        )
+    v3_positions = tuple(v3_positions_list)
+    collector_infrastructure = CollectorInfrastructure(
+        v3_position_manager=v3_position_manager,
+        usd_price_source=usd_price_source,
+        lp_custodians=lp_custodians,
+        v3_positions=v3_positions,
+    )
 
     deployment_value = _object(payload.get("deploymentReceipt"), "deploymentReceipt")
     _exact_keys(deployment_value, ("file", "sha256", "gitCommit"), "deploymentReceipt")
@@ -597,12 +859,36 @@ def load_admission_input(
     if compiler.get("version") != "0.8.26" or compiler.get("evmVersion") != "cancun":
         raise InputValidationError("deployment compiler must be Solidity 0.8.26 / Cancun")
 
-    projects = _parse_contract_set(deployment.get("contracts"), PROJECT_CONTRACT_KEYS, "contracts")
+    deployment_factory_value = _object(
+        deployment.get("deploymentFactory"), "deploymentFactory"
+    )
+    _exact_keys(
+        deployment_factory_value,
+        ("address", "codehash", "deploymentTx", "sourceVerificationUrl"),
+        "deploymentFactory",
+    )
+    _hash(deployment_factory_value.get("deploymentTx"), "deploymentFactory.deploymentTx")
+    deployment_factory_source = deployment_factory_value.get("sourceVerificationUrl")
+    if (
+        not isinstance(deployment_factory_source, str)
+        or urlparse(deployment_factory_source).scheme != "https"
+    ):
+        raise InputValidationError("deploymentFactory.sourceVerificationUrl must be HTTPS")
+    deployment_factory = _parse_contract_binding(
+        deployment_factory_value, "deploymentFactory"
+    )
+    projects = _parse_contract_set(
+        deployment.get("contracts"),
+        PROJECT_CONTRACT_KEYS,
+        "contracts",
+        receipt_metadata=True,
+    )
     libraries = _parse_contract_set(deployment.get("libraries"), LIBRARY_KEYS, "libraries")
     infrastructure = _parse_contract_set(
         deployment.get("infrastructure"), INFRASTRUCTURE_KEYS, "infrastructure"
     )
     deployment_system_bindings = [
+        ("deploymentFactory", deployment_factory),
         *(("contracts.{}".format(key), value) for key, value in projects.items()),
         *(("libraries.{}".format(key), value) for key, value in libraries.items()),
         *(("infrastructure.{}".format(key), value) for key, value in infrastructure.items()),
@@ -617,6 +903,16 @@ def load_admission_input(
     route_hash = _hash(deployment.get("routeHash"), "routeHash")
     if route_hash == ZERO_HASH:
         raise InputValidationError("routeHash must be non-zero")
+    seed_config_hash = _hash(
+        deployment.get("seedConfigHash"), "seedConfigHash"
+    )
+    if seed_config_hash == ZERO_HASH:
+        raise InputValidationError("seedConfigHash must be non-zero")
+    required_founder_notional = _integer(
+        deployment.get("requiredFounderNotional"),
+        "requiredFounderNotional",
+        2,
+    )
 
     deployment_tokens = deployment.get("tokens")
     if not isinstance(deployment_tokens, list) or len(deployment_tokens) != 5:
@@ -741,6 +1037,32 @@ def load_admission_input(
         system_nodes.add(venue_binding.factory.address)
     if (token_addresses | set(pool_addresses)) & system_nodes:
         raise InputValidationError("token/pool addresses must not collide with system nodes")
+    collector_bindings = (
+        v3_position_manager,
+        usd_price_source.pool,
+        usd_price_source.stable_token,
+        usd_price_source.stable_implementation,
+        *lp_custodians,
+    )
+    collector_addresses = [binding.address for binding in collector_bindings]
+    if len(set(collector_addresses)) != len(collector_addresses):
+        raise InputValidationError("collector infrastructure addresses must be unique")
+    if set(collector_addresses) & (
+        system_nodes | token_addresses | set(pool_addresses)
+    ):
+        raise InputValidationError(
+            "collector infrastructure must not collide with system/token/pool nodes"
+        )
+    custodian_addresses = {binding.address for binding in lp_custodians}
+    if (
+        len({hint.token_index for hint in v3_positions}) != len(v3_positions)
+        or any(hint.custodian not in custodian_addresses for hint in v3_positions)
+        or {hint.token_index for hint in v3_positions}
+        != {token.index for token in tokens if token.venue == "v3"}
+    ):
+        raise InputValidationError(
+            "v3 position hints must uniquely cover every v3 route and bind a custodian"
+        )
 
     return AdmissionInput(
         path=path,
@@ -750,11 +1072,15 @@ def load_admission_input(
         deployment_receipt=deployment_ref,
         route_candidate_manifest=route_ref,
         route_hash=route_hash,
+        seed_config_hash=seed_config_hash,
+        required_founder_notional=required_founder_notional,
+        deployment_factory=deployment_factory,
         project_contracts=projects,
         libraries=libraries,
         infrastructure=infrastructure,
         weth=weth,
         venue_infrastructure=venue_infrastructure,
+        collector_infrastructure=collector_infrastructure,
         tokens=tuple(tokens),
         policy=_parse_policy(payload.get("policy")),
         deployment_source_manifest=source_manifest,

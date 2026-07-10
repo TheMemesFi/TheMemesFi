@@ -1,0 +1,67 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "predeploy-operational-reserve-request.schema.json",
+  "title": "mETF Phase-0 predeployment operational reserve request",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "requestType", "schemaVersion", "chainId", "snapshot", "expiresAt",
+    "policyIdentity", "deploymentPlanIdentity", "sourceReplayIdentity", "toolchain", "references"
+  ],
+  "properties": {
+    "requestType": {"const": "metf.phase0.predeploy-operational-reserve-request"},
+    "schemaVersion": {"const": 1},
+    "chainId": {"const": 4663},
+    "snapshot": {
+      "type": "object", "additionalProperties": false,
+      "required": ["blockNumber", "blockHash", "timestamp", "finality"],
+      "properties": {
+        "blockNumber": {"type": "integer", "minimum": 1},
+        "blockHash": {"$ref": "capacity-receipt.schema.json#/$defs/nonZeroBytes32"},
+        "timestamp": {"type": "integer", "minimum": 1},
+        "finality": {
+          "type": "object", "additionalProperties": false,
+          "required": ["tag", "blockNumber", "blockHash"],
+          "properties": {
+            "tag": {"const": "finalized"},
+            "blockNumber": {"type": "integer", "minimum": 1},
+            "blockHash": {"$ref": "capacity-receipt.schema.json#/$defs/nonZeroBytes32"}
+          }
+        }
+      }
+    },
+    "expiresAt": {"$ref": "capacity-receipt.schema.json#/$defs/positiveUintString"},
+    "policyIdentity": {
+      "type": "object", "additionalProperties": false,
+      "required": ["schemaVersion", "policyType", "sha256"],
+      "properties": {
+        "schemaVersion": {"const": 1},
+        "policyType": {"const": "metf.phase0.capacity-policy"},
+        "sha256": {"$ref": "capacity-receipt.schema.json#/$defs/sha256"}
+      }
+    },
+    "deploymentPlanIdentity": {
+      "$ref": "predeploy-operational-reserve.schema.json#/$defs/deploymentPlanIdentity"
+    },
+    "sourceReplayIdentity": {
+      "$ref": "predeploy-operational-reserve.schema.json#/$defs/sourceReplayIdentity"
+    },
+    "toolchain": {
+      "$ref": "predeploy-operational-reserve.schema.json#/$defs/toolchain"
+    },
+    "references": {
+      "type": "object", "additionalProperties": false,
+      "required": [
+        "capacityPolicy", "deploymentPlan", "shadowDeploymentPlan",
+        "deploymentBuildInfo", "founderGasEvidence"
+      ],
+      "properties": {
+        "capacityPolicy": {"$ref": "capacity-receipt.schema.json#/$defs/artifact"},
+        "deploymentPlan": {"$ref": "capacity-receipt.schema.json#/$defs/artifact"},
+        "shadowDeploymentPlan": {"$ref": "capacity-receipt.schema.json#/$defs/artifact"},
+        "deploymentBuildInfo": {"$ref": "capacity-receipt.schema.json#/$defs/artifact"},
+        "founderGasEvidence": {"$ref": "capacity-receipt.schema.json#/$defs/artifact"}
+      }
+    }
+  }
+}

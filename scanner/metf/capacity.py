@@ -37,6 +37,15 @@ ZERO_ADDRESS = "0x" + "00" * 20
 QUOTE_SIZES_WEI = (10**16, 25 * 10**15, 5 * 10**16)
 MIN_LAUNCH_ORDER_WEI = 5 * 10**16
 LIFECYCLE_REHEARSAL_CHAIN_ID = 4_663
+PREDEPLOY_REQUEST_TYPE = "metf.phase0.predeploy-operational-reserve-request"
+PREDEPLOY_TOOLCHAIN = {
+    "foundryVersion": "1.7.1",
+    "foundryCommit": "4072e48705af9d93e3c0f6e29e93b5e9a40caed8",
+    "solcIdentity": "0.8.26+commit.8a97fa7a",
+    "evmVersion": "cancun",
+    "optimizer": {"enabled": True, "runs": 200},
+    "viaIR": False,
+}
 
 ADDRESS_RE = re.compile(r"^0x[0-9a-fA-F]{40}$")
 HASH_RE = re.compile(r"^0x[0-9a-fA-F]{64}$")
@@ -133,6 +142,128 @@ def _exact(value: Mapping[str, Any], fields: Sequence[str] | set[str], label: st
         raise CapacityValidationError(
             "{} fields are not exact (missing={}, extra={})".format(label, missing, extra)
         )
+
+
+def _parse_predeploy_request(
+    request: Mapping[str, Any],
+) -> Tuple[int, int, str, int, int, Dict[str, Any]]:
+    _exact(
+        request,
+        {
+            "requestType",
+            "schemaVersion",
+            "chainId",
+            "snapshot",
+            "expiresAt",
+            "policyIdentity",
+            "deploymentPlanIdentity",
+            "sourceReplayIdentity",
+            "toolchain",
+            "references",
+        },
+        "predeploy reserve request",
+    )
+    if (
+        request.get("requestType") != PREDEPLOY_REQUEST_TYPE
+        or request.get("schemaVersion") != 1
+    ):
+        raise CapacityValidationError("predeploy reserve request header is invalid")
+    chain_id = _integer(request.get("chainId"), "predeploy chainId", 1)
+    if chain_id != 4663:
+        raise CapacityValidationError("predeploy reserve request must target Robinhood mainnet")
+    snapshot = _mapping(request.get("snapshot"), "predeploy snapshot")
+    _exact(snapshot, {"blockNumber", "blockHash", "timestamp", "finality"}, "predeploy snapshot")
+    snapshot_block = _integer(snapshot.get("blockNumber"), "predeploy snapshot block", 1)
+    snapshot_hash = _hash(snapshot.get("blockHash"), "predeploy snapshot hash")
+    snapshot_timestamp = _integer(snapshot.get("timestamp"), "predeploy snapshot timestamp", 1)
+    finality = _mapping(snapshot.get("finality"), "predeploy snapshot finality")
+    _exact(finality, {"tag", "blockNumber", "blockHash"}, "predeploy snapshot finality")
+    if (
+        finality.get("tag") != "finalized"
+        or _integer(finality.get("blockNumber"), "finalized block", 1) != snapshot_block
+        or _hash(finality.get("blockHash"), "finalized block hash") != snapshot_hash
+    ):
+        raise CapacityValidationError("predeploy snapshot is not the exact finalized block")
+    expires_at = _uint_string(request.get("expiresAt"), "predeploy expiry", 1)
+    if expires_at != snapshot_timestamp + 3_600:
+        raise CapacityValidationError("predeploy expiry is not the approved one-hour freshness window")
+    references = dict(_mapping(request.get("references"), "predeploy references"))
+    reference_names = {
+        "capacityPolicy",
+        "deploymentPlan",
+        "shadowDeploymentPlan",
+        "deploymentBuildInfo",
+        "founderGasEvidence",
+    }
+    _exact(references, reference_names, "predeploy references")
+    for name in reference_names:
+        reference = _mapping(references.get(name), "predeploy {} reference".format(name))
+        _exact(reference, {"file", "sha256"}, "predeploy {} reference".format(name))
+        if (
+            not isinstance(reference.get("file"), str)
+            or not reference.get("file")
+            or not isinstance(reference.get("sha256"), str)
+            or SHA_RE.fullmatch(str(reference.get("sha256"))) is None
+        ):
+            raise CapacityValidationError("predeploy {} reference is invalid".format(name))
+    policy_identity = _mapping(request.get("policyIdentity"), "predeploy policy identity")
+    _exact(policy_identity, {"schemaVersion", "policyType", "sha256"}, "predeploy policy identity")
+    policy_reference = _mapping(references.get("capacityPolicy"), "predeploy capacity policy reference")
+    if (
+        policy_identity.get("schemaVersion") != 1
+        or policy_identity.get("policyType") != "metf.phase0.capacity-policy"
+        or not isinstance(policy_identity.get("sha256"), str)
+        or SHA_RE.fullmatch(str(policy_identity.get("sha256"))) is None
+        or policy_identity.get("sha256") != policy_reference.get("sha256")
+    ):
+        raise CapacityValidationError("predeploy policy identity is invalid or unbound")
+    deployment_identity = _mapping(
+        request.get("deploymentPlanIdentity"), "predeploy deployment plan identity"
+    )
+    _exact(
+        deployment_identity,
+        {
+            "gitCommit",
+            "graphHash",
+            "routeHash",
+            "seedConfigHash",
+            "requiredFounderNotionalWei",
+            "deploymentSigner",
+            "deploymentNonce",
+            "roles",
+            "hasV2Routes",
+        },
+        "predeploy deployment plan identity",
+    )
+    if COMMIT_RE.fullmatch(str(deployment_identity.get("gitCommit"))) is None:
+        raise CapacityValidationError("predeploy deployment plan Git identity is invalid")
+    for key in ("graphHash", "routeHash", "seedConfigHash"):
+        _hash(deployment_identity.get(key), "predeploy deployment {}".format(key))
+    _uint_string(
+        deployment_identity.get("requiredFounderNotionalWei"),
+        "predeploy required Founder notional",
+        1,
+    )
+    _address(deployment_identity.get("deploymentSigner"), "predeploy deployment signer")
+    _uint_string(deployment_identity.get("deploymentNonce"), "predeploy deployment nonce")
+    roles = _mapping(deployment_identity.get("roles"), "predeploy deployment roles")
+    role_names = {"guardian", "feeRecipient", "opener", "keeper", "capacitySigner", "founder"}
+    _exact(roles, role_names, "predeploy deployment roles")
+    for role in role_names:
+        _address(roles.get(role), "predeploy role {}".format(role))
+    if not isinstance(deployment_identity.get("hasV2Routes"), bool):
+        raise CapacityValidationError("predeploy route venue identity is invalid")
+    source_identity = _mapping(request.get("sourceReplayIdentity"), "predeploy source replay identity")
+    _exact(
+        source_identity,
+        {"attestationSha256", "compilerInputSha256", "compilerOutputSha256"},
+        "predeploy source replay identity",
+    )
+    if any(SHA_RE.fullmatch(str(source_identity.get(key))) is None for key in source_identity):
+        raise CapacityValidationError("predeploy source replay identity is invalid")
+    if request.get("toolchain") != PREDEPLOY_TOOLCHAIN:
+        raise CapacityValidationError("predeploy toolchain/compiler identity is not exact")
+    return chain_id, snapshot_block, snapshot_hash, snapshot_timestamp, expires_at, references
 
 
 def _strict_json(raw: bytes, label: str) -> Dict[str, Any]:
@@ -323,6 +454,8 @@ class CapacityPolicy:
 
     def as_json(self, sha256: str) -> Dict[str, Any]:
         return {
+            "schemaVersion": 1,
+            "policyType": "metf.phase0.capacity-policy",
             "sha256": sha256,
             "chainId": self.chain_id,
             "basketSize": self.basket_size,
@@ -759,6 +892,7 @@ GAS_EVIDENCE_FIELDS = {
 GAS_PRICING_FIELDS = {
     "rpcUrl",
     "nodeInterface",
+    "pricingBlockTag",
     "ethGasPriceWei",
     "blockBaseFeePerGasWei",
     "configuredL2GasPriceWei",
@@ -1886,10 +2020,10 @@ def _validate_orbit_archive(
     block_record = _mapping(records[cursor], "Orbit pricing block RPC")
     cursor += 1
     if block_record.get("method") != "eth_getBlockByNumber" or block_record.get("params") != [
-        "latest",
+        "finalized",
         False,
     ]:
-        raise CapacityValidationError("Orbit pricing block request is not latest-head capture")
+        raise CapacityValidationError("Orbit pricing block request is not finalized-block capture")
     block = _mapping(_rpc_record_result(block_record, cursor), "Orbit pricing block")
     if (
         _hex_quantity(block.get("number"), "Orbit pricing block number")
@@ -2063,6 +2197,7 @@ def validate_founder_gas_evidence(
     if (
         pricing.get("rpcUrl") != "https://rpc.mainnet.chain.robinhood.com"
         or _address(pricing.get("nodeInterface"), "NodeInterface") != NODE_INTERFACE
+        or pricing.get("pricingBlockTag") != "finalized"
     ):
         raise CapacityValidationError("gas pricing is not Robinhood mainnet NodeInterface evidence")
     pricing_block = _integer(pricing.get("pricingBlockNumber"), "gas pricing block", snapshot_block)
@@ -2323,6 +2458,7 @@ def validate_founder_gas_evidence(
         "pricing": {
             "rpcUrl": pricing.get("rpcUrl"),
             "nodeInterface": NODE_INTERFACE,
+            "pricingBlockTag": "finalized",
             "ethGasPriceWei": str(observed_gas_price),
             "blockBaseFeePerGasWei": str(block_base_fee),
             "configuredL2GasPriceWei": str(gas_price),
@@ -2400,17 +2536,22 @@ def _assemble_predeploy_operational_reserve(
     references: Mapping[str, Any],
     policy: CapacityPolicy,
 ) -> Dict[str, Any]:
-    _exact(
-        request,
-        {"chainId", "snapshotBlock", "snapshotBlockHash", "snapshotTimestamp", "references"},
-        "predeploy reserve request",
-    )
-    chain_id = _integer(request.get("chainId"), "predeploy chainId", 1)
-    snapshot_block = _integer(request.get("snapshotBlock"), "predeploy snapshot block", 1)
-    snapshot_hash = _hash(request.get("snapshotBlockHash"), "predeploy snapshot hash")
-    snapshot_timestamp = _integer(request.get("snapshotTimestamp"), "predeploy snapshot timestamp", 1)
+    (
+        chain_id,
+        snapshot_block,
+        snapshot_hash,
+        snapshot_timestamp,
+        expires_at,
+        _request_references,
+    ) = _parse_predeploy_request(request)
     if chain_id != 4663 or deployment_plan.get("deploymentStatus") != "dry-run":
         raise CapacityValidationError("predeploy reserve requires a Task10 dry-run for Robinhood mainnet")
+    if (
+        request.get("deploymentPlanIdentity") != _deployment_plan_identity(deployment_plan)
+        or request.get("sourceReplayIdentity") != _source_replay_identity(deployment_plan)
+        or request.get("toolchain") != PREDEPLOY_TOOLCHAIN
+    ):
+        raise CapacityValidationError("predeploy request identity differs from its Task10 source plan")
     gas_summary, reserve = validate_founder_gas_evidence(
         founder_gas_evidence,
         stateful_rehearsal_archive=stateful_rehearsal_archive,
@@ -2437,11 +2578,17 @@ def _assemble_predeploy_operational_reserve(
             "blockNumber": snapshot_block,
             "blockHash": snapshot_hash,
             "timestamp": snapshot_timestamp,
+            "finality": {
+                "tag": "finalized",
+                "blockNumber": snapshot_block,
+                "blockHash": snapshot_hash,
+            },
         },
-        "expiresAt": str(snapshot_timestamp + policy.freshness_seconds),
+        "expiresAt": str(expires_at),
         "bindings": dict(references),
         "deploymentPlanIdentity": _deployment_plan_identity(deployment_plan),
         "sourceReplayIdentity": _source_replay_identity(deployment_plan),
+        "toolchain": dict(PREDEPLOY_TOOLCHAIN),
         "policy": policy.as_json(str(references["capacityPolicy"]["sha256"])),
         "gasEvidence": gas_summary,
         "configuredValidatedOperationalReserve": _decimalize_ints(reserve),
@@ -3686,12 +3833,8 @@ def build_predeploy_operational_reserve(
 
     if not isinstance(request, Mapping):
         raise CapacityValidationError("predeploy reserve request must be an object")
-    _exact(
-        request,
-        {"chainId", "snapshotBlock", "snapshotBlockHash", "snapshotTimestamp", "references"},
-        "predeploy reserve request",
-    )
-    references_value = _mapping(request.get("references"), "predeploy references")
+    _, _, _, _, _, parsed_references = _parse_predeploy_request(request)
+    references_value = _mapping(parsed_references, "predeploy references")
     _exact(
         references_value,
         {

@@ -12,6 +12,7 @@
     "rpcUrl",
     "snapshotBlock",
     "snapshotBlockHash",
+    "snapshotStateRoot",
     "snapshotTimestamp",
     "confirmationBlock",
     "confirmationBlockHash",
@@ -28,6 +29,7 @@
     "routeHash",
     "system",
     "rawEvidence",
+    "collectorEvidence",
     "tokens",
     "reproduceCommand"
   ],
@@ -39,6 +41,7 @@
     "rpcUrl": {"type": "string", "pattern": "^https://"},
     "snapshotBlock": {"type": "integer", "minimum": 1},
     "snapshotBlockHash": {"$ref": "#/$defs/nonZeroBytes32"},
+    "snapshotStateRoot": {"$ref": "#/$defs/nonZeroBytes32"},
     "snapshotTimestamp": {"type": "integer", "minimum": 1},
     "confirmationBlock": {"type": "integer", "minimum": 2},
     "confirmationBlockHash": {"$ref": "#/$defs/nonZeroBytes32"},
@@ -64,8 +67,9 @@
     "system": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["contracts", "libraries", "infrastructure", "routeInfrastructure", "runtimeEvidenceSha256", "routeGraphEvidenceSha256"],
+      "required": ["deploymentFactory", "contracts", "libraries", "infrastructure", "routeInfrastructure", "collectorInfrastructure", "runtimeEvidenceSha256", "routeGraphEvidenceSha256"],
       "properties": {
+        "deploymentFactory": {"$ref": "#/$defs/contract"},
         "contracts": {
           "type": "object",
           "additionalProperties": false,
@@ -104,23 +108,25 @@
           }
         },
         "routeInfrastructure": {"$ref": "#/$defs/routeInfrastructure"},
+        "collectorInfrastructure": {"$ref": "#/$defs/collectorInfrastructure"},
         "runtimeEvidenceSha256": {
           "type": "array",
-          "minItems": 42,
-          "maxItems": 42,
+          "minItems": 50,
+          "maxItems": 50,
           "uniqueItems": true,
           "items": {"$ref": "#/$defs/sha256"}
         },
         "routeGraphEvidenceSha256": {
           "type": "array",
-          "minItems": 21,
-          "maxItems": 21,
+          "minItems": 2,
+          "maxItems": 2,
           "uniqueItems": true,
           "items": {"$ref": "#/$defs/sha256"}
         }
       }
     },
     "rawEvidence": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/rawEvidence"}},
+    "collectorEvidence": {"type": "array", "uniqueItems": true, "items": {"$ref": "#/$defs/collectorEvidence"}},
     "tokens": {
       "type": "array",
       "minItems": 5,
@@ -188,6 +194,88 @@
         "factory": {"$ref": "#/$defs/contract"}
       }
     },
+    "collectorInfrastructure": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["v3PositionManager", "usdPriceSource", "lpCustodians", "v3Positions"],
+      "properties": {
+        "v3PositionManager": {"$ref": "#/$defs/contract"},
+        "usdPriceSource": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["pool", "stableToken", "stableImplementation", "weth", "factory", "fee"],
+          "properties": {
+            "pool": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["address", "codehash"],
+              "properties": {
+                "address": {"const": "0x69bfaf19c9f377bb306a89aed9f6b07e2c1a8d9a"},
+                "codehash": {"const": "0x74a16c3b1b4ac8903c54a9edad666d4c87512cb78ed0723538acd84d1b56c5b5"}
+              }
+            },
+            "stableToken": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["address", "codehash"],
+              "properties": {
+                "address": {"const": "0x5fc5360d0400a0fd4f2af552add042d716f1d168"},
+                "codehash": {"const": "0x864cc9ad53b338b82da1f7cab85ab0b3d5c8861acb422b6fec63cf36234f36a6"}
+              }
+            },
+            "stableImplementation": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["address", "codehash"],
+              "properties": {
+                "address": {"const": "0x68184c449e1a8f34fa18d289737129fd27b66f8f"},
+                "codehash": {"const": "0x3a551ac5c744af57e68a1d1431ac403c0f516ffd7d224a75746aee11fc4f3baf"}
+              }
+            },
+            "weth": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["address", "codehash"],
+              "properties": {
+                "address": {"const": "0x0bd7d308f8e1639fab988df18a8011f41eacad73"},
+                "codehash": {"const": "0x5706be52f64875fee65a2cec0d80e47a23d8793cbe85d214b48445e2d05f5353"}
+              }
+            },
+            "factory": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["address", "codehash"],
+              "properties": {
+                "address": {"const": "0x1f7d7550b1b028f7571e69a784071f0205fd2efa"},
+                "codehash": {"const": "0xec72b1abd1f2faee020cfea9c646bd8994f9fb389054f6e574f103a895091739"}
+              }
+            },
+            "fee": {"const": 500}
+          }
+        },
+        "lpCustodians": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {"$ref": "#/$defs/contract"}
+        },
+        "v3Positions": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["tokenIndex", "custodian", "positionId"],
+            "properties": {
+              "tokenIndex": {"type": "integer", "minimum": 0, "maximum": 4},
+              "custodian": {"$ref": "#/$defs/address"},
+              "positionId": {"type": "integer", "minimum": 0}
+            }
+          }
+        }
+      }
+    },
     "gate": {
       "type": "object",
       "additionalProperties": false,
@@ -212,10 +300,20 @@
         "blockNumber": {"type": ["integer", "null"], "minimum": 1}
       }
     },
+    "collectorEvidence": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "file", "sha256"],
+      "properties": {
+        "kind": {"enum": ["forge-route-roundtrip-v1", "foreign-source-rebuild-v1", "noxa-locker-semantics-v1", "noxa-token-semantics-v1"]},
+        "file": {"type": "string", "minLength": 1},
+        "sha256": {"$ref": "#/$defs/sha256"}
+      }
+    },
     "token": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["index", "symbol", "address", "decimals", "tokenCodehash", "venue", "pool", "poolCodehash", "fee", "router", "routerCodehash", "factory", "factoryCodehash", "admitted", "blockers", "gates"],
+      "required": ["index", "symbol", "address", "decimals", "tokenCodehash", "venue", "pool", "poolCodehash", "fee", "router", "routerCodehash", "factory", "factoryCodehash", "admitted", "blockers", "gates", "metrics"],
       "properties": {
         "index": {"type": "integer", "minimum": 0, "maximum": 4},
         "symbol": {"type": "string"},
@@ -238,15 +336,28 @@
           "required": ["bytecode", "admin_code_freeze", "route_roundtrip", "lp_lock", "holder_concentration", "minimum_twal", "age", "trading_continuity"],
           "properties": {
             "bytecode": {"$ref": "#/$defs/observedBytecodeGate"},
-            "admin_code_freeze": {"$ref": "#/$defs/unimplementedGate"},
-            "route_roundtrip": {"$ref": "#/$defs/unimplementedGate"},
-            "lp_lock": {"$ref": "#/$defs/unimplementedGate"},
-            "holder_concentration": {"$ref": "#/$defs/unimplementedGate"},
-            "minimum_twal": {"$ref": "#/$defs/unimplementedGate"},
-            "age": {"$ref": "#/$defs/unimplementedGate"},
-            "trading_continuity": {"$ref": "#/$defs/unimplementedGate"}
+            "admin_code_freeze": {"$ref": "#/$defs/implementedOrDisabledCollectorGate"},
+            "route_roundtrip": {"$ref": "#/$defs/implementedOrDisabledCollectorGate"},
+            "lp_lock": {"$ref": "#/$defs/lpLockGate"},
+            "holder_concentration": {"$ref": "#/$defs/implementedOrDisabledCollectorGate"},
+            "minimum_twal": {"$ref": "#/$defs/implementedOrDisabledCollectorGate"},
+            "age": {"$ref": "#/$defs/implementedOrDisabledCollectorGate"},
+            "trading_continuity": {"$ref": "#/$defs/implementedOrDisabledCollectorGate"}
           }
-        }
+        },
+        "metrics": {"$ref": "#/$defs/tokenMetrics"}
+      }
+    },
+    "tokenMetrics": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["twal24hNativeWei", "twal24hUsdMicros", "twalObservationSeconds", "twalSampleCount", "twalEvidenceSha256"],
+      "properties": {
+        "twal24hNativeWei": {"type": ["string", "null"], "pattern": "^[1-9][0-9]*$"},
+        "twal24hUsdMicros": {"type": ["string", "null"], "pattern": "^[1-9][0-9]*$"},
+        "twalObservationSeconds": {"type": ["integer", "null"], "minimum": 86400},
+        "twalSampleCount": {"type": ["integer", "null"], "minimum": 2},
+        "twalEvidenceSha256": {"type": "array", "uniqueItems": true, "items": {"$ref": "#/$defs/sha256"}}
       }
     },
     "observedBytecodeGate": {
@@ -270,6 +381,39 @@
             "origin": {"const": "none"},
             "evidenceSha256": {"maxItems": 0}
           }
+        }
+      ]
+    },
+    "implementedOrDisabledCollectorGate": {
+      "oneOf": [
+        {"$ref": "#/$defs/unimplementedGate"},
+        {
+          "allOf": [
+            {"$ref": "#/$defs/gate"},
+            {
+              "properties": {
+                "origin": {"enum": ["scanner-rpc", "scanner-collector"]},
+                "evidenceSha256": {"minItems": 1}
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "lpLockGate": {
+      "oneOf": [
+        {"$ref": "#/$defs/unimplementedGate"},
+        {
+          "allOf": [
+            {"$ref": "#/$defs/gate"},
+            {
+              "properties": {
+                "status": {"const": "unknown"},
+                "origin": {"const": "scanner-collector"},
+                "evidenceSha256": {"minItems": 1}
+              }
+            }
+          ]
         }
       ]
     }

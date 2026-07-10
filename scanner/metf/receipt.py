@@ -12,7 +12,7 @@ from pathlib import Path
 import platform
 import re
 import subprocess
-from typing import Any, Dict, Mapping, Optional, Sequence
+from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 from urllib.parse import urlparse
 
 from .admission import (
@@ -26,6 +26,17 @@ from .admission import (
 from .admission_input import (
     AdmissionInput,
     BASKET_4663,
+    CANONICAL_USD_REFERENCE_FACTORY_ADDRESS_4663,
+    CANONICAL_USD_REFERENCE_FACTORY_CODEHASH_4663,
+    CANONICAL_USD_REFERENCE_FEE_4663,
+    CANONICAL_USD_REFERENCE_POOL_ADDRESS_4663,
+    CANONICAL_USD_REFERENCE_POOL_CODEHASH_4663,
+    CANONICAL_USD_REFERENCE_STABLE_ADDRESS_4663,
+    CANONICAL_USD_REFERENCE_STABLE_CODEHASH_4663,
+    CANONICAL_USD_REFERENCE_STABLE_IMPLEMENTATION_ADDRESS_4663,
+    CANONICAL_USD_REFERENCE_STABLE_IMPLEMENTATION_CODEHASH_4663,
+    CANONICAL_USD_REFERENCE_WETH_ADDRESS_4663,
+    CANONICAL_USD_REFERENCE_WETH_CODEHASH_4663,
     GitProvenance,
     GitSourceFacts,
     INFRASTRUCTURE_KEYS,
@@ -35,8 +46,55 @@ from .admission_input import (
     load_admission_input,
 )
 from .rpc import RpcProtocolError, keccak256_hex
+from .receipt_trie import ReceiptTrieError, block_header_hash
+from .mpt import ProofVerificationError, verify_account_proof
+from .deployment_graph import (
+    DeploymentGraphProofError,
+    GENESIS_STORAGE_SLOTS,
+    ZAP_STORAGE_SLOTS,
+    verify_deployment_storage_graph,
+)
+from .live_collectors import (
+    CollectorUnknown,
+    StablePriceSource,
+    TwalMeasurement,
+    V3PositionProfile,
+    collect_admin_code_freeze_gate,
+    collect_holder_gate,
+    collect_pool_age_gate,
+    collect_safe_unlocked_profile,
+    collect_trading_continuity_gate,
+    collect_transfer_ledger,
+    collect_twal_measurement,
+    collect_v2_lp_inventory,
+    collect_v2_lp_lock_gate,
+    collect_v3_lp_lock_gate,
+)
+from .rpc import RpcEvidence
+from .fork_replay import (
+    ForkReplayError,
+    forge_sha_for_platform,
+    parse_forge_results,
+    solc_lock_binding_for_platform,
+)
+from .source_rebuild import (
+    SourceRebuildError,
+    compiler_binding,
+    detect_alternate_token_authorities,
+    ensure_compiler,
+    rebuild_foreign_source,
+    source_compiler_version,
+    verify_owner_guarded_token_semantics,
+    verify_permanent_lp_locker_semantics,
+    verify_safe_130_movable_semantics,
+)
 from .reproduce import build_reproduce_command, evidence_output_relative
 from .version import SCANNER_VERSION
+from .noxa_evidence import (
+    NoxaEvidenceError,
+    parse_noxa_locker_archive,
+    parse_noxa_token_archive,
+)
 
 
 HEX_32_RE = re.compile(r"^0x[0-9a-f]{64}$")
@@ -53,6 +111,7 @@ TOP_LEVEL_RECEIPT_FIELDS = {
     "rpcUrl",
     "snapshotBlock",
     "snapshotBlockHash",
+    "snapshotStateRoot",
     "snapshotTimestamp",
     "confirmationBlock",
     "confirmationBlockHash",
@@ -69,9 +128,33 @@ TOP_LEVEL_RECEIPT_FIELDS = {
     "routeHash",
     "system",
     "rawEvidence",
+    "collectorEvidence",
     "tokens",
     "reproduceCommand",
 }
+
+
+def _canonical_price_source(authoritative: AdmissionInput) -> StablePriceSource:
+    source = authoritative.collector_infrastructure.usd_price_source
+    return StablePriceSource(
+        pool=source.pool.address,
+        pool_codehash=source.pool.codehash,
+        stable_token=source.stable_token.address,
+        stable_token_codehash=source.stable_token.codehash,
+        stable_implementation=source.stable_implementation.address,
+        stable_implementation_codehash=source.stable_implementation.codehash,
+        weth=source.weth.address,
+        weth_codehash=source.weth.codehash,
+        factory=source.factory.address,
+        factory_codehash=source.factory.codehash,
+        fee=source.fee,
+        minimum_stable_reserve_raw=(
+            authoritative.policy.minimum_usd_reference_stable_reserve_raw
+        ),
+        minimum_active_liquidity=(
+            authoritative.policy.minimum_usd_reference_active_liquidity
+        ),
+    )
 
 SELECTOR_ROUTE_HASH = "0xd03be67d"
 SELECTOR_COMPUTE_ROUTE_HASH = "0x71d336bb"
@@ -110,6 +193,21 @@ def store_raw_snapshot(directory: Path, source: str, raw: bytes) -> Dict[str, An
         raise RuntimeError("content-addressed raw evidence collision")
     destination.write_bytes(raw)
     return {"source": source, "file": relative.as_posix(), "sha256": digest}
+
+
+def store_collector_snapshot(
+    directory: Path, kind: str, raw: bytes
+) -> Dict[str, Any]:
+    if not isinstance(kind, str) or not kind or not isinstance(raw, bytes):
+        raise TypeError("collector kind/raw snapshot are required")
+    digest = hashlib.sha256(raw).hexdigest()
+    relative = Path("collector") / (digest + ".json")
+    destination = directory / relative
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    if destination.exists() and destination.read_bytes() != raw:
+        raise RuntimeError("content-addressed collector evidence collision")
+    destination.write_bytes(raw)
+    return {"kind": kind, "file": relative.as_posix(), "sha256": digest}
 
 
 def load_pinned_gate_evidence(record: Mapping[str, Any], *_args: Any, **_kwargs: Any) -> GateResult:
@@ -220,6 +318,235 @@ def _serialize_route_infrastructure(value: Mapping[str, Any]) -> Dict[str, Any]:
             ),
         }
     return result
+
+
+def _serialize_collector_infrastructure(value: Any) -> Dict[str, Any]:
+    if isinstance(value, Mapping):
+        if set(value) != {
+            "v3PositionManager",
+            "usdPriceSource",
+            "lpCustodians",
+            "v3Positions",
+        }:
+            raise ReceiptValidationError(
+                "collectorInfrastructure fields are not exact"
+            )
+        position_manager = value["v3PositionManager"]
+        price = value["usdPriceSource"]
+        custodians = value["lpCustodians"]
+        positions = value["v3Positions"]
+    else:
+        position_manager = getattr(value, "v3_position_manager", None)
+        price = getattr(value, "usd_price_source", None)
+        custodians = getattr(value, "lp_custodians", None)
+        positions = getattr(value, "v3_positions", None)
+    if isinstance(price, Mapping):
+        if set(price) != {
+            "pool",
+            "stableToken",
+            "stableImplementation",
+            "weth",
+            "factory",
+            "fee",
+        }:
+            raise ReceiptValidationError("usdPriceSource fields are not exact")
+        price_pool = price["pool"]
+        stable_token = price["stableToken"]
+        stable_implementation = price["stableImplementation"]
+        price_weth = price["weth"]
+        price_factory = price["factory"]
+        price_fee = price["fee"]
+    else:
+        price_pool = getattr(price, "pool", None)
+        stable_token = getattr(price, "stable_token", None)
+        stable_implementation = getattr(price, "stable_implementation", None)
+        price_weth = getattr(price, "weth", None)
+        price_factory = getattr(price, "factory", None)
+        price_fee = getattr(price, "fee", None)
+    if (
+        not isinstance(custodians, (list, tuple))
+        or not custodians
+        or isinstance(price_fee, bool)
+        or price_fee != CANONICAL_USD_REFERENCE_FEE_4663
+    ):
+        raise ReceiptValidationError("collector infrastructure values are invalid")
+    serialized_custodians = [
+        _serialize_contract_binding(item, "lpCustodians[{}]".format(index))
+        for index, item in enumerate(custodians)
+    ]
+    if len({item["address"] for item in serialized_custodians}) != len(
+        serialized_custodians
+    ):
+        raise ReceiptValidationError("LP custodian bindings are duplicated")
+    if not isinstance(positions, (list, tuple)) or not positions:
+        raise ReceiptValidationError("v3 position hints are missing")
+    serialized_positions = []
+    for index, item in enumerate(positions):
+        if isinstance(item, Mapping):
+            if set(item) != {"tokenIndex", "custodian", "positionId"}:
+                raise ReceiptValidationError("v3 position hint fields are not exact")
+            token_index = item["tokenIndex"]
+            custodian = item["custodian"]
+            position_id = item["positionId"]
+        else:
+            token_index = getattr(item, "token_index", None)
+            custodian = getattr(item, "custodian", None)
+            position_id = getattr(item, "position_id", None)
+        if (
+            isinstance(token_index, bool)
+            or not isinstance(token_index, int)
+            or not 0 <= token_index <= 4
+            or isinstance(position_id, bool)
+            or not isinstance(position_id, int)
+            or position_id < 0
+        ):
+            raise ReceiptValidationError("v3 position hint values are invalid")
+        serialized_positions.append(
+            {
+                "tokenIndex": token_index,
+                "custodian": _address(
+                    custodian, "v3Positions[{}].custodian".format(index)
+                ),
+                "positionId": position_id,
+            }
+        )
+    if len({item["tokenIndex"] for item in serialized_positions}) != len(
+        serialized_positions
+    ):
+        raise ReceiptValidationError("v3 position token indexes are duplicated")
+    serialized_price = {
+        "pool": _serialize_contract_binding(
+            price_pool, "collectorInfrastructure.usdPriceSource.pool"
+        ),
+        "stableToken": _serialize_contract_binding(
+            stable_token,
+            "collectorInfrastructure.usdPriceSource.stableToken",
+        ),
+        "stableImplementation": _serialize_contract_binding(
+            stable_implementation,
+            "collectorInfrastructure.usdPriceSource.stableImplementation",
+        ),
+        "weth": _serialize_contract_binding(
+            price_weth, "collectorInfrastructure.usdPriceSource.weth"
+        ),
+        "factory": _serialize_contract_binding(
+            price_factory, "collectorInfrastructure.usdPriceSource.factory"
+        ),
+        "fee": price_fee,
+    }
+    canonical_price = {
+        "pool": {
+            "address": CANONICAL_USD_REFERENCE_POOL_ADDRESS_4663,
+            "codehash": CANONICAL_USD_REFERENCE_POOL_CODEHASH_4663,
+        },
+        "stableToken": {
+            "address": CANONICAL_USD_REFERENCE_STABLE_ADDRESS_4663,
+            "codehash": CANONICAL_USD_REFERENCE_STABLE_CODEHASH_4663,
+        },
+        "stableImplementation": {
+            "address": CANONICAL_USD_REFERENCE_STABLE_IMPLEMENTATION_ADDRESS_4663,
+            "codehash": CANONICAL_USD_REFERENCE_STABLE_IMPLEMENTATION_CODEHASH_4663,
+        },
+        "weth": {
+            "address": CANONICAL_USD_REFERENCE_WETH_ADDRESS_4663,
+            "codehash": CANONICAL_USD_REFERENCE_WETH_CODEHASH_4663,
+        },
+        "factory": {
+            "address": CANONICAL_USD_REFERENCE_FACTORY_ADDRESS_4663,
+            "codehash": CANONICAL_USD_REFERENCE_FACTORY_CODEHASH_4663,
+        },
+        "fee": CANONICAL_USD_REFERENCE_FEE_4663,
+    }
+    if serialized_price != canonical_price:
+        raise ReceiptValidationError("canonical USD reference identity is required")
+    return {
+        "v3PositionManager": _serialize_contract_binding(
+            position_manager, "collectorInfrastructure.v3PositionManager"
+        ),
+        "usdPriceSource": serialized_price,
+        "lpCustodians": serialized_custodians,
+        "v3Positions": serialized_positions,
+    }
+
+
+def _serialize_token_metrics(
+    value: Any, minimum_twal_gate: Mapping[str, Any]
+) -> Dict[str, Any]:
+    fields = {
+        "twal24hNativeWei",
+        "twal24hUsdMicros",
+        "twalObservationSeconds",
+        "twalSampleCount",
+        "twalEvidenceSha256",
+    }
+    if value is None:
+        value = {
+            "twal24hNativeWei": None,
+            "twal24hUsdMicros": None,
+            "twalObservationSeconds": None,
+            "twalSampleCount": None,
+            "twalEvidenceSha256": list(
+                minimum_twal_gate.get("evidenceSha256") or []
+            ),
+        }
+    if not isinstance(value, Mapping) or set(value) != fields:
+        raise ReceiptValidationError("token metrics fields are not exact")
+    evidence = value.get("twalEvidenceSha256")
+    if (
+        not isinstance(evidence, list)
+        or len(set(evidence)) != len(evidence)
+        or any(
+            not isinstance(digest, str)
+            or SHA256_RE.fullmatch(digest.lower()) is None
+            for digest in evidence
+        )
+    ):
+        raise ReceiptValidationError("TWAL evidence list is malformed")
+    normalized_evidence = [digest.lower() for digest in evidence]
+    expected_evidence = [
+        str(digest).lower()
+        for digest in minimum_twal_gate.get("evidenceSha256") or []
+    ]
+    if normalized_evidence != expected_evidence:
+        raise ReceiptValidationError(
+            "TWAL metrics evidence must exactly match minimum_twal gate evidence"
+        )
+    status = minimum_twal_gate.get("status")
+    native = value.get("twal24hNativeWei")
+    usd = value.get("twal24hUsdMicros")
+    observation = value.get("twalObservationSeconds")
+    sample_count = value.get("twalSampleCount")
+    if status == GateStatus.PASS.value:
+        for amount, label in (
+            (native, "twal24hNativeWei"),
+            (usd, "twal24hUsdMicros"),
+        ):
+            if (
+                not isinstance(amount, str)
+                or re.fullmatch(r"[1-9][0-9]*", amount) is None
+            ):
+                raise ReceiptValidationError("{} must be a positive decimal string".format(label))
+        if (
+            isinstance(observation, bool)
+            or not isinstance(observation, int)
+            or observation < 86_400
+            or isinstance(sample_count, bool)
+            or not isinstance(sample_count, int)
+            or sample_count < 2
+            or not normalized_evidence
+        ):
+            raise ReceiptValidationError("passing TWAL metrics are incomplete")
+    elif any(item is not None for item in (native, usd, observation, sample_count)):
+        raise ReceiptValidationError(
+            "non-passing TWAL metrics must keep numeric fields null"
+        )
+    return {
+        "twal24hNativeWei": native,
+        "twal24hUsdMicros": usd,
+        "twalObservationSeconds": observation,
+        "twalSampleCount": sample_count,
+        "twalEvidenceSha256": normalized_evidence,
+    }
 
 
 def _resolve_repo_artifact(
@@ -411,10 +738,12 @@ def _validate_receipt_roles_against_bundle(
     *,
     receipt: Mapping[str, Any],
     authoritative: AdmissionInput,
+    deployment_factory: Mapping[str, Any],
     contracts: Mapping[str, Any],
     libraries: Mapping[str, Any],
     infrastructure: Mapping[str, Any],
     route_infrastructure: Mapping[str, Any],
+    collector_infrastructure: Mapping[str, Any],
     tokens: Sequence[Mapping[str, Any]],
 ) -> None:
     expected_route_infrastructure = _serialize_route_infrastructure(
@@ -424,8 +753,15 @@ def _validate_receipt_roles_against_bundle(
             "v3": authoritative.venue_infrastructure["v3"],
         }
     )
+    expected_collector_infrastructure = _serialize_collector_infrastructure(
+        authoritative.collector_infrastructure
+    )
     if (
-        contracts
+        deployment_factory
+        != _serialize_contract_binding(
+            authoritative.deployment_factory, "deploymentFactory"
+        )
+        or contracts
         != _serialize_contract_set(
             authoritative.project_contracts, PROJECT_CONTRACT_KEYS, "contracts"
         )
@@ -438,6 +774,7 @@ def _validate_receipt_roles_against_bundle(
             authoritative.infrastructure, INFRASTRUCTURE_KEYS, "infrastructure"
         )
         or route_infrastructure != expected_route_infrastructure
+        or collector_infrastructure != expected_collector_infrastructure
     ):
         raise ReceiptValidationError(
             "receipt system roles do not match authoritative admission bundle"
@@ -522,8 +859,15 @@ def _validate_raw_evidence(raw_evidence: Sequence[Mapping[str, Any]], block_numb
         if digest.lower() in seen:
             raise ReceiptValidationError("raw evidence digests must be unique")
         seen.add(digest.lower())
-        if evidence_block is not None and evidence_block not in (block_number, block_number + 1):
-            raise ReceiptValidationError("raw evidence block does not match receipt block")
+        if evidence_block is not None and (
+            isinstance(evidence_block, bool)
+            or not isinstance(evidence_block, int)
+            or evidence_block < 0
+            or evidence_block > block_number + 1
+        ):
+            raise ReceiptValidationError(
+                "raw evidence block is outside the pinned snapshot boundary"
+            )
         validated.append(
             {
                 "source": source,
@@ -535,6 +879,661 @@ def _validate_raw_evidence(raw_evidence: Sequence[Mapping[str, Any]], block_numb
             }
         )
     return validated
+
+
+def _validate_collector_evidence(
+    collector_evidence: Sequence[Mapping[str, Any]],
+) -> List[Dict[str, str]]:
+    validated: List[Dict[str, str]] = []
+    seen = set()
+    for reference in collector_evidence:
+        if not isinstance(reference, Mapping) or set(reference) != {
+            "kind",
+            "file",
+            "sha256",
+        }:
+            raise ReceiptValidationError("collector evidence reference fields are invalid")
+        kind = reference.get("kind")
+        file_name = reference.get("file")
+        digest = str(reference.get("sha256") or "").lower()
+        if kind not in {
+            "forge-route-roundtrip-v1",
+            "foreign-source-rebuild-v1",
+            "noxa-locker-semantics-v1",
+            "noxa-token-semantics-v1",
+        }:
+            raise ReceiptValidationError("collector evidence kind is unsupported")
+        if (
+            not isinstance(file_name, str)
+            or not file_name
+            or Path(file_name).is_absolute()
+            or ".." in Path(file_name).parts
+            or SHA256_RE.fullmatch(digest) is None
+            or digest in seen
+        ):
+            raise ReceiptValidationError(
+                "collector evidence reference is malformed or duplicated"
+            )
+        seen.add(digest)
+        validated.append(
+            {"kind": str(kind), "file": file_name, "sha256": digest}
+        )
+    return validated
+
+
+def _load_collector_archives(
+    collector_evidence: Sequence[Mapping[str, Any]], evidence_root: Path
+) -> Dict[str, Dict[str, Any]]:
+    references = _validate_collector_evidence(collector_evidence)
+    root = evidence_root.resolve()
+    archives: Dict[str, Dict[str, Any]] = {}
+    for reference in references:
+        digest = reference["sha256"]
+        relative = Path(reference["file"])
+        if relative != Path("collector") / (digest + ".json"):
+            raise ReceiptValidationError(
+                "collector evidence file is not content-addressed"
+            )
+        path = (root / relative).resolve()
+        try:
+            path.relative_to(root)
+        except ValueError as exc:
+            raise ReceiptValidationError(
+                "collector evidence escapes evidence root"
+            ) from exc
+        if not path.is_file():
+            raise ReceiptValidationError("collector evidence file is missing")
+        raw = path.read_bytes()
+        if hashlib.sha256(raw).hexdigest() != digest:
+            raise ReceiptValidationError(
+                "collector evidence SHA does not match reference"
+            )
+        payload = _strict_archive_json(raw, "collector evidence archive")
+        if (
+            not isinstance(payload, Mapping)
+            or payload.get("kind") != reference["kind"]
+        ):
+            raise ReceiptValidationError(
+                "collector evidence archive kind is invalid"
+            )
+        archives[digest] = {
+            "reference": reference,
+            "payload": dict(payload),
+            "raw": raw,
+        }
+    return archives
+
+
+def _active_forge_sha256(repo_root: Path) -> str:
+    try:
+        return forge_sha_for_platform(repo_root / "scanner" / "forge.lock.json")
+    except ForkReplayError as exc:
+        raise ReceiptValidationError(str(exc)) from exc
+
+
+def _validate_forge_build_metadata(
+    value: Any, *, repo_root: Path
+) -> None:
+    fields = {
+        "force",
+        "noCache",
+        "ephemeralOutputPaths",
+        "forgeVersion",
+        "forgeCommit",
+        "forgeVersionOutputSha256",
+        "solcBinarySha256",
+        "solcVersionOutputSha256",
+        "solcCanonicalLongVersion",
+        "foundryTomlSha256",
+        "dependenciesLockSha256",
+        "testSourceSha256",
+        "solcVersions",
+        "solcLongVersions",
+        "buildInfo",
+    }
+    if not isinstance(value, Mapping) or set(value) != fields:
+        raise ReceiptValidationError("Forge build metadata fields are not exact")
+    if (
+        value.get("force") is not True
+        or value.get("noCache") is not True
+        or value.get("ephemeralOutputPaths") is not True
+    ):
+        raise ReceiptValidationError("Forge replay was not a fresh isolated build")
+    try:
+        lock = _strict_archive_json(
+            (repo_root / "scanner" / "forge.lock.json").read_bytes(),
+            "Forge lock",
+        )
+    except OSError as exc:
+        raise ReceiptValidationError("Forge lock is unavailable") from exc
+    forge = lock.get("forge") if isinstance(lock, Mapping) else None
+    if (
+        not isinstance(forge, Mapping)
+        or value.get("forgeVersion") != forge.get("version")
+        or value.get("forgeCommit") != forge.get("commit")
+    ):
+        raise ReceiptValidationError("Forge build metadata tool version is invalid")
+    try:
+        solc = solc_lock_binding_for_platform(
+            repo_root / "scanner" / "forge.lock.json"
+        )
+    except ForkReplayError as exc:
+        raise ReceiptValidationError(str(exc)) from exc
+    if (
+        value.get("solcBinarySha256") != solc.sha256
+        or value.get("solcCanonicalLongVersion") != solc.long_version
+    ):
+        raise ReceiptValidationError("Forge compiler binary binding is invalid")
+    for name, path in (
+        ("foundryTomlSha256", repo_root / "contracts" / "foundry.toml"),
+        ("dependenciesLockSha256", repo_root / "dependencies.lock.json"),
+        (
+            "testSourceSha256",
+            repo_root
+            / "contracts"
+            / "test"
+            / "fork"
+            / "AdmissionRoutesFork.t.sol",
+        ),
+    ):
+        try:
+            observed = hashlib.sha256(path.read_bytes()).hexdigest()
+        except OSError as exc:
+            raise ReceiptValidationError("Forge build input is unavailable") from exc
+        if value.get(name) != observed:
+            raise ReceiptValidationError("Forge build input hash is invalid")
+    if SHA256_RE.fullmatch(str(value.get("forgeVersionOutputSha256") or "")) is None:
+        raise ReceiptValidationError("Forge version-output hash is invalid")
+    if SHA256_RE.fullmatch(str(value.get("solcVersionOutputSha256") or "")) is None:
+        raise ReceiptValidationError("Solc version-output hash is invalid")
+    versions = value.get("solcVersions")
+    long_versions = value.get("solcLongVersions")
+    if versions != [solc.version]:
+        raise ReceiptValidationError("Forge compiler version metadata is invalid")
+    if long_versions != [solc.long_version]:
+        raise ReceiptValidationError("Forge compiler long-version metadata is invalid")
+    records = value.get("buildInfo")
+    if not isinstance(records, list) or not records:
+        raise ReceiptValidationError("Forge build-info metadata is missing")
+    identities = set()
+    for record in records:
+        if not isinstance(record, Mapping) or set(record) != {
+            "file",
+            "sha256",
+            "bytes",
+            "buildId",
+            "language",
+            "sourceCount",
+        }:
+            raise ReceiptValidationError("Forge build-info record fields are invalid")
+        identity = (record.get("file"), record.get("buildId"))
+        if (
+            not isinstance(identity[0], str)
+            or Path(identity[0]).name != identity[0]
+            or not identity[0].endswith(".json")
+            or not isinstance(identity[1], str)
+            or not identity[1]
+            or identity in identities
+            or SHA256_RE.fullmatch(str(record.get("sha256") or "")) is None
+            or isinstance(record.get("bytes"), bool)
+            or not isinstance(record.get("bytes"), int)
+            or record["bytes"] <= 0
+            or record.get("language") != "Solidity"
+            or isinstance(record.get("sourceCount"), bool)
+            or not isinstance(record.get("sourceCount"), int)
+            or record["sourceCount"] <= 0
+        ):
+            raise ReceiptValidationError("Forge build-info record is invalid")
+        identities.add(identity)
+
+
+def _recompute_forge_roundtrip_gates(
+    *,
+    collector_archives: Mapping[str, Mapping[str, Any]],
+    receipt: Mapping[str, Any],
+    authoritative: AdmissionInput,
+    repo_root: Path,
+    snapshot_evm_block_number: int,
+) -> Mapping[str, GateResult]:
+    matches = [
+        (digest, record)
+        for digest, record in collector_archives.items()
+        if record["reference"]["kind"] == "forge-route-roundtrip-v1"
+    ]
+    if len(matches) != 1:
+        raise ReceiptValidationError(
+            "route roundtrip requires exactly one same-run Forge archive"
+        )
+    digest, record = matches[0]
+    payload = record["payload"]
+    expected_fields = {
+        "kind",
+        "gitCommit",
+        "forgeSha256",
+        "command",
+        "cwd",
+        "environment",
+        "buildMetadata",
+        "snapshotBlock",
+        "snapshotBlockHash",
+        "evmBlockNumber",
+        "exitCode",
+        "stdoutBase64",
+        "stdoutSha256",
+        "stderrBase64",
+        "stderrSha256",
+    }
+    if set(payload) != expected_fields:
+        raise ReceiptValidationError("Forge collector archive fields are not exact")
+    expected_command = [
+        "forge",
+        "test",
+        "--match-contract",
+        "AdmissionRoutesForkTest",
+        "--json",
+        "--use",
+        "<pinned-solc>",
+        "--no-auto-detect",
+        "--offline",
+        "--force",
+        "--no-cache",
+        "--out",
+        "<ephemeral>/out",
+        "--cache-path",
+        "<ephemeral>/cache",
+        "--build-info",
+        "--build-info-path",
+        "<ephemeral>/build-info",
+        "-vv",
+    ]
+    expected_environment = {
+        "FOUNDRY_PROFILE": "routes_fork",
+        "RUN_ADMISSION_FORK": "true",
+        "ADMISSION_BLOCK": str(receipt["snapshotBlock"]),
+        "ADMISSION_BLOCK_HASH": receipt["snapshotBlockHash"],
+        "ADMISSION_EVM_BLOCK_NUMBER": str(snapshot_evm_block_number),
+        "MAXIMUM_ROUNDTRIP_LOSS_BPS": str(
+            authoritative.policy.maximum_roundtrip_loss_bps
+        ),
+        "FORK_URL": receipt["rpcUrl"],
+    }
+    if (
+        payload.get("kind") != "forge-route-roundtrip-v1"
+        or payload.get("gitCommit") != receipt.get("gitCommit")
+        or str(payload.get("forgeSha256") or "").lower()
+        != _active_forge_sha256(repo_root)
+        or payload.get("command") != expected_command
+        or payload.get("cwd") != "contracts"
+        or payload.get("environment") != expected_environment
+        or payload.get("snapshotBlock") != receipt.get("snapshotBlock")
+        or str(payload.get("snapshotBlockHash") or "").lower()
+        != str(receipt.get("snapshotBlockHash") or "").lower()
+        or payload.get("evmBlockNumber") != snapshot_evm_block_number
+        or payload.get("exitCode") != 0
+    ):
+        raise ReceiptValidationError("Forge collector archive binding is invalid")
+    _validate_forge_build_metadata(
+        payload.get("buildMetadata"), repo_root=repo_root
+    )
+    decoded: Dict[str, bytes] = {}
+    for stream in ("stdout", "stderr"):
+        encoded = payload.get(stream + "Base64")
+        expected_sha = str(payload.get(stream + "Sha256") or "").lower()
+        try:
+            raw = base64.b64decode(encoded, validate=True)
+        except (TypeError, binascii.Error, ValueError) as exc:
+            raise ReceiptValidationError(
+                "Forge {} archive base64 is invalid".format(stream)
+            ) from exc
+        if (
+            SHA256_RE.fullmatch(expected_sha) is None
+            or hashlib.sha256(raw).hexdigest() != expected_sha
+        ):
+            raise ReceiptValidationError(
+                "Forge {} archive SHA is invalid".format(stream)
+            )
+        decoded[stream] = raw
+    try:
+        return parse_forge_results(
+            decoded["stdout"],
+            maximum_roundtrip_loss_bps=authoritative.policy.maximum_roundtrip_loss_bps,
+            evidence_sha256=digest,
+        )
+    except ForkReplayError as exc:
+        raise ReceiptValidationError(
+            "Forge route roundtrip archive is invalid: {}".format(exc)
+        ) from exc
+
+
+def _replay_foreign_source_archives(
+    *,
+    collector_archives: Mapping[str, Mapping[str, Any]],
+    rpc_archives: Mapping[str, Mapping[str, Any]],
+    snapshot_block: int,
+    state_root: str,
+    repo_root: Path,
+) -> Mapping[str, Mapping[str, Any]]:
+    expected_fields = {
+        "kind",
+        "address",
+        "explorerUrl",
+        "explorerResponseBase64",
+        "explorerResponseSha256",
+        "liveRuntimeHex",
+        "liveRuntimeCodehash",
+        "compilerVersion",
+        "compilerSha256",
+        "targetPath",
+        "targetContract",
+        "standardInputSha256",
+        "compilerOutputSha256",
+        "runtimeMatches",
+        "exactRuntimeMatches",
+        "immutableSpans",
+        "immutableValues",
+        "runtimeEvidenceSha256",
+        "semanticKind",
+        "semanticParameters",
+    }
+    replayed: Dict[str, Dict[str, Any]] = {}
+    for digest, archive in collector_archives.items():
+        if archive["reference"]["kind"] != "foreign-source-rebuild-v1":
+            continue
+        payload = archive["payload"]
+        if set(payload) != expected_fields:
+            raise ReceiptValidationError("foreign source archive fields are not exact")
+        address = _address(payload.get("address"), "foreign source address")
+        if address in replayed:
+            raise ReceiptValidationError("foreign source address is duplicated")
+        expected_url = (
+            "https://robinhoodchain.blockscout.com/api"
+            "?module=contract&action=getsourcecode&address={}".format(address)
+        )
+        if str(payload.get("explorerUrl") or "").lower() != expected_url.lower():
+            raise ReceiptValidationError("foreign source explorer URL is not canonical")
+        try:
+            explorer_raw = base64.b64decode(
+                payload.get("explorerResponseBase64"), validate=True
+            )
+        except (TypeError, binascii.Error, ValueError) as exc:
+            raise ReceiptValidationError("foreign source response base64 is invalid") from exc
+        explorer_sha = str(payload.get("explorerResponseSha256") or "").lower()
+        if (
+            SHA256_RE.fullmatch(explorer_sha) is None
+            or hashlib.sha256(explorer_raw).hexdigest() != explorer_sha
+        ):
+            raise ReceiptValidationError("foreign source response SHA is invalid")
+        compiler_version = payload.get("compilerVersion")
+        try:
+            observed_version = source_compiler_version(
+                explorer_raw, expected_address=address
+            )
+            if compiler_version != observed_version:
+                raise ReceiptValidationError(
+                    "foreign source compiler version contradicts explorer response"
+                )
+            binding = compiler_binding(
+                repo_root / "scanner" / "foreign-compilers.lock.json",
+                str(compiler_version),
+            )
+            if str(payload.get("compilerSha256") or "").lower() != binding.sha256:
+                raise ReceiptValidationError("foreign compiler binding is wrong")
+            compiler = ensure_compiler(
+                binding, Path.home() / ".cache" / "metf" / "foreign-solc"
+            )
+            runtime = payload.get("liveRuntimeHex")
+            if not isinstance(runtime, str):
+                raise ReceiptValidationError("foreign live runtime is malformed")
+            result = rebuild_foreign_source(
+                explorer_payload_raw=explorer_raw,
+                live_runtime_hex=runtime,
+                compiler=compiler,
+                expected_compiler_sha256=binding.sha256,
+                expected_address=address,
+            )
+        except SourceRebuildError as exc:
+            raise ReceiptValidationError(
+                "foreign source replay failed: {}".format(exc)
+            ) from exc
+        runtime_codehash = _hash(
+            payload.get("liveRuntimeCodehash"),
+            "foreign liveRuntimeCodehash",
+            nonzero=True,
+        )
+        if keccak256_hex(runtime).lower() != runtime_codehash:
+            raise ReceiptValidationError("foreign live runtime codehash is wrong")
+        recorded_runtime_evidence = payload.get("runtimeEvidenceSha256")
+        if (
+            not isinstance(recorded_runtime_evidence, list)
+            or len(recorded_runtime_evidence) != 2
+            or len(set(recorded_runtime_evidence)) != 2
+            or any(
+                not isinstance(item, str) or item.lower() not in rpc_archives
+                for item in recorded_runtime_evidence
+            )
+        ):
+            raise ReceiptValidationError(
+                "foreign source runtime evidence is missing or duplicated"
+            )
+        runtime_subset = {
+            item.lower(): rpc_archives[item.lower()]
+            for item in recorded_runtime_evidence
+        }
+        runtime_matched, state_verified, runtime_evidence = _observe_runtime_binding(
+            address,
+            runtime_codehash,
+            runtime_subset,
+            snapshot_block,
+            state_root,
+            context="foreign source runtime",
+        )
+        if (
+            [item.lower() for item in recorded_runtime_evidence]
+            != runtime_evidence
+            or not runtime_matched
+            or not state_verified
+        ):
+            raise ReceiptValidationError(
+                "foreign source runtime is not stateRoot-bound"
+            )
+        expected_summary = {
+            "targetPath": result.target_path,
+            "targetContract": result.target_contract,
+            "standardInputSha256": result.standard_input_sha256,
+            "compilerOutputSha256": result.compiler_output_sha256,
+            "runtimeMatches": result.runtime_matches,
+            "exactRuntimeMatches": result.exact_runtime_matches,
+            "immutableSpans": [list(item) for item in result.immutable_spans],
+            "immutableValues": dict(result.immutable_values),
+        }
+        if any(payload.get(key) != value for key, value in expected_summary.items()):
+            raise ReceiptValidationError("foreign source rebuild summary is forged")
+        if result.runtime_matches is not True:
+            raise ReceiptValidationError("foreign source runtime does not match rebuild")
+        semantic_kind = payload.get("semanticKind")
+        parameters = payload.get("semanticParameters")
+        if not isinstance(parameters, Mapping):
+            raise ReceiptValidationError("foreign source semantic parameters are malformed")
+        owner_profile = None
+        alternate_authorities = ()
+        locker_verified = False
+        semantic_parameters: Dict[str, str] = {}
+        if semantic_kind == "token-admin" and not parameters:
+            owner_profile = verify_owner_guarded_token_semantics(result)
+            alternate_authorities = detect_alternate_token_authorities(result)
+            if owner_profile is None and not alternate_authorities:
+                raise ReceiptValidationError(
+                    "token source has no recognized fail-closed authority profile"
+                )
+        elif semantic_kind == "permanent-lp-locker" and set(parameters) == {
+            "positionManager",
+            "feeRecipient",
+        }:
+            locker_verified = verify_permanent_lp_locker_semantics(
+                result,
+                expected_immutables={
+                    str(key): str(value).lower() for key, value in parameters.items()
+                },
+            )
+            if not locker_verified:
+                raise ReceiptValidationError(
+                    "LP locker source does not prove permanent custody"
+                )
+            semantic_parameters = {
+                str(key): str(value).lower() for key, value in parameters.items()
+            }
+        elif semantic_kind == "safe-proxy" and set(parameters) == {"singleton"}:
+            semantic_parameters = {
+                "singleton": _address(
+                    parameters.get("singleton"), "Safe singleton address"
+                )
+            }
+        elif semantic_kind == "safe-singleton" and set(parameters) == {"proxy"}:
+            semantic_parameters = {
+                "proxy": _address(parameters.get("proxy"), "Safe proxy address")
+            }
+        else:
+            raise ReceiptValidationError("foreign source semantic kind is invalid")
+        replayed[address] = {
+            "digest": digest,
+            "result": result,
+            "semanticKind": semantic_kind,
+            "ownerProfile": owner_profile,
+            "alternateAuthorities": alternate_authorities,
+            "lockerVerified": locker_verified,
+            "semanticParameters": semantic_parameters,
+            "runtimeCodehash": runtime_codehash,
+            "runtimeEvidenceSha256": tuple(runtime_evidence),
+            "safeSemanticsVerified": False,
+        }
+    paired: set[str] = set()
+    for proxy_address, proxy in replayed.items():
+        if proxy.get("semanticKind") != "safe-proxy":
+            continue
+        singleton_address = proxy["semanticParameters"]["singleton"]
+        singleton = replayed.get(singleton_address)
+        if (
+            singleton is None
+            or singleton.get("semanticKind") != "safe-singleton"
+            or singleton.get("semanticParameters", {}).get("proxy")
+            != proxy_address
+            or not verify_safe_130_movable_semantics(
+                proxy["result"], singleton["result"]
+            )
+        ):
+            raise ReceiptValidationError(
+                "Safe proxy/singleton source pair is not canonical Safe 1.3.0"
+            )
+        proxy["safeSemanticsVerified"] = True
+        singleton["safeSemanticsVerified"] = True
+        paired.update((proxy_address, singleton_address))
+    if any(
+        record.get("semanticKind") == "safe-singleton" and address not in paired
+        for address, record in replayed.items()
+    ):
+        raise ReceiptValidationError("Safe singleton source lacks its proxy pair")
+    return replayed
+
+
+def _replay_noxa_runtime_archives(
+    *,
+    collector_archives: Mapping[str, Mapping[str, Any]],
+    rpc_archives: Mapping[str, Mapping[str, Any]],
+    snapshot_block: int,
+    state_root: str,
+) -> Mapping[str, Mapping[str, Any]]:
+    locker_archives = [
+        (digest, record)
+        for digest, record in collector_archives.items()
+        if record["reference"]["kind"] == "noxa-locker-semantics-v1"
+    ]
+    token_archives = [
+        (digest, record)
+        for digest, record in collector_archives.items()
+        if record["reference"]["kind"] == "noxa-token-semantics-v1"
+    ]
+    if not locker_archives and not token_archives:
+        return {}
+    if len(locker_archives) != 1:
+        raise ReceiptValidationError(
+            "NOXA runtime evidence requires exactly one locker template archive"
+        )
+
+    def bind_runtime(
+        address: str, codehash: str, evidence: Sequence[str], label: str
+    ) -> Tuple[str, ...]:
+        normalized = tuple(str(item).lower() for item in evidence)
+        if any(item not in rpc_archives for item in normalized):
+            raise ReceiptValidationError("{} runtime evidence is missing".format(label))
+        subset = {item: rpc_archives[item] for item in normalized}
+        matched, state_verified, consumed = _observe_runtime_binding(
+            address,
+            codehash,
+            subset,
+            snapshot_block,
+            state_root,
+            context=label,
+        )
+        if not matched or not state_verified or tuple(consumed) != normalized:
+            raise ReceiptValidationError(
+                "{} runtime is not stateRoot-bound".format(label)
+            )
+        return normalized
+
+    locker_digest, locker_record = locker_archives[0]
+    try:
+        locker = parse_noxa_locker_archive(locker_record["raw"])
+    except NoxaEvidenceError as exc:
+        raise ReceiptValidationError(
+            "NOXA locker semantic replay failed: {}".format(exc)
+        ) from exc
+    locker_runtime_evidence = bind_runtime(
+        locker.locker_address,
+        locker.locker_codehash,
+        locker.runtime_evidence_sha256,
+        "NOXA locker",
+    )
+    replayed: Dict[str, Dict[str, Any]] = {
+        locker.locker_address: {
+            "digest": locker_digest,
+            "semanticKind": "noxa-locker",
+            "lockerVerified": True,
+            "runtimeCodehash": locker.locker_codehash,
+            "runtimeEvidenceSha256": locker_runtime_evidence,
+        }
+    }
+    for digest, record in token_archives:
+        try:
+            token = parse_noxa_token_archive(record["raw"])
+        except NoxaEvidenceError as exc:
+            raise ReceiptValidationError(
+                "NOXA token semantic replay failed: {}".format(exc)
+            ) from exc
+        if token.locker_evidence_sha256 != locker_digest:
+            raise ReceiptValidationError(
+                "NOXA token archive does not reference the unique locker template"
+            )
+        if token.token_address in replayed:
+            raise ReceiptValidationError("NOXA token runtime evidence is duplicated")
+        token_runtime_evidence = bind_runtime(
+            token.token_address,
+            token.token_codehash,
+            token.runtime_evidence_sha256,
+            "NOXA token",
+        )
+        replayed[token.token_address] = {
+            "digest": digest,
+            "semanticKind": "noxa-token",
+            "ownerProfile": None,
+            "alternateAuthorities": (),
+            "runtimeSemanticsVerified": True,
+            "v3Factory": token.v3_factory,
+            "lockerAddress": locker.locker_address,
+            "lockerEvidenceSha256": locker_digest,
+            "runtimeCodehash": token.token_codehash,
+            "runtimeEvidenceSha256": token_runtime_evidence,
+        }
+    return replayed
 
 
 def _strict_archive_json(raw: bytes, label: str) -> Any:
@@ -689,12 +1688,28 @@ def _load_raw_archives(
                 or params[0] != hex(evidence_block)
             ):
                 raise ReceiptValidationError("block evidence tag is inconsistent")
+        elif method == "eth_getLogs":
+            if (
+                evidence_block != block_number
+                or len(params) != 1
+                or not isinstance(params[0], Mapping)
+            ):
+                raise ReceiptValidationError("log evidence is not snapshot-bound")
+            try:
+                from_block = int(params[0].get("fromBlock"), 16)
+                to_block = int(params[0].get("toBlock"), 16)
+            except (TypeError, ValueError) as exc:
+                raise ReceiptValidationError("log range is malformed") from exc
+            if from_block < 0 or to_block < from_block or to_block > block_number:
+                raise ReceiptValidationError("log range exceeds pinned snapshot")
         elif (
-            evidence_block != block_number
+            evidence_block is None
             or not params
-            or params[-1] != hex(block_number)
+            or params[-1] != hex(evidence_block)
         ):
-            raise ReceiptValidationError("state evidence is not pinned to snapshot block")
+            raise ReceiptValidationError(
+                "state evidence is not pinned to its declared snapshot block"
+            )
         archives[digest] = {
             "reference": reference,
             "archive": dict(archive),
@@ -703,12 +1718,140 @@ def _load_raw_archives(
     return archives
 
 
+class _ReplayRpcClient:
+    """Deterministic, no-network replay over already validated raw archives."""
+
+    def __init__(
+        self,
+        *,
+        chain_id: int,
+        block_number: int,
+        archives: Mapping[str, Mapping[str, Any]],
+    ) -> None:
+        self.chain_id = chain_id
+        self.block_number = block_number
+        self.block_tag = hex(block_number)
+        self._records: Dict[str, List[Tuple[str, Mapping[str, Any]]]] = {}
+        self._cursors: Dict[str, int] = {}
+        for digest, record in archives.items():
+            request = record["archive"]["request"]
+            key = self._key(
+                str(record["reference"]["method"]),
+                record["reference"]["params"],
+            )
+            self._records.setdefault(key, []).append((digest, record))
+        for records in self._records.values():
+            records.sort(key=lambda item: int(item[1]["archive"]["request"]["id"]))
+        self.consumed: List[str] = []
+
+    @staticmethod
+    def _key(method: str, params: Sequence[Any]) -> str:
+        return method + "\n" + json.dumps(
+            list(params), sort_keys=True, separators=(",", ":")
+        )
+
+    def _take(self, method: str, params: Sequence[Any]) -> RpcEvidence:
+        key = self._key(method, params)
+        records = self._records.get(key, [])
+        cursor = self._cursors.get(key, 0)
+        if cursor >= len(records):
+            raise CollectorUnknown(
+                "raw archive is missing {} {}".format(method, list(params))
+            )
+        digest, record = records[cursor]
+        self._cursors[key] = cursor + 1
+        self.consumed.append(digest)
+        archive = record["archive"]
+        request_raw = base64.b64decode(archive["requestRawBase64"], validate=True)
+        response_raw = base64.b64decode(
+            archive["responseRawBase64"], validate=True
+        )
+        return RpcEvidence(
+            method=method,
+            params=list(params),
+            request=archive["request"],
+            request_raw=request_raw,
+            request_raw_sha256=archive["requestSha256"],
+            response=archive["response"],
+            result=record["result"],
+            raw=response_raw,
+            raw_sha256=archive["responseSha256"],
+            block_number=record["reference"]["blockNumber"],
+        )
+
+    def archive(self, evidence: RpcEvidence) -> str:
+        request_id = evidence.request.get("id")
+        for digest in reversed(self.consumed):
+            record = self._record_for_digest(digest)
+            if record["archive"]["request"].get("id") == request_id:
+                return digest
+        raise CollectorUnknown("replayed RPC result was not consumed")
+
+    def _record_for_digest(self, digest: str) -> Mapping[str, Any]:
+        for records in self._records.values():
+            for candidate_digest, record in records:
+                if candidate_digest == digest:
+                    return record
+        raise CollectorUnknown("replay digest is unavailable")
+
+    def eth_call(self, call: Mapping[str, Any]) -> RpcEvidence:
+        return self._take("eth_call", [dict(call), self.block_tag])
+
+    def eth_call_at(
+        self, call: Mapping[str, Any], block_number: int
+    ) -> RpcEvidence:
+        return self._take("eth_call", [dict(call), hex(block_number)])
+
+    def get_code_at(self, address: str, block_number: int) -> RpcEvidence:
+        return self._take("eth_getCode", [address, hex(block_number)])
+
+    def get_block_receipts(self, block_number: int) -> RpcEvidence:
+        return self._take("eth_getBlockReceipts", [hex(block_number)])
+
+    def get_storage_at(self, address: str, slot: str) -> RpcEvidence:
+        return self._take(
+            "eth_getStorageAt", [address, slot, self.block_tag]
+        )
+
+    def get_proof(
+        self, address: str, storage_slots: Optional[List[str]] = None
+    ) -> RpcEvidence:
+        slots = [] if storage_slots is None else list(storage_slots)
+        return self._take(
+            "eth_getProof", [address, slots, self.block_tag]
+        )
+
+    def get_block(self, number: int) -> RpcEvidence:
+        return self._take("eth_getBlockByNumber", [hex(number), False])
+
+    def get_logs(
+        self,
+        *,
+        address: str,
+        from_block: int,
+        to_block: int,
+        topics: List[Any],
+    ) -> RpcEvidence:
+        return self._take(
+            "eth_getLogs",
+            [
+                {
+                    "address": address,
+                    "fromBlock": hex(from_block),
+                    "toBlock": hex(to_block),
+                    "topics": list(topics),
+                }
+            ],
+        )
+
+
 def build_admission_receipt(
     *,
     chain_id: int,
     rpc_url: str,
     snapshot_block: int,
     snapshot_block_hash: str,
+    snapshot_state_root: str,
     snapshot_timestamp: int,
     confirmation_block: int,
     confirmation_block_hash: str,
@@ -721,14 +1864,17 @@ def build_admission_receipt(
     deployment_source_manifest: Any,
     route_candidate_manifest: Mapping[str, Any],
     route_hash: str,
+    deployment_factory: Any,
     contracts: Mapping[str, Any],
     libraries: Mapping[str, Any],
     infrastructure: Mapping[str, Any],
     route_infrastructure: Mapping[str, Any],
+    collector_infrastructure: Any,
     runtime_evidence_sha256: Sequence[str],
     route_graph_evidence_sha256: Sequence[str],
     tokens: Sequence[Mapping[str, Any]],
     raw_evidence: Sequence[Mapping[str, Any]],
+    collector_evidence: Sequence[Mapping[str, Any]],
     reproduce_command: str,
     evidence_root: Path,
     bundle_context: ContentAddressedBundleContext,
@@ -738,6 +1884,7 @@ def build_admission_receipt(
     if not isinstance(rpc_url, str) or urlparse(rpc_url).scheme != "https":
         raise ReceiptValidationError("rpcUrl must be HTTPS")
     block_hash = _hash(snapshot_block_hash, "snapshotBlockHash", nonzero=True)
+    state_root = _hash(snapshot_state_root, "snapshotStateRoot", nonzero=True)
     confirmation_hash = _hash(confirmation_block_hash, "confirmationBlockHash", nonzero=True)
     route_hash = _hash(route_hash, "routeHash", nonzero=True)
     if snapshot_timestamp <= 0:
@@ -761,16 +1908,21 @@ def build_admission_receipt(
         raise ReceiptValidationError("toolchain is not the active scanner runtime")
 
     validated_raw = _validate_raw_evidence(raw_evidence, snapshot_block)
-    stored_hashes = {reference["sha256"] for reference in validated_raw}
+    validated_collectors = _validate_collector_evidence(collector_evidence)
+    raw_hashes = {reference["sha256"] for reference in validated_raw}
+    stored_hashes = {
+        reference["sha256"]
+        for reference in tuple(validated_raw) + tuple(validated_collectors)
+    }
     runtime_hashes = [str(value).lower() for value in runtime_evidence_sha256]
     if (
         not runtime_hashes
         or len(set(runtime_hashes)) != len(runtime_hashes)
-        or any(value not in stored_hashes for value in runtime_hashes)
+        or any(value not in raw_hashes for value in runtime_hashes)
     ):
         raise ReceiptValidationError("system runtime evidence is not archived")
     graph_hashes = [str(value).lower() for value in route_graph_evidence_sha256]
-    if not graph_hashes or any(value not in stored_hashes for value in graph_hashes):
+    if not graph_hashes or any(value not in raw_hashes for value in graph_hashes):
         raise ReceiptValidationError("route graph evidence is not archived")
 
     serialized_tokens = []
@@ -794,6 +1946,9 @@ def build_admission_receipt(
                     raise ReceiptValidationError("PASS gate must carry evidence")
                 if any(digest.lower() not in stored_hashes for digest in gate["evidenceSha256"]):
                     raise ReceiptValidationError("PASS gate evidence is not archived")
+        metrics = _serialize_token_metrics(
+            token.get("metrics"), serialized["gates"]["minimum_twal"]
+        )
         serialized_tokens.append(
             {
                 "index": index,
@@ -812,6 +1967,7 @@ def build_admission_receipt(
                 "admitted": serialized["admitted"],
                 "blockers": serialized["blockers"],
                 "gates": serialized["gates"],
+                "metrics": metrics,
             }
         )
 
@@ -829,6 +1985,7 @@ def build_admission_receipt(
         "rpcUrl": rpc_url,
         "snapshotBlock": snapshot_block,
         "snapshotBlockHash": block_hash,
+        "snapshotStateRoot": state_root,
         "snapshotTimestamp": snapshot_timestamp,
         "confirmationBlock": confirmation_block,
         "confirmationBlockHash": confirmation_hash,
@@ -844,6 +2001,9 @@ def build_admission_receipt(
         "routeCandidateManifest": _artifact(route_candidate_manifest, "routeCandidateManifest"),
         "routeHash": route_hash,
         "system": {
+            "deploymentFactory": _serialize_contract_binding(
+                deployment_factory, "deploymentFactory"
+            ),
             "contracts": _serialize_contract_set(contracts, PROJECT_CONTRACT_KEYS, "contracts"),
             "libraries": _serialize_contract_set(libraries, LIBRARY_KEYS, "libraries"),
             "infrastructure": _serialize_contract_set(
@@ -852,10 +2012,14 @@ def build_admission_receipt(
             "routeInfrastructure": _serialize_route_infrastructure(
                 route_infrastructure
             ),
+            "collectorInfrastructure": _serialize_collector_infrastructure(
+                collector_infrastructure
+            ),
             "runtimeEvidenceSha256": runtime_hashes,
             "routeGraphEvidenceSha256": graph_hashes,
         },
         "rawEvidence": validated_raw,
+        "collectorEvidence": validated_collectors,
         "tokens": serialized_tokens,
         "reproduceCommand": reproduce_command,
     }
@@ -892,9 +2056,10 @@ def _observe_runtime_binding(
     expected_codehash: str,
     archives: Mapping[str, Mapping[str, Any]],
     snapshot_block: int,
+    state_root: str,
     *,
     context: str,
-) -> tuple[bool, list[str]]:
+) -> tuple[bool, bool, list[str]]:
     block_tag = hex(snapshot_block)
     code_digest, code_record = _find_rpc_archive(
         archives,
@@ -911,6 +2076,7 @@ def _observe_runtime_binding(
     runtime = code_record.get("result")
     reported_account = account_record.get("result")
     matched = False
+    state_proof_verified = False
     if isinstance(runtime, str) and runtime.lower() not in ("0x", "0x0", "0x00"):
         try:
             runtime_hash = keccak256_hex(runtime).lower()
@@ -925,13 +2091,24 @@ def _observe_runtime_binding(
                 and runtime_hash == reported_hash
                 and runtime_hash == expected_codehash
             )
-    return matched, [code_digest, account_digest]
+            if matched:
+                try:
+                    account = verify_account_proof(
+                        state_root=state_root,
+                        address=address,
+                        proof_result=reported_account,
+                    )
+                    state_proof_verified = account.code_hash == runtime_hash
+                except ProofVerificationError:
+                    state_proof_verified = False
+    return matched, state_proof_verified, [code_digest, account_digest]
 
 
 def _recompute_bytecode_gate(
     token: Mapping[str, Any],
     archives: Mapping[str, Mapping[str, Any]],
     snapshot_block: int,
+    state_root: str,
     *,
     source_build_verified: bool,
 ) -> tuple[str, list[str]]:
@@ -955,21 +2132,24 @@ def _recompute_bytecode_gate(
     )
     evidence: list[str] = []
     all_match = True
+    all_state_proofs = True
     for address, expected_codehash in components:
-        component_match, component_evidence = _observe_runtime_binding(
+        component_match, component_state_proof, component_evidence = _observe_runtime_binding(
             address,
             expected_codehash,
             archives,
             snapshot_block,
+            state_root,
             context="bytecode evidence",
         )
         evidence.extend(component_evidence)
         all_match = all_match and component_match
+        all_state_proofs = all_state_proofs and component_state_proof
     # A matching RPC observation is necessary but not sufficient for PASS.
     return (
         (
             GateStatus.PASS.value
-            if all_match and source_build_verified
+            if all_match and all_state_proofs and source_build_verified
             else GateStatus.UNKNOWN.value
             if all_match
             else GateStatus.FAIL.value
@@ -978,15 +2158,17 @@ def _recompute_bytecode_gate(
     )
 
 
-def _task10_source_build_binding_verified(
+def _external_route_source_builds_verified(
     _receipt: Mapping[str, Any], _evidence_root: Path
 ) -> bool:
-    """Extension point for Task10's data attestation; authored claims never count.
+    """Extension point for independent foreign-token/infrastructure rebuilds.
 
-    A future implementation must independently rebuild clean commit A with the exact
-    solc standard-json input/settings and reconcile links, immutables, constructor
-    inputs/initcode and deployed runtime.  Until that verifier exists this function is
-    intentionally incapable of returning True.
+    Task10 only attests the mETF deployment graph and can never promote this
+    external route gate.  A future implementation must independently rebuild
+    each foreign token plus the canonical v2/v3 pool/router/factory sources,
+    reconcile links/immutables/constructor inputs and bind every runtime to an
+    MPT proof. Until those per-component receipts exist this is deliberately
+    incapable of returning True.
     """
 
     return False
@@ -999,18 +2181,25 @@ def _normalize_system_graph(
     Dict[str, Any],
     Dict[str, Any],
     Dict[str, Any],
+    Dict[str, Any],
+    Dict[str, Any],
     list[tuple[str, Dict[str, str]]],
 ]:
     expected_fields = {
+        "deploymentFactory",
         "contracts",
         "libraries",
         "infrastructure",
         "routeInfrastructure",
+        "collectorInfrastructure",
         "runtimeEvidenceSha256",
         "routeGraphEvidenceSha256",
     }
     if not isinstance(system, Mapping) or set(system) != expected_fields:
         raise ReceiptValidationError("system graph fields are not exact")
+    deployment_factory = _serialize_contract_binding(
+        system.get("deploymentFactory"), "deploymentFactory"
+    )
     contracts = _serialize_contract_set(
         system.get("contracts"), PROJECT_CONTRACT_KEYS, "contracts"
     )
@@ -1023,7 +2212,12 @@ def _normalize_system_graph(
     route_infrastructure = _serialize_route_infrastructure(
         system.get("routeInfrastructure")
     )
-    bindings: list[tuple[str, Dict[str, str]]] = []
+    collector_infrastructure = _serialize_collector_infrastructure(
+        system.get("collectorInfrastructure")
+    )
+    bindings: list[tuple[str, Dict[str, str]]] = [
+        ("deploymentFactory", deployment_factory)
+    ]
     bindings.extend(
         ("contracts.{}".format(key), contracts[key])
         for key in PROJECT_CONTRACT_KEYS
@@ -1044,6 +2238,23 @@ def _normalize_system_graph(
             ("routeInfrastructure.v3.factory", route_infrastructure["v3"]["factory"]),
         )
     )
+    bindings.extend(
+        (
+            (
+                "collectorInfrastructure.v3PositionManager",
+                collector_infrastructure["v3PositionManager"],
+            ),
+        )
+    )
+    bindings.extend(
+        (
+            "collectorInfrastructure.lpCustodians[{}]".format(index),
+            binding,
+        )
+        for index, binding in enumerate(
+            collector_infrastructure["lpCustodians"]
+        )
+    )
     owners: Dict[str, str] = {}
     for name, binding in bindings:
         previous = owners.get(binding["address"])
@@ -1054,7 +2265,15 @@ def _normalize_system_graph(
                 )
             )
         owners[binding["address"]] = name
-    return contracts, libraries, infrastructure, route_infrastructure, bindings
+    return (
+        deployment_factory,
+        contracts,
+        libraries,
+        infrastructure,
+        route_infrastructure,
+        collector_infrastructure,
+        bindings,
+    )
 
 
 def _validate_system_runtime_archives(
@@ -1062,14 +2281,16 @@ def _validate_system_runtime_archives(
     bindings: Sequence[tuple[str, Mapping[str, str]]],
     archives: Mapping[str, Mapping[str, Any]],
     snapshot_block: int,
+    state_root: str,
 ) -> None:
     expected_evidence: list[str] = []
     for name, binding in bindings:
-        matched, evidence = _observe_runtime_binding(
+        matched, _state_proof_verified, evidence = _observe_runtime_binding(
             binding["address"],
             binding["codehash"],
             archives,
             snapshot_block,
+            state_root,
             context="system runtime evidence for {}".format(name),
         )
         expected_evidence.extend(evidence)
@@ -1107,6 +2328,7 @@ def _validate_receipt_token_bindings(
         "admitted",
         "blockers",
         "gates",
+        "metrics",
     }
     token_addresses = []
     pool_addresses = []
@@ -1155,6 +2377,9 @@ def _validate_receipt_token_bindings(
             raise ReceiptValidationError(
                 "token route does not match system routeInfrastructure"
             )
+        _serialize_token_metrics(
+            token.get("metrics"), token.get("gates", {}).get("minimum_twal", {})
+        )
         token_addresses.append(token_address)
         pool_addresses.append(pool)
     if len(set(token_addresses)) != 5 or len(set(pool_addresses)) != 5:
@@ -1240,28 +2465,66 @@ def _recompute_route_graph(
     *,
     receipt: Mapping[str, Any],
     contracts: Mapping[str, Mapping[str, str]],
+    infrastructure: Mapping[str, Mapping[str, str]],
     route_infrastructure: Mapping[str, Any],
     tokens: Sequence[Mapping[str, Any]],
     archives: Mapping[str, Mapping[str, Any]],
     snapshot_block: int,
+    state_root: str,
+    expected_seed_config_hash: str,
+    expected_required_founder_notional: int,
 ) -> list[str]:
     zap = contracts["zapRouter"]["address"]
     genesis = contracts["genesisEscrow"]["address"]
     block_tag = hex(snapshot_block)
     evidence: list[str] = []
 
+    zap_proof_digest, zap_proof_record = _find_rpc_archive(
+        archives,
+        "eth_getProof",
+        [zap, list(ZAP_STORAGE_SLOTS), block_tag],
+        context="route graph ZapRouter storage proof",
+    )
+    genesis_proof_digest, genesis_proof_record = _find_rpc_archive(
+        archives,
+        "eth_getProof",
+        [genesis, list(GENESIS_STORAGE_SLOTS), block_tag],
+        context="route graph GenesisEscrow storage proof",
+    )
+    evidence.extend((zap_proof_digest, genesis_proof_digest))
+    try:
+        proven = verify_deployment_storage_graph(
+            state_root=state_root,
+            zap_address=zap,
+            zap_codehash=contracts["zapRouter"]["codehash"],
+            zap_proof=zap_proof_record["result"],
+            genesis_address=genesis,
+            genesis_codehash=contracts["genesisEscrow"]["codehash"],
+            genesis_proof=genesis_proof_record["result"],
+        )
+    except (ProofVerificationError, DeploymentGraphProofError) as exc:
+        raise ReceiptValidationError(
+            "route graph storage proof is invalid: {}".format(exc)
+        ) from exc
+
     def call(target: str, data: str, label: str) -> Any:
-        digest, record = _find_rpc_archive(
+        # Getter output is a diagnostic consistency check only. Its digest is
+        # deliberately excluded from the authoritative proof evidence list.
+        _digest, record = _find_rpc_archive(
             archives,
             "eth_call",
             [{"to": target, "data": data}, block_tag],
             context="route graph evidence for {}".format(label),
         )
-        evidence.append(digest)
         return record["result"]
 
-    expected_route_hash = _hash(receipt.get("routeHash"), "routeHash", nonzero=True)
-    zap_stored = _abi_hash(call(zap, SELECTOR_ROUTE_HASH, "ZapRouter.routeHash"), "ZapRouter.routeHash")
+    expected_route_hash = _hash(
+        receipt.get("routeHash"), "routeHash", nonzero=True
+    )
+    zap_stored = _abi_hash(
+        call(zap, SELECTOR_ROUTE_HASH, "ZapRouter.routeHash"),
+        "ZapRouter.routeHash",
+    )
     zap_computed = _abi_hash(
         call(zap, SELECTOR_COMPUTE_ROUTE_HASH, "ZapRouter.computeRouteHash"),
         "ZapRouter.computeRouteHash",
@@ -1338,12 +2601,100 @@ def _recompute_route_graph(
     expected_basket = tuple(
         _address(token.get("address"), "token address") for token in tokens
     )
+    expected_routes = tuple(
+        (
+            1 if token.get("venue") == "v2" else 2,
+            _address(token.get("pool"), "token pool"),
+            token.get("fee"),
+            _hash(token.get("poolCodehash"), "poolCodehash", nonzero=True),
+        )
+        for token in tokens
+    )
+    proven_zap_routes = tuple(
+        (route.venue, route.pool, route.fee, route.pool_codehash)
+        for route in proven.zap.routes
+    )
+    proven_genesis_routes = tuple(
+        (route.venue, route.pool, route.pool_codehash)
+        for route in proven.genesis.routes
+    )
+    expected_genesis_routes = tuple(
+        (route[0], route[1], route[3]) for route in expected_routes
+    )
+    expected_genesis_addresses = (
+        contracts["basketVault"]["address"],
+        contracts["metf"]["address"],
+        zap,
+        contracts["feeCollector"]["address"],
+        contracts["feeHook"]["address"],
+        contracts["liquiditySeedEscrow"]["address"],
+        contracts["liquidityLock"]["address"],
+        infrastructure["positionManager"]["address"],
+        route_infrastructure["weth"]["address"],
+    )
+    expected_genesis_codehashes = (
+        contracts["basketVault"]["codehash"],
+        contracts["metf"]["codehash"],
+        contracts["zapRouter"]["codehash"],
+        contracts["feeCollector"]["codehash"],
+        contracts["feeHook"]["codehash"],
+        contracts["liquiditySeedEscrow"]["codehash"],
+        contracts["liquidityLock"]["codehash"],
+        infrastructure["positionManager"]["codehash"],
+        route_infrastructure["weth"]["codehash"],
+    )
+    proven_genesis_addresses = (
+        proven.genesis.vault,
+        proven.genesis.metf,
+        proven.genesis.zap,
+        proven.genesis.fee_collector,
+        proven.genesis.hook,
+        proven.genesis.liquidity_seed_escrow,
+        proven.genesis.liquidity_lock,
+        proven.genesis.position_manager,
+        proven.genesis.weth,
+    )
+    proven_genesis_codehashes = (
+        proven.genesis.vault_codehash,
+        proven.genesis.metf_codehash,
+        proven.genesis.zap_codehash,
+        proven.genesis.fee_collector_codehash,
+        proven.genesis.hook_codehash,
+        proven.genesis.liquidity_seed_escrow_codehash,
+        proven.genesis.liquidity_lock_codehash,
+        proven.genesis.position_manager_codehash,
+        proven.genesis.weth_codehash,
+    )
+    if (
+        proven.zap.route_hash != expected_route_hash
+        or proven.genesis.route_hash != expected_route_hash
+        or not proven.zap.routes_finalized
+        or not proven.genesis.system_configured
+        or proven.zap.setup_authority != ZERO_ADDRESS
+        or proven.genesis.setup_authority != ZERO_ADDRESS
+        or proven.zap.basket != expected_basket
+        or proven.genesis.basket != expected_basket
+        or proven.genesis.expected_seed_config_hash != expected_seed_config_hash
+        or proven.genesis.required_founder_notional
+        != expected_required_founder_notional
+        or proven_zap_routes != expected_routes
+        or proven_genesis_routes != expected_genesis_routes
+        or proven.genesis.has_v2_routes
+        != any(route[0] == 1 for route in expected_routes)
+        or proven_genesis_addresses != expected_genesis_addresses
+        or proven_genesis_codehashes != expected_genesis_codehashes
+    ):
+        raise ReceiptValidationError(
+            "stateRoot-proven route graph does not match the receipt"
+        )
     if (
         zap_stored != expected_route_hash
         or zap_computed != expected_route_hash
         or genesis_route != expected_route_hash
     ):
-        raise ReceiptValidationError("live routeHash graph does not match receipt routeHash")
+        raise ReceiptValidationError(
+            "live routeHash graph does not match receipt routeHash"
+        )
     if not routes_finalized or not system_configured:
         raise ReceiptValidationError("route graph is not finalized/configured")
     if zap_setup != ZERO_ADDRESS or genesis_setup != ZERO_ADDRESS:
@@ -1352,14 +2703,8 @@ def _recompute_route_graph(
         raise ReceiptValidationError("route graph Zap/Genesis links are not reciprocal")
     if zap_basket != expected_basket or genesis_basket != expected_basket:
         raise ReceiptValidationError("route graph baskets do not match receipt tokens")
-    for index, (stored, token) in enumerate(zip(stored_routes, tokens)):
-        venue = token.get("venue")
-        expected = (
-            1 if venue == "v2" else 2,
-            _address(token.get("pool"), "token pool"),
-            token.get("fee"),
-            _hash(token.get("poolCodehash"), "poolCodehash", nonzero=True),
-        )
+    for index, stored in enumerate(stored_routes):
+        expected = expected_routes[index]
         if stored != expected:
             raise ReceiptValidationError(
                 "route graph route {} does not match receipt token".format(index)
@@ -1393,7 +2738,44 @@ def _validate_block_anchor_archives(
     archives: Mapping[str, Mapping[str, Any]],
     chain_id: int,
     snapshot_block: int,
-) -> None:
+) -> int:
+    def validate_header_hash(result: Mapping[str, Any], label: str) -> None:
+        advertised_hash = str(result.get("hash") or "").lower()
+        if HEX_32_RE.fullmatch(advertised_hash) is None:
+            raise ReceiptValidationError("{} hash is malformed".format(label))
+        try:
+            reconstructed_hash = block_header_hash(result)
+        except ReceiptTrieError as exc:
+            raise ReceiptValidationError(
+                "{} header cannot be reconstructed: {}".format(label, exc)
+            ) from exc
+        if reconstructed_hash.lower() != advertised_hash:
+            raise ReceiptValidationError(
+                "{} header hash does not match advertised block hash".format(label)
+            )
+
+    def parse_evm_block_number(result: Mapping[str, Any], label: str) -> int:
+        raw = result.get("l1BlockNumber")
+        try:
+            number = int(raw, 16)
+        except (TypeError, ValueError) as exc:
+            raise ReceiptValidationError(
+                "{} l1BlockNumber is malformed".format(label)
+            ) from exc
+        if number <= 0 or raw != hex(number):
+            raise ReceiptValidationError(
+                "{} l1BlockNumber is non-canonical".format(label)
+            )
+        mix_hash = str(result.get("mixHash") or "").lower()
+        if (
+            HEX_32_RE.fullmatch(mix_hash) is None
+            or int.from_bytes(bytes.fromhex(mix_hash[2:])[8:16], "big") != number
+        ):
+            raise ReceiptValidationError(
+                "{} l1BlockNumber contradicts Nitro mixHash".format(label)
+            )
+        return number
+
     chain_records = _matching_rpc_archives(archives, "eth_chainId", [])
     if len(chain_records) != 1:
         raise ReceiptValidationError("receipt requires exactly one chain identity archive")
@@ -1416,6 +2798,7 @@ def _validate_block_anchor_archives(
         )
 
     expected_snapshot_hash = str(receipt.get("snapshotBlockHash")).lower()
+    expected_state_root = str(receipt.get("snapshotStateRoot")).lower()
     expected_confirmation_hash = str(receipt.get("confirmationBlockHash")).lower()
     snapshot_timestamp = receipt.get("snapshotTimestamp")
     if (
@@ -1425,40 +2808,460 @@ def _validate_block_anchor_archives(
     ):
         raise ReceiptValidationError("snapshotTimestamp is invalid")
     snapshot_parent = None
+    snapshot_evm_block_number = None
     for record in snapshot_records:
         result = record["result"]
         if not isinstance(result, Mapping):
             raise ReceiptValidationError("snapshot block archive is malformed")
+        validate_header_hash(result, "snapshot block")
         try:
             observed_timestamp = int(result.get("timestamp"), 16)
         except (TypeError, ValueError) as exc:
             raise ReceiptValidationError("snapshot block timestamp is malformed") from exc
         current_parent = str(result.get("parentHash") or "").lower()
+        current_evm_block_number = parse_evm_block_number(result, "snapshot block")
         if (
             result.get("number") != hex(snapshot_block)
             or str(result.get("hash") or "").lower() != expected_snapshot_hash
+            or str(result.get("stateRoot") or "").lower() != expected_state_root
             or HEX_32_RE.fullmatch(current_parent) is None
             or observed_timestamp != snapshot_timestamp
         ):
             raise ReceiptValidationError("snapshot block archive does not match receipt")
         if snapshot_parent is not None and current_parent != snapshot_parent:
             raise ReceiptValidationError("snapshot block changed during archived scan")
+        if (
+            snapshot_evm_block_number is not None
+            and current_evm_block_number != snapshot_evm_block_number
+        ):
+            raise ReceiptValidationError(
+                "snapshot EVM block number changed during archived scan"
+            )
         snapshot_parent = current_parent
+        snapshot_evm_block_number = current_evm_block_number
 
     confirmation = confirmation_records[0]["result"]
     if not isinstance(confirmation, Mapping):
         raise ReceiptValidationError("confirmation block archive is malformed")
+    validate_header_hash(confirmation, "confirmation block")
     try:
         confirmation_timestamp = int(confirmation.get("timestamp"), 16)
     except (TypeError, ValueError) as exc:
         raise ReceiptValidationError("confirmation block timestamp is malformed") from exc
+    confirmation_evm_block_number = parse_evm_block_number(
+        confirmation, "confirmation block"
+    )
     if (
         confirmation.get("number") != hex(snapshot_block + 1)
         or str(confirmation.get("hash") or "").lower() != expected_confirmation_hash
         or str(confirmation.get("parentHash") or "").lower() != expected_snapshot_hash
         or confirmation_timestamp < snapshot_timestamp
+        or snapshot_evm_block_number is None
+        or confirmation_evm_block_number < snapshot_evm_block_number
     ):
         raise ReceiptValidationError("confirmation block archive does not anchor snapshot")
+    return snapshot_evm_block_number
+
+
+def _gate_from_collector_failure(
+    name: str,
+    prefix: str,
+    exc: Exception,
+    replay: _ReplayRpcClient,
+    start: int,
+) -> GateResult:
+    return GateResult(
+        name,
+        GateStatus.UNKNOWN,
+        "{} collector blocked before complete verifiable evidence".format(prefix),
+        tuple(replay.consumed[start:]),
+        EvidenceOrigin.SCANNER_RPC,
+    )
+
+
+def _recompute_live_collector_gates(
+    *,
+    token: Mapping[str, Any],
+    authoritative: AdmissionInput,
+    archives: Mapping[str, Mapping[str, Any]],
+    snapshot_block: int,
+    snapshot_state_root: str,
+    snapshot_timestamp: int,
+    source_records: Mapping[str, Mapping[str, Any]],
+    roundtrip_gates: Optional[Mapping[str, GateResult]],
+) -> Mapping[str, GateResult]:
+    replay = _ReplayRpcClient(
+        chain_id=authoritative.chain_id,
+        block_number=snapshot_block,
+        archives=archives,
+    )
+    expected: Dict[str, GateResult] = {}
+    token_address = _address(token.get("address"), "token address")
+    pool_address = _address(token.get("pool"), "pool address")
+
+    start = len(replay.consumed)
+    try:
+        source = source_records.get(token_address)
+        noxa_runtime_verified = bool(
+            source is not None
+            and source.get("semanticKind") == "noxa-token"
+            and source.get("runtimeSemanticsVerified") is True
+            and source.get("v3Factory")
+            == _address(token.get("factory"), "token factory")
+            and source.get("runtimeCodehash")
+            == _hash(token.get("tokenCodehash"), "tokenCodehash", nonzero=True)
+        )
+        source_evidence = (
+            (
+                str(source.get("digest")),
+                str(source.get("lockerEvidenceSha256")),
+            )
+            if noxa_runtime_verified
+            else ((str(source.get("digest")),) if source is not None else ())
+        )
+        expected["admin_code_freeze"] = collect_admin_code_freeze_gate(
+            replay,
+            replay.archive,
+            token=token_address,
+            state_root=snapshot_state_root,
+            owner_profile=(source or {}).get("ownerProfile"),
+            alternate_authorities=(source or {}).get(
+                "alternateAuthorities", ()
+            ),
+            source_evidence_sha256=source_evidence,
+            route_replay_gate=(
+                roundtrip_gates.get(str(token.get("symbol")))
+                if roundtrip_gates is not None
+                else None
+            ),
+            runtime_semantics_verified=noxa_runtime_verified,
+        )
+    except (CollectorUnknown, RpcProtocolError) as exc:
+        expected["admin_code_freeze"] = _gate_from_collector_failure(
+            "admin_code_freeze", "admin/code-freeze", exc, replay, start
+        )
+
+    start = len(replay.consumed)
+    try:
+        ledger = collect_transfer_ledger(
+            replay,
+            replay.archive,
+            token=token_address,
+            snapshot_block=snapshot_block,
+        )
+        pool_matched, pool_state_proof, pool_evidence = _observe_runtime_binding(
+            pool_address,
+            _hash(token.get("poolCodehash"), "poolCodehash", nonzero=True),
+            archives,
+            snapshot_block,
+            snapshot_state_root,
+            context="holder pool classification",
+        )
+        if not pool_matched or not pool_state_proof:
+            raise CollectorUnknown(
+                "route-pool classification lacks a stateRoot proof"
+            )
+        expected["holder_concentration"] = collect_holder_gate(
+            ledger=ledger,
+            max_share_bps=authoritative.policy.max_holder_share_bps,
+            proven_pool=pool_address,
+            pool_codehash=str(token.get("poolCodehash")).lower(),
+            pool_classification_evidence_sha256=pool_evidence[1],
+        )
+    except (CollectorUnknown, RpcProtocolError, ReceiptValidationError) as exc:
+        partial = tuple(replay.consumed[start:])
+        expected["holder_concentration"] = GateResult(
+            "holder_concentration",
+            GateStatus.UNKNOWN,
+            "holder_concentration collector blocked before complete verifiable evidence",
+            partial,
+            EvidenceOrigin.SCANNER_RPC,
+        )
+
+    start = len(replay.consumed)
+    try:
+        expected["age"] = collect_pool_age_gate(
+            replay,
+            replay.archive,
+            token=token_address,
+            pool=pool_address,
+            factory=_address(token.get("factory"), "factory address"),
+            venue=str(token.get("venue")),
+            fee=int(token.get("fee")),
+            weth=authoritative.weth.address,
+            snapshot_block=snapshot_block,
+            snapshot_timestamp=snapshot_timestamp,
+            minimum_age_seconds=authoritative.policy.minimum_age_seconds,
+        )
+    except (CollectorUnknown, RpcProtocolError) as exc:
+        expected["age"] = _gate_from_collector_failure(
+            "age", "pool-age", exc, replay, start
+        )
+
+    start = len(replay.consumed)
+    try:
+        expected["trading_continuity"] = collect_trading_continuity_gate(
+            replay,
+            replay.archive,
+            pool=pool_address,
+            venue=str(token.get("venue")),
+            snapshot_block=snapshot_block,
+            snapshot_timestamp=snapshot_timestamp,
+            minimum_days=authoritative.policy.minimum_continuity_days,
+        )
+    except (CollectorUnknown, RpcProtocolError) as exc:
+        expected["trading_continuity"] = _gate_from_collector_failure(
+            "trading_continuity", "trading-continuity", exc, replay, start
+        )
+    return expected
+
+
+def _recompute_twal_collector(
+    *,
+    token: Mapping[str, Any],
+    recorded_gate: Mapping[str, Any],
+    authoritative: AdmissionInput,
+    archives: Mapping[str, Mapping[str, Any]],
+    snapshot_block: int,
+    snapshot_state_root: str,
+    snapshot_timestamp: int,
+) -> Tuple[GateResult, Optional[TwalMeasurement]]:
+    recorded_evidence = recorded_gate.get("evidenceSha256")
+    if not isinstance(recorded_evidence, list):
+        raise ReceiptValidationError("TWAL gate evidence is malformed")
+    normalized = [str(item).lower() for item in recorded_evidence]
+    if len(set(normalized)) != len(normalized) or any(
+        digest not in archives for digest in normalized
+    ):
+        raise ReceiptValidationError("TWAL gate evidence is missing or duplicated")
+    subset = {digest: archives[digest] for digest in normalized}
+    replay = _ReplayRpcClient(
+        chain_id=authoritative.chain_id,
+        block_number=snapshot_block,
+        archives=subset,
+    )
+    try:
+        measurement = collect_twal_measurement(
+            replay,
+            replay.archive,
+            token=_address(token.get("address"), "token address"),
+            pool=_address(token.get("pool"), "pool address"),
+            pool_codehash=_hash(
+                token.get("poolCodehash"), "pool codehash", nonzero=True
+            ),
+            venue=str(token.get("venue")),
+            weth=authoritative.weth.address,
+            price_source=_canonical_price_source(authoritative),
+            snapshot_block=snapshot_block,
+            state_root=snapshot_state_root,
+            snapshot_timestamp=snapshot_timestamp,
+            minimum_twal_usd_micros=authoritative.policy.minimum_twal_usd_micros,
+            minimum_observation_seconds=authoritative.policy.minimum_twal_observation_seconds,
+            maximum_sample_gap_seconds=authoritative.policy.maximum_twal_sample_gap_seconds,
+        )
+        return measurement.gate, measurement
+    except (CollectorUnknown, RpcProtocolError):
+        return (
+            GateResult(
+                "minimum_twal",
+                GateStatus.UNKNOWN,
+                "TWAL collector blocked before complete verifiable evidence",
+                tuple(replay.consumed),
+                EvidenceOrigin.SCANNER_RPC,
+            ),
+            None,
+        )
+
+
+def _recompute_lp_collector(
+    *,
+    token: Mapping[str, Any],
+    recorded_gate: Mapping[str, Any],
+    authoritative: AdmissionInput,
+    archives: Mapping[str, Mapping[str, Any]],
+    source_records: Mapping[str, Mapping[str, Any]],
+    snapshot_block: int,
+    snapshot_state_root: str,
+) -> GateResult:
+    """Replay one LP gate from only the evidence named by that gate.
+
+    Using the gate-local subset is important: code/account observations can
+    legitimately occur more than once during a scan.  Replaying over the full
+    archive could consume an earlier, equivalent request and therefore produce
+    a different content digest than the one the collector actually recorded.
+    """
+
+    recorded_evidence = recorded_gate.get("evidenceSha256")
+    if not isinstance(recorded_evidence, list):
+        raise ReceiptValidationError("LP-lock gate evidence is malformed")
+    normalized = [str(item).lower() for item in recorded_evidence]
+    if len(set(normalized)) != len(normalized):
+        raise ReceiptValidationError("LP-lock gate evidence is duplicated")
+    source_by_digest = {
+        str(record.get("digest") or "").lower(): record
+        for record in source_records.values()
+    }
+    if any(
+        digest not in archives and digest not in source_by_digest
+        for digest in normalized
+    ):
+        raise ReceiptValidationError("LP-lock gate evidence is missing")
+    subset = {digest: archives[digest] for digest in normalized if digest in archives}
+    replay = _ReplayRpcClient(
+        chain_id=authoritative.chain_id,
+        block_number=snapshot_block,
+        archives=subset,
+    )
+    token_address = _address(token.get("address"), "token address")
+    pool_address = _address(token.get("pool"), "pool address")
+    price_source = _canonical_price_source(authoritative)
+    try:
+        if token.get("venue") == "v2":
+            inventory = collect_v2_lp_inventory(
+                replay,
+                replay.archive,
+                pool=pool_address,
+                snapshot_block=snapshot_block,
+                state_root=snapshot_state_root,
+            )
+            unlocked_profiles = []
+            for proxy_address, proxy_source in source_records.items():
+                if (
+                    proxy_source.get("semanticKind") != "safe-proxy"
+                    or proxy_source.get("safeSemanticsVerified") is not True
+                    or str(proxy_source.get("digest") or "").lower()
+                    not in normalized
+                ):
+                    continue
+                singleton_address = proxy_source["semanticParameters"][
+                    "singleton"
+                ]
+                singleton_source = source_records.get(singleton_address)
+                if (
+                    singleton_source is None
+                    or singleton_source.get("safeSemanticsVerified") is not True
+                    or str(singleton_source.get("digest") or "").lower()
+                    not in normalized
+                ):
+                    raise ReceiptValidationError(
+                        "LP gate names only one half of a Safe source pair"
+                    )
+                if proxy_address not in inventory.owner_accounts:
+                    raise ReceiptValidationError(
+                        "LP gate names a Safe that is not an LP holder"
+                    )
+                unlocked_profiles.append(
+                    collect_safe_unlocked_profile(
+                        replay,
+                        replay.archive,
+                        proxy=proxy_address,
+                        proxy_codehash=str(proxy_source["runtimeCodehash"]),
+                        singleton=singleton_address,
+                        singleton_codehash=str(
+                            singleton_source["runtimeCodehash"]
+                        ),
+                        state_root=snapshot_state_root,
+                        source_semantics_verified=True,
+                        source_evidence_sha256=(
+                            str(proxy_source["digest"]),
+                            str(singleton_source["digest"]),
+                        ),
+                        singleton_runtime_evidence_sha256=singleton_source[
+                            "runtimeEvidenceSha256"
+                        ],
+                    )
+                )
+            return collect_v2_lp_lock_gate(
+                replay,
+                replay.archive,
+                token=token_address,
+                pool=pool_address,
+                weth=authoritative.weth.address,
+                price_source=price_source,
+                snapshot_block=snapshot_block,
+                state_root=snapshot_state_root,
+                minimum_locked_usd_micros=authoritative.policy.minimum_locked_usd_micros,
+                trusted_locker_codehashes=authoritative.policy.trusted_locker_codehashes,
+                unlocked_contracts=tuple(unlocked_profiles),
+                inventory=inventory,
+            )
+
+        token_index = token.get("index")
+        hints = tuple(
+            hint
+            for hint in authoritative.collector_infrastructure.v3_positions
+            if hint.token_index == token_index
+        )
+        if len(hints) != 1:
+            raise CollectorUnknown("v3 position hint is missing or duplicated")
+        hint = hints[0]
+        custodian = next(
+            (
+                binding
+                for binding in authoritative.collector_infrastructure.lp_custodians
+                if binding.address == hint.custodian
+            ),
+            None,
+        )
+        if custodian is None:
+            raise CollectorUnknown("v3 custodian binding is missing")
+        source = source_records.get(custodian.address)
+        verified = bool(
+            source is not None
+            and source.get("semanticKind")
+            in {"permanent-lp-locker", "noxa-locker"}
+            and source.get("lockerVerified") is True
+        )
+        source_digest = str((source or {}).get("digest") or "").lower()
+        if verified and source_digest not in normalized:
+            raise ReceiptValidationError(
+                "verified LP locker source is not named by the LP gate"
+            )
+        profile = V3PositionProfile(
+            position_id=hint.position_id,
+            owner=custodian.address,
+            owner_codehash=custodian.codehash,
+            owner_kind="locker" if verified else "locker-candidate",
+            lock_verified=verified,
+            semantic_evidence_sha256=((source_digest,) if verified else ()),
+        )
+        trusted = set(authoritative.policy.trusted_locker_codehashes)
+        if verified:
+            trusted.add(custodian.codehash)
+        return collect_v3_lp_lock_gate(
+            replay,
+            replay.archive,
+            token=token_address,
+            pool=pool_address,
+            fee=int(token.get("fee")),
+            weth=authoritative.weth.address,
+            factory=_address(token.get("factory"), "factory address"),
+            position_manager=authoritative.collector_infrastructure.v3_position_manager.address,
+            price_source=price_source,
+            snapshot_block=snapshot_block,
+            state_root=snapshot_state_root,
+            minimum_locked_usd_micros=authoritative.policy.minimum_locked_usd_micros,
+            positions=(profile,),
+            trusted_locker_codehashes=tuple(sorted(trusted)),
+            complete=False,
+        )
+    except (CollectorUnknown, RpcProtocolError):
+        return GateResult(
+            "lp_lock",
+            GateStatus.UNKNOWN,
+            "LP-lock collector blocked before complete verifiable evidence",
+            tuple(replay.consumed),
+            EvidenceOrigin.SCANNER_COLLECTOR,
+        )
+
+
+def _assert_gate_matches_recomputation(
+    name: str, recorded: Mapping[str, Any], expected: GateResult
+) -> None:
+    if recorded != expected.to_dict():
+        raise ReceiptValidationError(
+            "{} gate does not match scanner replay of raw evidence".format(name)
+        )
 
 
 def validate_receipt_semantics(
@@ -1492,6 +3295,9 @@ def validate_receipt_semantics(
     ):
         raise ReceiptValidationError("receipt chain/block identity is invalid")
     _hash(receipt.get("snapshotBlockHash"), "snapshotBlockHash", nonzero=True)
+    snapshot_state_root = _hash(
+        receipt.get("snapshotStateRoot"), "snapshotStateRoot", nonzero=True
+    )
     _hash(receipt.get("confirmationBlockHash"), "confirmationBlockHash", nonzero=True)
     _hash(receipt.get("routeHash"), "routeHash", nonzero=True)
     deployment = receipt.get("deploymentReceipt")
@@ -1576,18 +3382,44 @@ def validate_receipt_semantics(
     if not isinstance(raw, list):
         raise ReceiptValidationError("rawEvidence must be an array")
     archives = _load_raw_archives(raw, snapshot_block, evidence_root)
-    _validate_block_anchor_archives(
+    collector_raw = receipt.get("collectorEvidence")
+    if not isinstance(collector_raw, list):
+        raise ReceiptValidationError("collectorEvidence must be an array")
+    collector_archives = _load_collector_archives(
+        collector_raw, evidence_root
+    )
+    snapshot_evm_block_number = _validate_block_anchor_archives(
         receipt, archives, chain_id, snapshot_block
     )
-    source_build_verified = _task10_source_build_binding_verified(
+    source_records = dict(_replay_foreign_source_archives(
+        collector_archives=collector_archives,
+        rpc_archives=archives,
+        snapshot_block=snapshot_block,
+        state_root=snapshot_state_root,
+        repo_root=explicit_repo_root,
+    ))
+    noxa_records = _replay_noxa_runtime_archives(
+        collector_archives=collector_archives,
+        rpc_archives=archives,
+        snapshot_block=snapshot_block,
+        state_root=snapshot_state_root,
+    )
+    if set(source_records) & set(noxa_records):
+        raise ReceiptValidationError(
+            "one foreign contract has conflicting source and NOXA evidence"
+        )
+    source_records.update(noxa_records)
+    source_build_verified = _external_route_source_builds_verified(
         receipt, evidence_root
     )
     system = receipt.get("system")
     (
+        system_deployment_factory,
         system_contracts,
         _system_libraries,
-        _system_infrastructure,
+        system_infrastructure,
         route_infrastructure,
+        collector_infrastructure,
         system_bindings,
     ) = _normalize_system_graph(system)
     tokens = receipt.get("tokens")
@@ -1596,14 +3428,16 @@ def validate_receipt_semantics(
     _validate_receipt_roles_against_bundle(
         receipt=receipt,
         authoritative=authoritative,
+        deployment_factory=system_deployment_factory,
         contracts=system_contracts,
         libraries=_system_libraries,
-        infrastructure=_system_infrastructure,
+        infrastructure=system_infrastructure,
         route_infrastructure=route_infrastructure,
+        collector_infrastructure=collector_infrastructure,
         tokens=tokens,
     )
     _validate_system_runtime_archives(
-        system, system_bindings, archives, snapshot_block
+        system, system_bindings, archives, snapshot_block, snapshot_state_root
     )
     _validate_receipt_token_bindings(
         tokens, chain_id, route_infrastructure, system_bindings
@@ -1623,16 +3457,32 @@ def validate_receipt_semantics(
     expected_graph_hashes = _recompute_route_graph(
         receipt=receipt,
         contracts=system_contracts,
+        infrastructure=system_infrastructure,
         route_infrastructure=route_infrastructure,
         tokens=tokens,
         archives=archives,
         snapshot_block=snapshot_block,
+        state_root=snapshot_state_root,
+        expected_seed_config_hash=authoritative.seed_config_hash,
+        expected_required_founder_notional=authoritative.required_founder_notional,
     )
     if normalized_graph_hashes != expected_graph_hashes:
         raise ReceiptValidationError(
-            "route graph evidence does not match canonical 21-call order"
+            "route graph evidence does not match canonical storage-proof order"
     )
     all_admitted = True
+    roundtrip_recomputed: Optional[Mapping[str, GateResult]] = None
+    if any(
+        record["reference"]["kind"] == "forge-route-roundtrip-v1"
+        for record in collector_archives.values()
+    ):
+        roundtrip_recomputed = _recompute_forge_roundtrip_gates(
+            collector_archives=collector_archives,
+            receipt=receipt,
+            authoritative=authoritative,
+            repo_root=explicit_repo_root,
+            snapshot_evm_block_number=snapshot_evm_block_number,
+        )
     for token in tokens:
         gates = token.get("gates")
         if not isinstance(gates, Mapping) or set(gates) != set(MANDATORY_GATES):
@@ -1642,8 +3492,69 @@ def validate_receipt_semantics(
             token,
             archives,
             snapshot_block,
+            snapshot_state_root,
             source_build_verified=source_build_verified,
         )
+        collector_gate_names = {
+            "admin_code_freeze",
+            "holder_concentration",
+            "age",
+            "trading_continuity",
+        }
+        collector_recomputed: Optional[Mapping[str, GateResult]] = None
+        if (
+            isinstance(gates.get("admin_code_freeze"), Mapping)
+            and gates["admin_code_freeze"].get("origin")
+            in {
+                EvidenceOrigin.SCANNER_RPC.value,
+                EvidenceOrigin.SCANNER_COLLECTOR.value,
+            }
+        ) or any(
+            isinstance(gates.get(name), Mapping)
+            and gates[name].get("origin") == EvidenceOrigin.SCANNER_RPC.value
+            for name in collector_gate_names - {"admin_code_freeze"}
+        ):
+            collector_recomputed = _recompute_live_collector_gates(
+                token=token,
+                authoritative=authoritative,
+                archives=archives,
+                snapshot_block=snapshot_block,
+                snapshot_state_root=snapshot_state_root,
+                snapshot_timestamp=receipt["snapshotTimestamp"],
+                source_records=source_records,
+                roundtrip_gates=roundtrip_recomputed,
+            )
+        twal_gate: Optional[GateResult] = None
+        twal_measurement: Optional[TwalMeasurement] = None
+        if (
+            isinstance(gates.get("minimum_twal"), Mapping)
+            and gates["minimum_twal"].get("origin")
+            == EvidenceOrigin.SCANNER_RPC.value
+        ):
+            twal_gate, twal_measurement = _recompute_twal_collector(
+                token=token,
+                recorded_gate=gates["minimum_twal"],
+                authoritative=authoritative,
+                archives=archives,
+                snapshot_block=snapshot_block,
+                snapshot_state_root=snapshot_state_root,
+                snapshot_timestamp=receipt["snapshotTimestamp"],
+            )
+        lp_gate: Optional[GateResult] = None
+        if (
+            isinstance(gates.get("lp_lock"), Mapping)
+            and gates["lp_lock"].get("origin")
+            == EvidenceOrigin.SCANNER_COLLECTOR.value
+        ):
+            lp_gate = _recompute_lp_collector(
+                token=token,
+                recorded_gate=gates["lp_lock"],
+                authoritative=authoritative,
+                archives=archives,
+                source_records=source_records,
+                snapshot_block=snapshot_block,
+                snapshot_state_root=snapshot_state_root,
+            )
         for name in MANDATORY_GATES:
             gate = gates[name]
             if not isinstance(gate, Mapping) or set(gate) != {
@@ -1677,23 +3588,63 @@ def validate_receipt_semantics(
                     )
                 if origin != EvidenceOrigin.SCANNER_RPC.value:
                     raise ReceiptValidationError("bytecode origin is not scanner RPC")
+            elif name == "route_roundtrip" and roundtrip_recomputed is not None:
+                expected_roundtrip = roundtrip_recomputed.get(str(token.get("symbol")))
+                if expected_roundtrip is None:
+                    raise ReceiptValidationError(
+                        "Forge archive lacks token route roundtrip result"
+                    )
+                _assert_gate_matches_recomputation(
+                    name, gate, expected_roundtrip
+                )
+            elif name == "minimum_twal" and twal_gate is not None:
+                _assert_gate_matches_recomputation(name, gate, twal_gate)
+            elif name == "lp_lock" and lp_gate is not None:
+                _assert_gate_matches_recomputation(name, gate, lp_gate)
             else:
-                if status == GateStatus.PASS.value:
-                    raise ReceiptValidationError(
-                        "{} gate is not implemented and cannot PASS".format(name)
+                if name in collector_gate_names and collector_recomputed is not None:
+                    _assert_gate_matches_recomputation(
+                        name, gate, collector_recomputed[name]
                     )
-                if (
-                    status != GateStatus.UNKNOWN.value
-                    or origin != EvidenceOrigin.NONE.value
-                    or normalized_evidence
-                ):
-                    raise ReceiptValidationError(
-                        "{} gate must remain canonical UNKNOWN until its collector exists".format(
-                            name
+                else:
+                    if status == GateStatus.PASS.value:
+                        raise ReceiptValidationError(
+                            "{} gate is not implemented and cannot PASS".format(name)
                         )
-                    )
+                    if (
+                        status != GateStatus.UNKNOWN.value
+                        or origin != EvidenceOrigin.NONE.value
+                        or normalized_evidence
+                    ):
+                        raise ReceiptValidationError(
+                            "{} gate must remain canonical UNKNOWN until its collector exists".format(
+                                name
+                            )
+                        )
             if status != GateStatus.PASS.value:
                 blockers.append(name)
+        if twal_gate is not None:
+            expected_metrics = {
+                "twal24hNativeWei": None,
+                "twal24hUsdMicros": None,
+                "twalObservationSeconds": None,
+                "twalSampleCount": None,
+                "twalEvidenceSha256": list(twal_gate.evidence_sha256),
+            }
+            if twal_gate.status is GateStatus.PASS and twal_measurement is not None:
+                expected_metrics = {
+                    "twal24hNativeWei": str(twal_measurement.twal24h_wei),
+                    "twal24hUsdMicros": str(
+                        twal_measurement.twal24h_usd_micros
+                    ),
+                    "twalObservationSeconds": twal_measurement.observation_seconds,
+                    "twalSampleCount": twal_measurement.sample_count,
+                    "twalEvidenceSha256": list(twal_gate.evidence_sha256),
+                }
+            if token.get("metrics") != expected_metrics:
+                raise ReceiptValidationError(
+                    "TWAL metrics do not match scanner replay"
+                )
         expected_admitted = not blockers
         if token.get("admitted") is not expected_admitted or token.get("blockers") != blockers:
             raise ReceiptValidationError("token decision semantics do not match gate statuses")

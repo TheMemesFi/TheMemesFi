@@ -1,0 +1,45 @@
+{
+  "schemaVersion": 1,
+  "compilers": {
+    "v0.7.6+commit.7338295f": {
+      "darwin-arm64-rosetta": {
+        "sha256": "a6a8f9f9388c5fcd9222474e00270242c832e936b0f5257c20374d27ee5bd1ab",
+        "url": "https://binaries.soliditylang.org/macosx-amd64/solc-macosx-amd64-v0.7.6+commit.7338295f"
+      },
+      "linux-x86_64": {
+        "sha256": "bd69ea85427bf2f4da74cb426ad951dd78db9dfdd01d791208eccc2d4958a6bb",
+        "url": "https://binaries.soliditylang.org/linux-amd64/solc-linux-amd64-v0.7.6+commit.7338295f"
+      }
+    },
+    "v0.8.17+commit.8df45f5f": {
+      "darwin-arm64-rosetta": {
+        "sha256": "e40eef83c24d4c42b47f461b01748a6ca89f1e09e778995b71debfa0de99e12a",
+        "url": "https://binaries.soliditylang.org/macosx-amd64/solc-macosx-amd64-v0.8.17+commit.8df45f5f"
+      },
+      "linux-x86_64": {
+        "sha256": "99f2070b776e9714f1f76c43c229cf99b8978a92938ee8d2364c6de11c1a03d4",
+        "url": "https://binaries.soliditylang.org/linux-amd64/solc-linux-amd64-v0.8.17+commit.8df45f5f"
+      }
+    },
+    "v0.8.24+commit.e11b9ed9": {
+      "darwin-arm64-rosetta": {
+        "sha256": "cc2d44c706905ccc382f484625dff61d741e0c24232d226f139a6835fc644f3f",
+        "url": "https://binaries.soliditylang.org/macosx-amd64/solc-macosx-amd64-v0.8.24+commit.e11b9ed9"
+      },
+      "linux-x86_64": {
+        "sha256": "fb03a29a517452b9f12bcf459ef37d0a543765bb3bbc911e70a87d6a37c30d5f",
+        "url": "https://binaries.soliditylang.org/linux-amd64/solc-linux-amd64-v0.8.24+commit.e11b9ed9"
+      }
+    },
+    "v0.8.35+commit.47b9dedd": {
+      "darwin-arm64-rosetta": {
+        "sha256": "6e432580d973cae74c869ef4f737529e73fec5b200dce3c08d5e76c4a6b19159",
+        "url": "https://binaries.soliditylang.org/macosx-amd64/solc-macosx-amd64-v0.8.35+commit.47b9dedd"
+      },
+      "linux-x86_64": {
+        "sha256": "fa8ac9a32d301ad023a36ee5a29f8e291fe3200c60244e43c142539e82a617f4",
+        "url": "https://binaries.soliditylang.org/linux-amd64/solc-linux-amd64-v0.8.35+commit.47b9dedd"
+      }
+    }
+  }
+}

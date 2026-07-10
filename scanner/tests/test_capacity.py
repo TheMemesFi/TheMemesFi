@@ -433,10 +433,32 @@ class CapacityFixture:
         }
         self.predeploy_reserve = _assemble_predeploy_operational_reserve(
             {
+                "requestType": "metf.phase0.predeploy-operational-reserve-request",
+                "schemaVersion": 1,
                 "chainId": 4663,
-                "snapshotBlock": self.snapshot_block,
-                "snapshotBlockHash": HASH_C,
-                "snapshotTimestamp": self.snapshot_timestamp,
+                "snapshot": {
+                    "blockNumber": self.snapshot_block,
+                    "blockHash": HASH_C,
+                    "timestamp": self.snapshot_timestamp,
+                    "finality": {
+                        "tag": "finalized",
+                        "blockNumber": self.snapshot_block,
+                        "blockHash": HASH_C,
+                    },
+                },
+                "expiresAt": str(self.snapshot_timestamp + 3_600),
+                "policyIdentity": {
+                    "schemaVersion": 1,
+                    "policyType": "metf.phase0.capacity-policy",
+                    "sha256": predeploy_references["capacityPolicy"]["sha256"],
+                },
+                "deploymentPlanIdentity": capacity_module._deployment_plan_identity(
+                    self.deployment_plan
+                ),
+                "sourceReplayIdentity": capacity_module._source_replay_identity(
+                    self.deployment_plan
+                ),
+                "toolchain": copy.deepcopy(capacity_module.PREDEPLOY_TOOLCHAIN),
                 "references": predeploy_references,
             },
             deployment_plan=self.deployment_plan,
@@ -700,6 +722,7 @@ class CapacityFixture:
         pricing = {
             "rpcUrl": "https://rpc.mainnet.chain.robinhood.com",
             "nodeInterface": "0x00000000000000000000000000000000000000c8",
+            "pricingBlockTag": "finalized",
             "ethGasPriceWei": "60000000",
             "blockBaseFeePerGasWei": "58000000",
             "configuredL2GasPriceWei": "60000000",
@@ -1086,7 +1109,7 @@ class CapacityFixture:
             self._rpc_record(
                 2,
                 "eth_getBlockByNumber",
-                ["latest", False],
+                ["finalized", False],
                 {
                     "number": hex(pricing["pricingBlockNumber"]),
                     "hash": pricing["pricingBlockHash"],
@@ -1405,6 +1428,9 @@ class ShadowLifecycleSchemaContractTest(unittest.TestCase):
         predeploy_schema = json.loads(
             (schema_dir / "predeploy-operational-reserve.schema.json").read_text()
         )
+        request_schema = json.loads(
+            (schema_dir / "predeploy-operational-reserve-request.schema.json").read_text()
+        )
 
         gas_evidence = capacity_schema["$defs"]["gasEvidence"]
         self.assertIn("shadowLifecycleBinding", gas_evidence["required"])
@@ -1426,6 +1452,13 @@ class ShadowLifecycleSchemaContractTest(unittest.TestCase):
             bindings["properties"]["shadowDeploymentPlan"]["$ref"],
             "capacity-receipt.schema.json#/$defs/artifact",
         )
+        self.assertIn("finality", predeploy_schema["properties"]["snapshot"]["required"])
+        self.assertEqual(
+            request_schema["properties"]["requestType"]["const"],
+            "metf.phase0.predeploy-operational-reserve-request",
+        )
+        self.assertEqual(request_schema["properties"]["chainId"]["const"], 4663)
+        self.assertIn("expiresAt", request_schema["required"])
 
 
 class ReceiptTest(unittest.TestCase):
@@ -1853,11 +1886,13 @@ class ReceiptTest(unittest.TestCase):
             for filename in (
                 "capacity-receipt.schema.json",
                 "predeploy-operational-reserve.schema.json",
+                "predeploy-operational-reserve-request.schema.json",
             )
         }
         for filename in (
             "capacity-receipt.schema.json",
             "predeploy-operational-reserve.schema.json",
+            "predeploy-operational-reserve-request.schema.json",
         ):
             with self.subTest(schema=filename):
                 schema = schemas[filename]
@@ -1883,6 +1918,7 @@ class ReceiptTest(unittest.TestCase):
             for filename in (
                 "capacity-receipt.schema.json",
                 "predeploy-operational-reserve.schema.json",
+                "predeploy-operational-reserve-request.schema.json",
             )
         }
 
