@@ -6,6 +6,7 @@ import {CapacityReceipt} from "../../src/libraries/CapacityReceipt.sol";
 
 contract CapacityReceiptHarness {
     mapping(uint256 nonce => bool used) public nonceUsed;
+    uint256 public authenticationSuccesses;
 
     function hashCapacityReceipt(CapacityReceipt.CapacityReceiptData calldata data) external pure returns (bytes32) {
         return CapacityReceipt.hashCapacityReceipt(data);
@@ -17,6 +18,15 @@ contract CapacityReceiptHarness {
 
     function digest(CapacityReceipt.CapacityReceiptData calldata data) external pure returns (bytes32) {
         return CapacityReceipt.digest(data);
+    }
+
+    function authenticate(
+        CapacityReceipt.CapacityReceiptData calldata data,
+        bytes calldata signature,
+        CapacityReceipt.StaticRules calldata rules
+    ) external returns (bytes32 authenticatedDigest) {
+        authenticatedDigest = CapacityReceipt.authenticate(data, signature, rules, nonceUsed[data.nonce]);
+        ++authenticationSuccesses;
     }
 
     function validateAndConsume(
@@ -129,6 +139,51 @@ contract CapacityReceiptTest is Test {
 
         assertEq(result, harness.digest(data));
         assertTrue(harness.nonceUsed(999));
+    }
+
+    function test_authenticateRejectsInvalidSignatureBeforeSuccessAndNeverConsumesNonce() public {
+        CapacityReceipt.CapacityReceiptData memory data = _validData(28);
+        bytes memory invalidSignature = _sign(data, OTHER_KEY);
+
+        vm.expectRevert(CapacityReceipt.InvalidSignature.selector);
+        harness.authenticate(data, invalidSignature, _staticRules());
+        assertEq(harness.authenticationSuccesses(), 0);
+        assertFalse(harness.nonceUsed(data.nonce));
+
+        CapacityReceipt.ValidationRules memory liveInvalidRules = _rules();
+        liveInvalidRules.totalCommitted = data.cap + 1;
+        vm.expectRevert(CapacityReceipt.InvalidSignature.selector);
+        harness.validateAndConsume(data, invalidSignature, liveInvalidRules);
+        assertEq(harness.authenticationSuccesses(), 0, "live failure cannot mask bad signature");
+        assertFalse(harness.nonceUsed(data.nonce));
+
+        bytes memory validSignature = _sign(data, SIGNER_KEY);
+        assertEq(harness.authenticate(data, validSignature, _staticRules()), harness.digest(data));
+        assertEq(harness.authenticate(data, validSignature, _staticRules()), harness.digest(data));
+        assertEq(harness.authenticationSuccesses(), 2);
+        assertFalse(harness.nonceUsed(data.nonce), "authentication cannot own caller nonce state");
+    }
+
+    function test_authenticReceiptPassesAuthenticationBeforeLiveCapOrPrefundFailure() public {
+        CapacityReceipt.CapacityReceiptData memory capData = _validData(29);
+        bytes memory capSignature = _sign(capData, SIGNER_KEY);
+        CapacityReceipt.ValidationRules memory capRules = _rules();
+        capRules.totalCommitted = capData.cap + 1;
+
+        assertEq(harness.authenticate(capData, capSignature, _staticRules()), harness.digest(capData));
+        vm.expectRevert(CapacityReceipt.CommittedAboveCap.selector);
+        harness.validateAndConsume(capData, capSignature, capRules);
+        assertFalse(harness.nonceUsed(capData.nonce));
+
+        CapacityReceipt.CapacityReceiptData memory prefundData = _validData(30);
+        bytes memory prefundSignature = _sign(prefundData, SIGNER_KEY);
+        CapacityReceipt.ValidationRules memory prefundRules = _rules();
+        prefundRules.founderPrefunded = prefundData.founderNotional - 1;
+
+        assertEq(harness.authenticate(prefundData, prefundSignature, _staticRules()), harness.digest(prefundData));
+        vm.expectRevert(CapacityReceipt.FounderNotFullyPrefunded.selector);
+        harness.validateAndConsume(prefundData, prefundSignature, prefundRules);
+        assertFalse(harness.nonceUsed(prefundData.nonce));
     }
 
     function test_rejectsWrongChainEvenWhenExpectedSignerSignedIt() public {
@@ -344,6 +399,16 @@ contract CapacityReceiptTest is Test {
             maxRaise: MAX_RAISE,
             totalCommitted: 50 ether,
             founderPrefunded: 25 ether
+        });
+    }
+
+    function _staticRules() internal view returns (CapacityReceipt.StaticRules memory rules) {
+        rules = CapacityReceipt.StaticRules({
+            expectedGenesis: address(harness),
+            expectedRoutesHash: ROUTES_HASH,
+            expectedSigner: signer,
+            minRaise: MIN_RAISE,
+            maxRaise: MAX_RAISE
         });
     }
 

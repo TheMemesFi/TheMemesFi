@@ -27,6 +27,14 @@ library CapacityReceipt {
         uint256 nonce;
     }
 
+    struct StaticRules {
+        address expectedGenesis;
+        bytes32 expectedRoutesHash;
+        address expectedSigner;
+        uint256 minRaise;
+        uint256 maxRaise;
+    }
+
     struct ValidationRules {
         address expectedGenesis;
         bytes32 expectedRoutesHash;
@@ -87,12 +95,12 @@ library CapacityReceipt {
     }
 
     /// @dev Nonce persistence belongs to Genesis; `nonceAlreadyUsed` is its snapshotted state.
-    function validate(
+    function authenticate(
         CapacityReceiptData memory data,
         bytes calldata signature,
-        ValidationRules memory rules,
+        StaticRules memory rules,
         bool nonceAlreadyUsed
-    ) internal view returns (bytes32 validatedDigest) {
+    ) internal view returns (bytes32 authenticatedDigest) {
         if (rules.expectedGenesis == address(0)) revert InvalidExpectedGenesis();
         if (rules.expectedRoutesHash == bytes32(0)) revert InvalidExpectedRoutesHash();
         if (rules.expectedSigner == address(0)) revert InvalidExpectedSigner();
@@ -114,15 +122,35 @@ library CapacityReceipt {
 
         if (data.cap < rules.minRaise) revert CapBelowMinimum();
         if (data.cap > rules.maxRaise) revert CapAboveMaximum();
+
+        authenticatedDigest = digest(data);
+        (address recovered, ECDSA.RecoverError recoverError,) = ECDSA.tryRecoverCalldata(authenticatedDigest, signature);
+        if (recoverError != ECDSA.RecoverError.NoError || recovered != rules.expectedSigner) {
+            revert InvalidSignature();
+        }
+    }
+
+    /// @notice Authenticates the signed receipt first, then checks live launch state.
+    /// @dev Genesis owns nonce consumption and may separately map authenticated live-state
+    ///      failures to Refund without ever treating an invalid signature as authentic.
+    function validate(
+        CapacityReceiptData memory data,
+        bytes calldata signature,
+        ValidationRules memory rules,
+        bool nonceAlreadyUsed
+    ) internal view returns (bytes32 validatedDigest) {
+        StaticRules memory staticRules = StaticRules({
+            expectedGenesis: rules.expectedGenesis,
+            expectedRoutesHash: rules.expectedRoutesHash,
+            expectedSigner: rules.expectedSigner,
+            minRaise: rules.minRaise,
+            maxRaise: rules.maxRaise
+        });
+        validatedDigest = authenticate(data, signature, staticRules, nonceAlreadyUsed);
+
         if (rules.totalCommitted > data.cap) revert CommittedAboveCap();
         if (rules.founderPrefunded < data.founderNotional) {
             revert FounderNotFullyPrefunded();
-        }
-
-        validatedDigest = digest(data);
-        (address recovered, ECDSA.RecoverError recoverError,) = ECDSA.tryRecoverCalldata(validatedDigest, signature);
-        if (recoverError != ECDSA.RecoverError.NoError || recovered != rules.expectedSigner) {
-            revert InvalidSignature();
         }
     }
 }
