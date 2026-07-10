@@ -94,6 +94,21 @@ fs_permissions = [
   { access = "read", path = "../" }
 ]
 
+# Task 18 runs the exact standard-bytecode deployment graph plus a complete
+# no-broadcast lifecycle against explicitly controlled testnet-only dependencies.
+[profile.task18_rehearsal]
+src = "script"
+test = "test/integration"
+script = "script"
+out = "out-task18"
+cache_path = "cache-task18"
+skip = ["CapacitySimulation.s.sol", "CapacitySimulation.t.sol"]
+via_ir = true
+fs_permissions = [
+  { access = "read", path = "../" },
+  { access = "read-write", path = "./" }
+]
+
 [rpc_endpoints]
 robinhood_testnet = "https://rpc.testnet.chain.robinhood.com"
 robinhood_mainnet = "https://rpc.mainnet.chain.robinhood.com"
