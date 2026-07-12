@@ -5,16 +5,14 @@ updates:
     schedule:
       interval: monthly
     open-pull-requests-limit: 5
-  - package-ecosystem: gitsubmodule
-    directory: /
-    schedule:
-      interval: monthly
-    open-pull-requests-limit: 3
   - package-ecosystem: npm
     directory: /reward-bot
     schedule:
       interval: monthly
     open-pull-requests-limit: 3
+    ignore:
+      - dependency-name: "@types/node"
+        versions: [">=25"]
   - package-ecosystem: npm
     directory: /website
     schedule:
