@@ -35,8 +35,10 @@ Dieser Plan:
   Gates, darf aber keinen Bot- oder Launch-PASS vortäuschen.
 - Eine kontrollierte integrierte Generalprobe vom Holder-Replay über zehn typed Käufe,
   Crash/Restart und 220 direkte Batches für 700 Holder ist reproduzierbar grün. Ein
-  Clean-Clone-Evidence-Bundle und frische provider-/deploymentgebundene Evidence stehen
-  noch aus.
+  repository-only Clean-Clone-Bundle wurde in GitHub-Run `29200248557` zweimal
+  byteidentisch erzeugt, veröffentlicht, erneut heruntergeladen und per Manifest
+  verifiziert. Frische provider-, route-, deployment- und operationsgebundene Evidence
+  steht weiter aus.
 - Es existiert kein Mainnet-Launch-Candidate, Security-PASS oder Legal-PASS.
 
 ## Globale Arbeitsregeln
@@ -274,11 +276,17 @@ Auf Robinhood Testnet `46630` oder einer kontrollierten wertlosen Umgebung:
 **Gate:** Content-adressiertes Bundle ist aus Clean Clone reproduzierbar und alle On-chain-
 Receipts sind frisch read-only verifiziert.
 
+Der repository-only Teil ist für Commit `5b9d71921ed9ba60550e965cdc7fa60fd31ac5d4`
+mit Bundle
+`sha256:5cff1166515d4cb178f7b02e6598f1ca230f0a236edbfcfb587fcdd63ccf22a0`
+belegt. Er enthält keine On-chain-Receipts; der provider- und live-gebundene Teil dieses
+Gates bleibt deshalb offen.
+
 Die kontrollierte lokale Botprobe belegt 700 Holder, zwei identische Transfer-Replays,
 Pflichtausschlüsse, zehn typed v2-/v3-/v4-Pläne, receipt-/balance-delta-gebundene Outputs,
 Crash/Restart, 220 Batches, 7.000 Transfers, Dust und Completion-Reload. Der separate
 Foundry-Fork belegt die gepinnten realen Routen. Beides ersetzt weder frische Live-
-Identitäten noch Deployment-, Provider- oder Clean-Clone-Evidence.
+Identitäten noch Deployment-, Provider- oder produktionsgebundene Zyklus-Evidence.
 
 ## Task 13 — Operations und Monitoring
 

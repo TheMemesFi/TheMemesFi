@@ -103,8 +103,10 @@ Der Direct-Reward-Pivot ist founder-freigegeben. Lokal bestehen derzeit 103 Bot-
 30 hermetische Contract-Tests plus ein opt-in Pinned-Fork-Test sowie 5 Website-Unit-
 und 12 Browser-/Accessibility-Tests. Die kontrollierte Bot-Generalprobe umfasst 700
 Holder, zwei identische Replays, zehn typed Käufe, Crash/Restart, 220 bounded Batches
-und 7.000 Transfers. Live-Identitäten, Deployment-/Runtime-Evidence, aktuelle Route-
-Stabilität, echte Operations, Security und Schweizer Legal-Gates fehlen weiterhin.
+und 7.000 Transfers. Ein SHA-256-adressiertes repository-only Clean-Clone-Bundle wird
+in CI doppelt erzeugt, veröffentlicht und nach Download verifiziert. Live-Identitäten,
+Deployment-/Runtime-Evidence, aktuelle Route-Stabilität, echte Operations, Security
+und Schweizer Legal-Gates fehlen weiterhin.
 Es gibt keinen gültigen Mainnet-Launch-Candidate und keine garantierte Reward-Automation.
 
 `thememes.finance` bleibt bewusst extrem simpel: vor Launch führt ausschließlich ein

@@ -12,9 +12,10 @@ Tests, 10.000-run Fuzz und 256×128 Invariants; kontrollierter E2E mit 700 Holde
 zehn typed Käufen, Crash/Restart, 220 Batches und 7.000 Transfers; reproduzierbare
 Creation-/Runtime-Hashes; gepinnter read-only Zehn-Routen-Fork grün. Das ist eine
 lokale Generalprobe, aber kein Deployment-, Provider-, Legal- oder Mainnet-PASS.
-Der GitHub-Clean-Clone-Gate ist für Commit `cf87bc82e0639a1afe79a21944bba1d171a2d62d`
-in [Run 29199712720](https://github.com/TheMemesFi/TheMemesFi/actions/runs/29199712720)
-vollständig grün.
+Der GitHub-Clean-Clone-Gate ist für Commit `5b9d71921ed9ba60550e965cdc7fa60fd31ac5d4`
+in [Run 29200248557](https://github.com/TheMemesFi/TheMemesFi/actions/runs/29200248557)
+vollständig grün. Das dort erzeugte, erneut heruntergeladene Offline-Bundle ist
+`sha256:5cff1166515d4cb178f7b02e6598f1ca230f0a236edbfcfb587fcdd63ccf22a0`.
 
 ## Produkt-Pivot
 
@@ -159,7 +160,9 @@ vollständig grün.
 - [x] Gas und Transaktionsanzahl bei 700 Holdern dokumentiert: 220 Batches, 7.000 Transfers.
 - [x] GitHub-Clean-Clone-CI prüft den aktiven Direct-Reward-Graph, reproduzierbaren
   Bytecode, Browser/Accessibility und einen abschließend unveränderten Checkout.
-- [ ] Content-adressiertes Clean-Clone-Bundle; kein erfundenes Mainnet-Receipt.
+- [x] Content-adressiertes repository-only Clean-Clone-Bundle zweimal byteidentisch
+  erzeugt, veröffentlicht und nach Download verifiziert; kein Mainnet-Receipt enthalten
+  oder behauptet.
 
 ## Operations und Monitoring
 

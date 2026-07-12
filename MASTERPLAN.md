@@ -21,6 +21,10 @@ Stand: 12. Juli 2026 · Founder-freigegebener Direct-Reward-Bot-Pivot
   700-Holder-Generalprobe; 30 hermetische Contract-Tests plus ein opt-in Pinned-Fork-
   Test; zehn Tokens, 220 Batches und 7.000 Transfers; 5 Website-Unit- sowie 12 Browser-/
   Accessibility-Tests
+- **Clean-Clone-Evidence:** GitHub-Run `29200248557` erzeugte das erneut heruntergeladene
+  und verifizierte repository-only Bundle
+  `sha256:5cff1166515d4cb178f7b02e6598f1ca230f0a236edbfcfb587fcdd63ccf22a0`;
+  es enthält ausdrücklich keine Live-, Deployment-, Security- oder Legal-Behauptung
 - **Deployment:** kein mETF-, Bot- oder Payout-Mainnet-Release-Candidate
 - **Security:** bekannte Contract-Funde sind behoben und kein lokaler Critical/High-Fund
   ist offen; extern unauditiert, finale Live-Config-/Operations-Prüfung offen

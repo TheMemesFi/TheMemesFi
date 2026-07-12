@@ -110,6 +110,9 @@ bleibt statischer Text. Technische Evidence und Monitoring laufen separat.
 
 ## Harte Sicherheits- und Evidence-Regeln
 
+- Das öffentliche Clean-Clone-Bundle ist ausschließlich repository-only Evidence und
+  schließt Mainnet-, Deployment-, Live-Route-, Provider-, Operations-, Security- und
+  Legal-Claims explizit aus; der Download muss erneut gegen sein SHA-256-Manifest bestehen.
 - Vor jeder Signatur Chain, Ziel, Funktion, Value, Nonce, Gas-Cap und Simulation prüfen.
 - Vor jedem Kauf Token-/Router-/Quoter-/Factory-/Pool-/Manager-/Permit2-Codehash und
   konfigurierten Poolstate frisch prüfen.

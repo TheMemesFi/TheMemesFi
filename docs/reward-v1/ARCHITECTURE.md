@@ -437,6 +437,13 @@ sendbar; eine neue Nonce oder geänderte Transaktion wird nicht automatisch erze
 
 ## 11. Evidence und Monitoring
 
+Jeder grüne Clean-Clone-CI-Lauf erzeugt zusätzlich zweimal ein byteidentisches,
+SHA-256-adressiertes **repository-only Offline-Bundle** aus dem exakten Commit, den
+aktiven Konfigurationen, dem Contract-Artefakt und dem statischen Website-Build. Das
+veröffentlichte Archiv wird nach dem Download erneut gegen sein Manifest geprüft.
+Dieses Bundle belegt keine Mainnet-Transaktion, kein Deployment, keine frische Route,
+keinen Provider-, Operations-, Security- oder Legal-PASS.
+
 Jeder Zyklus erzeugt no-clobber, content-adressierte Artefakte für:
 
 - Config und zehn Route-Admissions;
