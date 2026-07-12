@@ -127,6 +127,7 @@ REQUIRED_WORKFLOW_MARKERS = (
     "python3 scripts/direct_reward_offline_evidence.py verify",
     "actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a",
     "if-no-files-found: error",
+    "include-hidden-files: true",
 )
 
 

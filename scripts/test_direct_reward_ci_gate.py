@@ -99,6 +99,7 @@ steps:
   - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
     with:
       if-no-files-found: error
+      include-hidden-files: true
 # reward-bot/package-lock.json
 """
     write(root, ".github/workflows/verify.yml", current_workflow)
@@ -208,12 +209,14 @@ class DirectRewardCiGateTest(unittest.TestCase):
                     if "direct_reward_offline_evidence.py" not in line
                     and "upload-artifact@" not in line
                     and "if-no-files-found:" not in line
+                    and "include-hidden-files:" not in line
                 )
                 + "\n",
             )
             errors = collect_errors(root)
             self.assertTrue(any("direct_reward_offline_evidence.py" in error for error in errors))
             self.assertTrue(any("upload-artifact" in error for error in errors))
+            self.assertTrue(any("include-hidden-files" in error for error in errors))
 
 
 if __name__ == "__main__":
