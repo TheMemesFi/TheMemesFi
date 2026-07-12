@@ -39,6 +39,8 @@ REQUIRED_ACTIVE_FILES = (
     Path("contracts/direct-rewards/src/DirectBatchPayout.sol"),
     Path("contracts/direct-rewards/test/integration/SevenHundredHolderDirectReward.t.sol"),
     Path("contracts/direct-rewards/script/check-reproducible-build.sh"),
+    Path("scripts/direct_reward_offline_evidence.py"),
+    Path("scripts/test_direct_reward_offline_evidence.py"),
     Path("docs/reward-v1/MONITORING-RUNBOOK.md"),
     Path("website/package.json"),
     Path("website/src/App.tsx"),
@@ -120,6 +122,11 @@ REQUIRED_WORKFLOW_MARKERS = (
     "npm test",
     "npm run build",
     "npm run test:e2e",
+    "python3 scripts/test_direct_reward_offline_evidence.py",
+    "python3 scripts/direct_reward_offline_evidence.py build",
+    "python3 scripts/direct_reward_offline_evidence.py verify",
+    "actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a",
+    "if-no-files-found: error",
 )
 
 

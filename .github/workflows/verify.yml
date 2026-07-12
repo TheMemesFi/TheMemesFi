@@ -133,6 +133,51 @@ jobs:
         working-directory: website
         run: npm run test:e2e
 
+      - name: Test deterministic offline evidence builder
+        run: python3 scripts/test_direct_reward_offline_evidence.py
+
+      - name: Build reproducible content-addressed offline evidence
+        id: offline_evidence
+        shell: bash
+        run: |
+          set -euo pipefail
+          first="$RUNNER_TEMP/direct-reward-offline-evidence-a"
+          second="$RUNNER_TEMP/direct-reward-offline-evidence-b"
+          first_result="$RUNNER_TEMP/direct-reward-offline-evidence-a.json"
+          second_result="$RUNNER_TEMP/direct-reward-offline-evidence-b.json"
+
+          python3 scripts/direct_reward_offline_evidence.py build \
+            --repo-root . \
+            --output-root "$first" \
+            --source-commit "$GITHUB_SHA" | tee "$first_result"
+          python3 scripts/direct_reward_offline_evidence.py build \
+            --repo-root . \
+            --output-root "$second" \
+            --source-commit "$GITHUB_SHA" | tee "$second_result"
+
+          first_id="$(jq -r '.bundleId' "$first_result")"
+          second_id="$(jq -r '.bundleId' "$second_result")"
+          test "$first_id" = "$second_id"
+          bundle_hash="${first_id#sha256:}"
+          test "$bundle_hash" != "$first_id"
+          python3 scripts/direct_reward_offline_evidence.py verify \
+            --bundle "$first/$bundle_hash"
+          python3 scripts/direct_reward_offline_evidence.py verify \
+            --bundle "$second/$bundle_hash"
+          diff --recursive --no-dereference "$first/$bundle_hash" "$second/$bundle_hash"
+
+          printf 'bundle_hash=%s\n' "$bundle_hash" >> "$GITHUB_OUTPUT"
+          printf 'evidence_root=%s\n' "$first" >> "$GITHUB_OUTPUT"
+
+      - name: Upload content-addressed repository-only evidence
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: direct-reward-offline-evidence-${{ steps.offline_evidence.outputs.bundle_hash }}
+          path: ${{ steps.offline_evidence.outputs.evidence_root }}
+          if-no-files-found: error
+          retention-days: 90
+          compression-level: 0
+
       - name: Confirm verification left the checkout clean
         shell: bash
         run: |

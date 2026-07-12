@@ -65,6 +65,8 @@ def make_valid_repository(root: Path) -> None:
     write(root, "website/package.json", "{}\n")
     write(root, "website/src/App.tsx", "export function App() { return null; }\n")
     write(root, "website/index.html", "<title>The Memes</title>\n")
+    write(root, "scripts/direct_reward_offline_evidence.py", "# offline evidence builder\n")
+    write(root, "scripts/test_direct_reward_offline_evidence.py", "# offline evidence tests\n")
     for relative in REQUIRED_ACTIVE_FILES:
         path = root / relative
         if not path.exists():
@@ -91,6 +93,12 @@ steps:
     run: forge fmt --check && forge build && forge test && forge lint && bash script/check-reproducible-build.sh
   - working-directory: website
     run: npm test && npm run build && npm run test:e2e
+  - run: python3 scripts/test_direct_reward_offline_evidence.py
+  - run: python3 scripts/direct_reward_offline_evidence.py build --repo-root . --output-root /tmp/evidence --source-commit "$GITHUB_SHA"
+  - run: python3 scripts/direct_reward_offline_evidence.py verify --bundle /tmp/evidence/example
+  - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+    with:
+      if-no-files-found: error
 # reward-bot/package-lock.json
 """
     write(root, ".github/workflows/verify.yml", current_workflow)
@@ -183,6 +191,29 @@ class DirectRewardCiGateTest(unittest.TestCase):
             )
             errors = collect_errors(root)
             self.assertTrue(any("isolated Foundry dependency boundary" in error for error in errors))
+
+    def test_requires_content_addressed_offline_evidence_lane(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            make_valid_repository(root)
+            (root / "scripts/direct_reward_offline_evidence.py").unlink()
+            (root / "scripts/test_direct_reward_offline_evidence.py").unlink()
+            workflow = (root / ".github/workflows/verify.yml").read_text(encoding="utf-8")
+            write(
+                root,
+                ".github/workflows/verify.yml",
+                "\n".join(
+                    line
+                    for line in workflow.splitlines()
+                    if "direct_reward_offline_evidence.py" not in line
+                    and "upload-artifact@" not in line
+                    and "if-no-files-found:" not in line
+                )
+                + "\n",
+            )
+            errors = collect_errors(root)
+            self.assertTrue(any("direct_reward_offline_evidence.py" in error for error in errors))
+            self.assertTrue(any("upload-artifact" in error for error in errors))
 
 
 if __name__ == "__main__":
