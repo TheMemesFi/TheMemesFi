@@ -89,9 +89,6 @@ steps:
 # reward-bot/package-lock.json
 """
     write(root, ".github/workflows/verify.yml", current_workflow)
-    disabled = "name: Historical only\non: []\njobs: {}\n"
-    write(root, ".github/workflows/verify-public-launch.yml", disabled)
-    write(root, ".github/workflows/verify-reward-testnet.yml", disabled)
 
 
 class DirectRewardCiGateTest(unittest.TestCase):
@@ -126,7 +123,7 @@ class DirectRewardCiGateTest(unittest.TestCase):
             self.assertTrue(any("stale creator share" in error for error in errors))
             self.assertTrue(any("stale Merkle" in error for error in errors))
 
-    def test_rejects_dispatchable_historical_workflow(self) -> None:
+    def test_rejects_any_historical_workflow_in_the_active_actions_directory(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             make_valid_repository(root)
@@ -136,8 +133,7 @@ class DirectRewardCiGateTest(unittest.TestCase):
                 "name: old\non:\n  workflow_dispatch:\njobs: {}\n",
             )
             errors = collect_errors(root)
-            self.assertTrue(any("empty trigger list" in error for error in errors))
-            self.assertTrue(any("manually dispatchable" in error for error in errors))
+            self.assertTrue(any("historical workflow must not remain" in error for error in errors))
 
     def test_rejects_historical_gate_in_current_verify(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

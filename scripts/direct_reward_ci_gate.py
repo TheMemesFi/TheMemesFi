@@ -242,13 +242,10 @@ def _check_workflows(root: Path, errors: list[str]) -> None:
             errors.append("current workflow must not initialize every historical submodule")
 
     for relative in HISTORICAL_WORKFLOWS:
-        text = _read_text(root, relative, errors)
-        if text is None:
-            continue
-        if DISABLED_WORKFLOW_TRIGGER.search(text) is None:
-            errors.append(f"historical workflow must use an empty trigger list: {relative.as_posix()}")
-        if re.search(r"(?m)^\s*workflow_dispatch\s*:", text):
-            errors.append(f"historical workflow must not be manually dispatchable: {relative.as_posix()}")
+        if (root / relative).exists():
+            errors.append(
+                f"historical workflow must not remain under .github/workflows: {relative.as_posix()}"
+            )
 
     workflow_directory = root / ".github/workflows"
     if workflow_directory.is_dir():
