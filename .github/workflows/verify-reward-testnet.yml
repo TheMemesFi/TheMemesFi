@@ -1,0 +1,15 @@
+# HISTORICAL ONLY — the former NOXA/Merkle testnet-evidence workflow is retained
+# as repository history. It has no trigger and cannot produce a Direct Reward v1 PASS.
+name: Historical NOXA reward testnet evidence (disabled)
+
+on: []
+
+permissions: {}
+
+jobs:
+  historical-only:
+    if: ${{ false }}
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Historical workflow cannot run
+        run: exit 1

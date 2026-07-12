@@ -1,4 +1,4 @@
-name: Verify release
+name: Verify Direct Reward v1
 
 on:
   push:
@@ -9,48 +9,133 @@ permissions:
   contents: read
 
 concurrency:
-  group: verify-release-${{ github.ref }}
+  group: verify-direct-reward-v1-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
   verify:
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 90
+    env:
+      CI: "true"
     steps:
-      - name: Check out pinned submodules
-        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+      - name: Check out exact source without historical submodules
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
         with:
           persist-credentials: false
-          submodules: recursive
+          submodules: false
+
+      - name: Initialize only the pinned DirectBatchPayout test dependency
+        run: git submodule update --init -- contracts/lib/forge-std
 
       - name: Set up Python 3.13.12
-        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
         with:
           python-version: 3.13.12
 
       - name: Set up Node.js 24.18.0
-        uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6
+        uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0
         with:
           node-version: 24.18.0
+          cache: npm
+          cache-dependency-path: |
+            reward-bot/package-lock.json
+            website/package-lock.json
 
       - name: Pin npm 11.16.0
         run: npm install --global npm@11.16.0
 
-      - name: Set up Foundry 1.7.1
-        uses: foundry-rs/foundry-toolchain@b00af27efadbc7b4ca8b82abbd903b17cc874d2a # v1
-        with:
-          version: v1.7.1
-
-      - name: Verify release
+      - name: Install checksum-pinned Foundry 1.7.1
+        shell: bash
         env:
-          METF_RELEASE_OUTPUT_DIR: ${{ runner.temp }}/metf-release
-        run: ./scripts/verify-release.sh
+          FOUNDRY_ARCHIVE_SHA256: cf7e688ed0c4c48adffca788b496076e31060b67ac5afe1e43dbb5499c20c88b
+          FOUNDRY_COMMIT: 4072e48705af9d93e3c0f6e29e93b5e9a40caed8
+        run: |
+          set -euo pipefail
+          archive="$RUNNER_TEMP/foundry_v1.7.1_linux_amd64.tar.gz"
+          install_dir="$RUNNER_TEMP/foundry-v1.7.1-bin"
+          curl --fail --silent --show-error --location --proto '=https' --tlsv1.2 \
+            --output "$archive" \
+            https://github.com/foundry-rs/foundry/releases/download/v1.7.1/foundry_v1.7.1_linux_amd64.tar.gz
+          printf '%s  %s\n' "$FOUNDRY_ARCHIVE_SHA256" "$archive" | sha256sum --check --strict
+          mapfile -t members < <(tar --list --gzip --file "$archive" | LC_ALL=C sort)
+          expected=(anvil cast chisel forge)
+          test "${#members[@]}" -eq "${#expected[@]}"
+          for index in "${!expected[@]}"; do
+            test "${members[$index]}" = "${expected[$index]}"
+          done
+          install -d -m 0700 "$install_dir"
+          tar --extract --gzip --file "$archive" --directory "$install_dir" \
+            --no-same-owner --no-same-permissions -- anvil cast chisel forge
+          for tool in anvil cast chisel forge; do
+            test -f "$install_dir/$tool" && test ! -L "$install_dir/$tool"
+            chmod 0755 "$install_dir/$tool"
+          done
+          forge_identity="$($install_dir/forge --version)"
+          cast_identity="$($install_dir/cast --version)"
+          grep -Fx 'forge Version: 1.7.1' <<<"$forge_identity"
+          grep -Fx "Commit SHA: $FOUNDRY_COMMIT" <<<"$forge_identity"
+          grep -Fx 'cast Version: 1.7.1' <<<"$cast_identity"
+          grep -Fx "Commit SHA: $FOUNDRY_COMMIT" <<<"$cast_identity"
+          echo "$install_dir" >> "$GITHUB_PATH"
 
-      - name: Archive release evidence
-        if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: metf-release-${{ github.sha }}
-          path: ${{ runner.temp }}/metf-release
-          if-no-files-found: warn
-          retention-days: 90
+      - name: Enforce the Direct Reward source and public-copy boundary
+        run: |
+          python3 scripts/test_direct_reward_ci_gate.py
+          python3 scripts/direct_reward_ci_gate.py --repo-root .
+
+      - name: Install Direct Reward bot dependencies
+        working-directory: reward-bot
+        run: npm ci
+
+      - name: Verify Direct Reward bot
+        working-directory: reward-bot
+        run: |
+          npm run verify
+          npm audit --audit-level=high
+
+      - name: Check DirectBatchPayout formatting
+        working-directory: contracts/direct-rewards
+        run: forge fmt --check
+
+      - name: Build DirectBatchPayout
+        working-directory: contracts/direct-rewards
+        run: forge build
+
+      - name: Test DirectBatchPayout
+        working-directory: contracts/direct-rewards
+        run: forge test
+
+      - name: Lint DirectBatchPayout
+        working-directory: contracts/direct-rewards
+        run: forge lint
+
+      - name: Reproduce DirectBatchPayout bytecode in two paths
+        working-directory: contracts/direct-rewards
+        run: bash script/check-reproducible-build.sh
+
+      - name: Install static website dependencies
+        working-directory: website
+        run: npm ci
+
+      - name: Test and build static website
+        working-directory: website
+        run: |
+          npm test
+          npm run build
+          npm audit --audit-level=high
+
+      - name: Install locked Playwright Chromium runtime
+        working-directory: website
+        run: npx --no-install playwright install --with-deps chromium
+
+      - name: Run website browser and accessibility gates
+        working-directory: website
+        run: npm run test:e2e
+
+      - name: Confirm verification left the checkout clean
+        shell: bash
+        run: |
+          set -euo pipefail
+          status="$(git status --porcelain=v1 --untracked-files=all --ignore-submodules=none)"
+          test -z "$status"

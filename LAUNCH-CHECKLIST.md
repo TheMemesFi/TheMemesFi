@@ -1,110 +1,193 @@
-# Launch-Checkliste — mETF Phase 0
+# Launch checklist — The Memes Direct Reward v1
 
-> Verbindlich sind `MASTERPLAN.md`, die freigegebene Phase-0-Spezifikation und das
-> Release-Manifest des konkreten Commits. Ein grüner lokaler Test ist kein Mainnet-Freigabeschein.
+Operative Kurzfassung von [`MASTERPLAN.md`](./MASTERPLAN.md). Ein Haken ist nur mit
+aktuellem, content-adressiertem Beleg gültig. Diese Liste autorisiert keine Mainnet-Aktion.
 
-## 1. Unveränderliches Produkt
+**Evidence-Split:** `[x]` bedeutet ausschließlich, dass der deterministische Repository-
+oder lokale Testgate belegt ist. Ungeprüfte Live-Identitäten, aktuelle Route-Stabilität,
+Deployment, echte Operations, Legal und Founder-Signaturen bleiben separat `[ ]`.
 
-- [x] Fünf beim Deployment festgeschriebene Robinhood-Chain-Token; keine Rotation und kein Rebalancing.
-- [x] Acht nicht upgradebare Contracts: METF, BasketVault, ZapRouter, FeeCollector, FeeHook,
-  GenesisEscrow, LiquiditySeedEscrow und LiquidityLock.
-- [x] 1 % Projektgebühr auf dem offiziellen ETH-Zap und im kanonischen mETF/ETH-v4-Pool.
-  Genesis reserviert zusätzlich einmalig 1 %: nur `Finalized` verdient sie; `Refund`/`Recovery`
-  gibt sie anteilig zurück und der Genesis-Basket-Entry berechnet keine zweite Zap-Gebühr.
-  Transfers, direkte Vault-Mint/Redeem-Vorgänge und fremde Märkte können Handelsgebühren umgehen.
-- [x] Statische 0,30 % LP-Fee im kanonischen Pool; keine Sniper-, NAV- oder dynamische Fee-Logik.
-- [x] Der Vault ist der Korb. Die angezeigte DEX-Liquidität ist nur der mETF/ETH-Handelspool.
+Lokaler Stand vom 12. Juli 2026: Bot-Typecheck plus 103 Tests; 30 hermetische Contract-
+Tests, 10.000-run Fuzz und 256×128 Invariants; kontrollierter E2E mit 700 Holdern,
+zehn typed Käufen, Crash/Restart, 220 Batches und 7.000 Transfers; reproduzierbare
+Creation-/Runtime-Hashes; gepinnter read-only Zehn-Routen-Fork grün. Das ist eine
+lokale Generalprobe, aber kein Deployment-, Provider-, Legal- oder Mainnet-PASS.
 
-## 2. Harte technische Gates
+## Produkt-Pivot
 
-- [x] Deterministischer Acht-Contract-Deploygraph, Setup-Erasure und Source-A-Rekonstruktion.
-- [x] Unit-, adversariale Fuzz-, Invariant-, reale-v4- und blockgepinnte Route-Tests.
-- [x] Genesis: Einzahlung, Rückzug, zehn Tranchen, Bootstrap, Seed, NFT-Lock und Finalisierung.
-- [x] Website: typisierte Wallet-Flows und Desktop-/Mobile-Browsermatrix.
-- [ ] Admission-Receipt: alle verwendeten Chainwerte kryptografisch an Header/State gebunden;
-  nicht beweisbare Gates bleiben `UNKNOWN` und `launchable=false`.
-- [ ] Frischer interner Deep-Security-Scan des endgültigen Commits ohne offene Critical/High-Funde.
-- [ ] `./scripts/verify-release.sh` im Arbeitscheckout und in einem frischen rekursiven Clone grün.
-- [ ] Release-Manifest enthält Source-Commit A, den vollständigen Tree, Toolchain-/Dependency-Commits
-  und sämtliche Evidence im separaten Archive-Commit B; A→B ändert nachweislich keine Nicht-Evidence-Datei.
-- [ ] Annotierter kryptografisch signierter Release-Tag zeigt direkt auf A; Repository ist kanonisch
-  `https://github.com/thememeetf/meme-etf`.
+- [x] Tokenname **The Memes ETF**, Ticker **mETF**; kein regulierter ETF.
+- [x] Manueller externer Tokenlaunch; kein eigener Token-/Pool-/Hook-/LP-Stack.
+- [x] Trusted Operator-Bot statt NOXA-FeeRouter-/Merkle-/Claim-Architektur.
+- [x] Keine Dev-Revenue; Round-Funding wird in zehn gleiche WETH-Inputs geteilt.
+- [x] Tatsächlich gekaufte Outputs werden pro rata direkt an Snapshot-Holder gepusht.
+- [x] `DirectBatchPayout` ist non-custodial, immutable und auf 32 Empfänger begrenzt.
+- [x] Keine Claim-UX und keine garantierte Reward-Automation.
+- [x] Alte v4-/Managed-/Checkpoint-/Claim-/Merkle-Pfade sind historical/non-launchable.
 
-## 3. Korb und Kapital
+## Externer mETF-Launch
 
-- [ ] Founder bestätigt genau die fünf endgültigen Adressen nach aktuellem Admission-Receipt.
-- [ ] 24h-Liquiditäts-/Kapazitätsbeleg ist vollständig, frisch und maximal eine Stunde alt.
-- [ ] Genesis-Cap respektiert pro Coin `Vault-Dollarbestand <= nachgewiesene TWAL / 4`.
-- [ ] Founder-Budget ist getrennt ausgewiesen: zusätzlicher proportionaler Korb, LP-ETH und Gasreserve.
-- [ ] Budget wird vor jeder passenden **Phasen-Autorisierung** neu berechnet; kein Capacity-Receipt
-  wird über sein exaktes Ein-Stunden-Fenster wiederverwendet.
-- [ ] Vor `COMMIT` gilt zusätzlich: `basketBudget = totalCommittedETH - exakte
-  1-%-Genesis-Reserve` ist durch 50 teilbar; andernfalls darf der auf fünf Wei
-  ausgerichtete 10-Tranchen-Plan nicht starten.
-- [ ] Keine Aussage verspricht einen Preisboden, eine feste NAV-Spanne oder einen verlustfreien Exit.
+- [ ] Exakte Launchoberfläche und URL live verifiziert.
+- [ ] Founder-Sheet bindet Chain `4663`, Zielcontract, Calldata, Wert, Gas und alle Parameter.
+- [ ] Founder signiert die Launch-Transaktion selbst; kein Codex-/CI-Broadcast.
+- [ ] mETF-Adresse, Creation-Block, Name, Symbol, Decimals und Supply onchain bestätigt.
+- [ ] Mint-/Owner-/Admin-/Proxy-/Upgrade-/Pause-/Blacklist-/Tax-Rechte dokumentiert.
+- [ ] Kanonische Pools, Pair-Assets, Fees, Restrictions und Handelbarkeit bestätigt.
+- [ ] Operator-/Funding-Wallet öffentlich festgelegt.
+- [x] Bot enthält keine NOXA-Factory-/Locker-/FeeRouter-/Collect-Abhängigkeit.
 
-## 4. Testnet-Generalprobe
+## Konfiguration und Secrets
 
-- [ ] Lokale vollständige Lifecycle-Generalprobe erzeugt ein fail-closed PASS-Receipt.
-- [ ] RPC 46630, Explorer/Verifier und verwendete Infrastruktur sind am selben Snapshot geprüft.
-- [ ] Testnet-Deployment verwendet nur einen lokalen Testschlüssel und wertloses Faucet-ETH.
-- [ ] Alle acht Quellen, Constructor-Argumente und Runtime-Codehashes sind verifiziert.
-- [ ] Zehn echte Testnet-Tranchen sowie Seed → v4-Position → permanenter NFT-Lock → Finalized sind belegt.
-- [ ] Testnet-only Mocks sind in jeder Datei und jedem Receipt ausdrücklich so markiert.
+- [ ] Production-Config enthält keine Placeholder oder Testadressen.
+- [ ] `pollIntervalMs = 3000`, Finalität und Creation-Block fest gebunden.
+- [ ] WETH, Mindest-/Maximalbudget, Gasreserve und Zyklus-Cap fest gebunden.
+- [x] Harte Impact-, Slippage-, Deadline- und Per-Leg-Input-Caps werden auf jede Route angewandt.
+- [x] Live-Signing default-off; Dry-run funktioniert ohne Key.
+- [ ] Operator-Key nur im lokalen OS-Keychain-/Secret-Manager.
+- [x] Keine Seed Phrase oder echten Private Keys in Source, CI, Website, Chat, Logs oder Evidence.
+- [x] Signer darf nur gebundene Router, Token-Approvals und `DirectBatchPayout` aufrufen.
 
-## 5. Betrieb und Offenlegung
+## Drei-Sekunden-Holder-Scanner
 
-- [ ] Watchdog-Heartbeat, Incident-Erkennung und manuelle Auflösung wurden auf dem finalen Graph getestet.
-- [ ] Website und Dokumente nennen: unauditiert, fremde Token, Smart-Contract-, Liquiditäts-,
-  Sequencer-, RPC-, Slippage- und Totalverlustrisiko.
-- [ ] Guardian-Rechte sind korrekt dokumentiert: Mint-Pause, Freeze-only-Quarantäne,
-  Redeem-Pause maximal 24 Stunden mit anschließend sieben Tagen offen, Fee nur senkbar, Renounce.
-- [ ] Kein Dokument behauptet Multisig, Timelock, Owner-Entnahme, Rotation, Sniper-Tax oder Audit-Siegel.
-- [ ] Deployment-Receipt und öffentliche Source-Links sind in Website und `docs/DEPLOYMENTS.md` eingebunden.
-- [ ] Das `verified-live` Public-Receipt bindet Quote-Service-Artefakt, Gas-Policy, Quoter,
-  alle fünf Routen und Runtime-Codehashes. Der content-adressierte Canonical-Checkpoint bindet
-  Blockscouts `Confirmed on base` samt finalisierter Confirmation-Transaktion, den rekonstruierten
-  Header, 29 Account-MPT-Proofs und
-  den versiegelten Zap-/Genesis-Speichergraph; drei höchstens 15 Sekunden frische HTTPS-Challenges
-  belegen Finalized-Buy, Recovery-Sell und Degraded-Sell, deren Blockheader ein unabhängiger
-  Attestierungs-RPC rekonstruiert; dieselbe commitgebundene Quote-Engine muss dort alle Outputs
-  exakt reproduzieren. Vorher existiert nur ein nicht öffentlich konsumierbarer
-  `launch-candidate`; erst die gebundene Launch-Attestierung erzeugt `verified-live`.
-- [ ] Der manuelle, geschützte GitHub-Workflow `Verify public launch` läuft auf exakt dem
-  Candidate-Commit, führt zuerst das vollständige Release-Gate aus, ruft dann Builder, L1-Receipt,
-  drei frische Probes, unabhängige L2-Headerprüfung und finalen Validator in einem Lauf auf und
-  signiert Attestierung sowie finalen Beleg per Sigstore und verifiziert Bundle, Repository,
-  exakten Signer-Workflow und Commit vor dem Upload. Der Offline-Validator allein
-  ist kein Launch-Gate.
-- [ ] Vercel Firewall begrenzt `POST /api/quote` auf 20 Anfragen pro 60 Sekunden und IP
-  (`fixed_window`, danach `deny`/HTTP 429); der aktive Security-Export ist Launch-Evidence.
+- [x] Scanner verarbeitet nur neue finalisierte Blöcke.
+- [x] Cursor, Blockhash und Logs atomar restart-sicher persistiert.
+- [x] Mint, Burn, Self-/Zero-Transfer, Duplikat und leere Range getestet.
+- [x] Result-Range-Limits bounded; Rate-Limit/Timeout erzeugt keine Request-Explosion.
+- [x] Reorg erkannt, zurückgerollt und reproduzierbar neu aufgebaut.
+- [x] Full Rebuild ab Creation-Block stimmt mit inkrementellem State überein.
+- [x] Mindestens 1.000 Holder im Last-/Performance-Test.
+- [x] Zwei unabhängige Runs erzeugen identische Balances am selben Block.
 
-## 6. Founder-only vor Mainnet
+## Snapshot
 
-- [ ] Dauerhaftes Founder-Manifest v2 bindet Source A, Evidence B, signierten Tag, Deployment-Intent,
-  alle sieben Rollen, `FeeBeneficiary.feeRecipient`, Domain/Monitoring/Distribution und Risikoakzeptanz;
-  es enthält bewusst keine Live-Capacity, Launch-Zeit oder Nonce.
-- [ ] Alle sieben Rollen stimmen bytegenau mit dem content-adressierten Deployment-Receipt überein;
-  Fee-Begünstigter und unveränderlicher `feeRecipient` sind identisch.
-- [ ] `DEPLOYMENT` D01–D24 besitzt einen maximal einstündigen Plan mit frischem Predeploy-Reserve-Beleg;
-  D01 ist nicht von einem noch unmöglichen Post-Deployment-Capacity-Receipt abhängig.
-- [ ] Nach D24 existieren getrennte, maximal einstündige Pläne für `OPEN`, das frisch über das
-  72h-Fensterende gespannte `COMMIT`, `TRANCHE_01` bis `TRANCHE_10` und `SEED`; jede Phase bindet
-  frische passende Receipts.
-- [ ] Post-D24-Pläne binden sowohl den dauerhaften Intent-Receipt-Hash als auch den davon verschiedenen
-  Live-Deployment-Receipt-Hash aus Admission/Capacity.
-- [ ] Founder prüft pro Plan Wallet-Adressen, Rollen, Korb, Cap, Budget sowie die exakte Reihenfolge,
-  Chain, Signer, Nonce, Zieladresse, Wert, Calldata-Hash, Evidence-Hashes und den vollständigen Plan-Digest.
-- [ ] Jede Planzeile entspricht zusätzlich exakt der unabhängig gebundenen 24+26-Gas-/Lifecycle-
-  Evidence; unbekannte dynamische Calldata blockiert, und `COMMIT` enthält L03S/L03E/L03.
-- [ ] Schweizer Rechtsberatung klärt Produktname, Kommunikation, Vertrieb und regulatorische Einordnung.
-- [ ] Domain/Repository/Monitoring sind öffentlich erreichbar und zeigen exakt Source A, Evidence B
-  und denselben Deployment-Graph.
-- [ ] Founder liest und bestätigt `docs/MAINNET-SIGNING-RUNBOOK.md` Transaktion für Transaktion.
-- [ ] Erst danach signiert der Founder selbst. Keine Mainnet-Transaktion und kein echtes Geld werden
-  durch den automatischen Build-/Testprozess ausgelöst.
+- [x] Finalisierter Block, Blockhash, Chain und mETF gebunden.
+- [x] Alle Kandidaten per historischem `balanceOf` gegengeprüft.
+- [x] Null, Burn, mETF-Pools, Operator und Batchcontract ausgeschlossen.
+- [x] Eligible Balances und eligible Supply exakt summiert.
+- [x] Mindestens 700 berechtigte Holder getestet.
+- [x] Zwei getrennte Caches erzeugen byteidentischen Snapshot.
+- [x] Manifest enthält keine Secrets, privaten Daten oder lokalen Benutzerpfade.
 
-## Release-Regel
+## Funding-Ledger
 
-Launchfähig ist ausschließlich ein konkreter Commit, dessen vollständiges Release-Paket alle Gates
-belegt. Prozentangaben wie „90 % fertig“ sind nicht zulässig: Ein einziges rotes Pflicht-Gate stoppt den Launch.
+- [x] Nur echte bestätigte WETH-Deltas der Operator-Wallet zählen; ein neues Ledger
+  verlangt zusätzlich eine dual bestätigte Null-Baseline.
+- [x] Natives ETH ist ausschließlich separates Gasbudget.
+- [x] Kein `volume × fee`, UI-Schätzwert oder unbestätigter Transfer als Funding.
+- [x] Offene Reservierungen, Kaufinputs, Rest-WETH und Abflüsse doppelfrei bilanziert.
+- [x] Mindest-/Maximalbudget sowie 1,2×-/20-%-Gasgate werden technisch erzwungen.
+- [x] Keine Dev-/Founder-/Revenue-Abzweigung.
+
+## Zehn Reward-Tokens und Routen
+
+- [x] Genau die zehn versionierten Adressen; keine Duplikate.
+- [ ] Je Token Source/Codehash, Proxy/Admin/Owner, Mint/Pause/Blacklist/Tax/Rebase geprüft.
+- [x] WETH-Pair, Venue, Factory, Router, Quoter, Pool, Fee und v4-Hook im gepinnten
+  read-only Fork geprüft.
+- [x] Buy-, Transfer-, Sell- und Batch-Push-Pfade im gepinnten read-only Fork bestanden.
+- [ ] Liquidität und für jede Route zugelassener Per-Leg-Input frisch geprüft.
+- [x] Freie Manager-Calldata und unbekannte Multihop-Routen technisch unmöglich.
+- [x] V2-Adapter für HOODRAT geprüft.
+- [x] V4-`PoolKey` und Hook für Index vollständig geprüft.
+- [x] Acht V3-Routen mit exakter Pool-Fee geprüft.
+- [ ] Wirtschaftliche Manager-Verbindungen offengelegt, soweit bekannt.
+
+## Sichere Käufe
+
+- [x] Codehash-/Pool-/Chain-Recheck ist unmittelbar vor jedem Kauf technisch erzwungen.
+- [x] Echte Inputquote, Referenzquote, fee-neutraler v3-Cross-Pool-Vergleich und
+  separater Price-Impact-Cap sind implementiert und getestet.
+- [x] `amountOutMinimum`, Slippage und kurze Deadline gesetzt.
+- [x] Simulation bindet echten Sender, Empfänger, Input und aktuellen State.
+- [x] Zehn gleiche WETH-Inputs; nicht teilbarer Wei-Rest transparent.
+- [x] Jeder Output nur per finalem Receipt plus Operator-Balance-Delta gemessen.
+- [x] Stale Quote, Drift, harter Impact, geringe Liquidität und Gasdefizit stoppen fail-closed.
+- [x] Partial Buy bleibt zyklusgebunden und wird nicht auf weniger Tokens umverteilt.
+- [x] Keine Best-Execution-, MEV-frei- oder No-Impact-Garantie behauptet.
+
+## Pro-rata-Plan
+
+- [x] `floor(actualBought * holderBalance / eligibleSupply)` als einzige Formel.
+- [x] Integer-, Overflow-, Nullamount- und Extremverteilungstests grün.
+- [x] Summe je Token niemals größer als tatsächlicher Output.
+- [x] Deterministische Sortierung und höchstens 32 Empfänger pro Batch.
+- [x] Dust exakt ausgewiesen, zyklusgebunden, nur dem nächsten Zyklus desselben Tokens
+  zurechenbar und nicht als Revenue behandelt.
+- [x] Tokenwechsel quarantänisiert entfernten Dust bounded, gibt Ersatz-Tokens null Carry
+  und stellt Dust nur beim identischen späteren Token wieder her.
+- [x] Unerklärter Reward-Token-Zu- oder Abfluss pausiert Accounting und Payouts des Tokens.
+- [x] Manifest nach erstem Approval unveränderlich.
+- [x] Zwei unabhängige Runs erzeugen identische Amounts und Batches.
+
+## `DirectBatchPayout`
+
+- [x] Kein Proxy, Owner, Admin, Upgrade, Pause, Rescue oder Sweep.
+- [x] Kein beliebiger Call, Router, Approval oder Contract-Custody-Pfad.
+- [x] `MAX_RECIPIENTS == 32`; Array- und Adressvalidierung fail-closed.
+- [x] Transfers nur `transferFrom(msg.sender, holder, amount)`.
+- [x] Replay-Key bindet Chain, Contract, Sender, Cycle, Token, Recipients und Amounts.
+- [x] Identischer Batch kann nicht zweimal ausgeführt werden.
+- [x] Reentrancy-, false/no-return/revert/gasbomb- und Allowance-Tests grün.
+- [x] Unit, 10.000-run Fuzz, stateful Invariants und bounded-gas Tests grün.
+- [ ] Source, Artifact und Runtime-Codehash exakt verifiziert.
+- [x] Lokaler interner Contract-Review hat keine offenen Critical/High-Funde.
+
+## Payout-Executor
+
+- [x] Exakte noch offene Zyklus-Allowance je Token, nie unbegrenzt.
+- [x] Approval und jeder Batch vor Broadcast simuliert.
+- [x] Intent, Nonce, Tx-Hash, Receipt, Allowance- und Holder-Deltas journalisiert.
+- [x] Restart fragt Pending-Tx ab und sendet nicht blind neu.
+- [x] Pending/not-found Tx, Receipt-Reorg, Gas-Cap, Tokenrevert und identisches Raw-
+  Transaction-Recovery fail-closed getestet.
+- [ ] Provider-gemeldete Replacement-Tx und ein vollständiger Live-Tokenpause-Drill.
+- [x] Nur final bestätigte Batches als zugestellt markiert.
+- [x] Allowance nach Abschluss verbraucht und nach sicher klassifizierbarem Abbruch auf null gesetzt.
+
+## Wertlose Generalprobe
+
+- [x] Lokale Contract-Generalprobe nutzt ausschließlich eine kontrollierte Umgebung und wertlose Mocks.
+- [x] Kontrollierte mETF-Transferhistorie mit 700 berechtigten Holdern.
+- [x] Zehn typed v2-/v3-/v4-Kaufpfade plus gepinnter realer Zehn-Routen-Fork.
+- [x] Scanner, finalisierter Snapshot und zwei byteidentische Replays bestanden.
+- [x] Zehn gleiche Inputs, receipt-/balance-delta-gebundene Outputs und kompletter
+  Pro-rata-Plan bestanden.
+- [x] Alle 32er-Batches, Dust, Restinventar und Allowances in der 700-Holder-Contractprobe bilanziert.
+- [x] Erzwungener Tokenfehler, Crash, Restart, Retry und Replayversuch bestanden.
+- [x] Gas und Transaktionsanzahl bei 700 Holdern dokumentiert: 220 Batches, 7.000 Transfers.
+- [ ] Content-adressiertes Clean-Clone-Bundle; kein erfundenes Mainnet-Receipt.
+
+## Operations und Monitoring
+
+- [ ] Zwei unabhängige production-taugliche RPC-Pfade für kritische Reads.
+- [ ] Alerts für Scannerstillstand, Reorg, Funding-/Gas-/Allowance-/Nonce-Abweichung.
+- [x] Redigierte Runtime-Fehler werden in Live-Mode an einen verpflichtenden unabhängigen
+  HTTPS-Webhook gesendet; Zustellfehler oder volle Queue stoppen fail-closed.
+- [x] Token-/Pool-/Router-/Codehash-/Quote-/Impact-/Liquiditätsdrift erreicht den
+  gemeinsamen fail-closed Runtime-Fehler- und Alertpfad.
+- [x] Jeder Zyklus stoppt fail-closed bei Capverletzung, unbekanntem Abfluss oder ungeklärter Transaktion.
+- [ ] Pause, Resume, Keyrotation, Allowance-Revoke und Incident-Handoff getestet.
+- [ ] Separate Operations-Freigabe vor `liveSigningEnabled = true`.
+- [x] Keine feste Kauf-, Payout-, 3-Sekunden- oder 24/7-Garantie.
+
+## Website
+
+- [x] Vor Launch ist X das einzige Ziel.
+- [x] Offizieller Coin-Link erst nach onchain verifizierter mETF-Identität.
+- [x] Keine Wallet, Claim, Swap, Redeem, NAV oder Dashboard.
+- [x] Keine Live-Funding-, Holder-, Kauf-, Payout- oder Admin-Daten.
+- [x] Kein GitHub-Link und keine weitere Navigation.
+- [x] Statische Risk-/Legal- und No-Guarantee-Copy vorhanden.
+
+## Legal und Public Copy
+
+- [ ] Schweizer Counsel-/FINMA-Einordnung für Tokenname, custodial Operator,
+  manager-selected Käufe und automatische Dritt-Token-Pushes.
+- [ ] Betreiber/Issuer, Zielregionen, Terms, Privacy und Risk Notice vollständig.
+- [x] Copy sagt: kein regulierter ETF, kein Backing, NAV, Redeem oder Vermögensanspruch.
+- [ ] Copy nennt Operator-, Wallet-, Snapshot-, DEX-, RPC-, Token- und Totalverlustrisiko.
+- [x] Copy nennt extern unauditiert.
+- [x] Keine Dividende, Yield, passives Einkommen, garantierte Rewards, vollautomatisch,
+  trustless, audited, safe, Best Execution, MEV-sicher oder FINMA-approved ohne Beleg.
+
+Bis alle erforderlichen Punkte belegt sind, existiert **kein Launch-Candidate**. Ein
+extern erzeugter Token allein bedeutet nicht, dass der Reward-Bot fertig oder sicher ist.

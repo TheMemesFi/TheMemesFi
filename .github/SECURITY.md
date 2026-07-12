@@ -1,13 +1,13 @@
 # Security policy
 
-mETF is experimental, unaudited software. Do not rely on this repository or any
+The Memes / mETF is experimental, externally unaudited software. Do not rely on this repository or any
 deployment as a guarantee of safety, value, liquidity, or availability.
 
 ## Reporting a vulnerability
 
 Please use GitHub's private vulnerability reporting for this repository:
 
-<https://github.com/thememeetf/meme-etf/security/advisories/new>
+<https://github.com/thememeetf/TheMemesFi/security/advisories/new>
 
 Do not disclose an exploitable issue in a public issue, discussion, pull
 request, or social post before it has been investigated and a coordinated

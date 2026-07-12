@@ -1,0 +1,33 @@
+name: Feature request
+description: Propose a scoped product or engineering improvement.
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: >-
+        Direct Reward v1 intentionally separates the external token launch from the
+        trusted operator bot and immutable batch helper. Proposals that change roles,
+        custody, route admission, snapshot trust, funding or dust treatment require a
+        public design and security review, not a silent implementation change.
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What concrete user or operator problem should be solved?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed change
+      description: Describe the smallest useful change and its failure modes.
+    validations:
+      required: true
+  - type: textarea
+    id: trust
+    attributes:
+      label: Trust and security impact
+      description: Note any new role, custody, external call, fee or mutable setting.
+    validations:
+      required: true

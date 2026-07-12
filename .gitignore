@@ -8,7 +8,13 @@
 /contracts/cache-task10-deployment/
 /contracts/cache-task13/
 /contracts/cache-task18/
+/contracts/reward/out/
+/contracts/reward/cache/
+/contracts/reward/broadcast/
+/contracts/out-reward/
+/contracts/cache-reward/
 /contracts/broadcast/
+/contracts/.task18-*/
 /deployments/.tmp/
 # Python runtime artifacts
 __pycache__/
@@ -17,12 +23,22 @@ __pycache__/
 node_modules/
 .next/
 dist/
+.keeper-state/
+.monitoring/
+.reward-testnet/
+coverage/
+playwright-report/
+test-results/
+.vercel/
 .env
 .env.*
+!.env.example
+!**/.env.example
 # Secrets — NIEMALS committen
 *.key
 *.pem
 private*
 # OS
 .DS_Store
+*.log
 .secrets/

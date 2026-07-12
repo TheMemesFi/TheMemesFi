@@ -1,5 +1,5 @@
-blank_issues_enabled: true
+blank_issues_enabled: false
 contact_links:
   - name: Report a security vulnerability privately
-    url: https://github.com/thememeetf/meme-etf/security/advisories/new
+    url: https://github.com/thememeetf/TheMemesFi/security/advisories/new
     about: Do not publish exploitable security reports in a public issue.

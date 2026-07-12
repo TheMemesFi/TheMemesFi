@@ -20,7 +20,7 @@ export default defineConfig({
   use: {
     baseURL: "http://127.0.0.1:4173",
     browserName: "chromium",
-    colorScheme: "dark",
+    colorScheme: "light",
     locale: "en-US",
     reducedMotion: "reduce",
     screenshot: "on",

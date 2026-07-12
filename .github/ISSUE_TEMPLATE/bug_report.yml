@@ -1,0 +1,42 @@
+name: Bug report
+description: Report a reproducible non-security defect.
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: >-
+        Do not disclose exploitable vulnerabilities here. Use private vulnerability
+        reporting instead. Never include private keys, seed phrases or credentials.
+  - type: input
+    id: revision
+    attributes:
+      label: Commit or deployment
+      description: Exact commit SHA or verified testnet deployment address.
+    validations:
+      required: true
+  - type: textarea
+    id: observed
+    attributes:
+      label: What happened?
+      description: Include the smallest reproducible steps and the observed result.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Public evidence
+      description: Sanitized logs, transaction hashes or screenshots only.
+  - type: checkboxes
+    id: safety
+    attributes:
+      label: Safety check
+      options:
+        - label: This report contains no secret and is not an uncoordinated vulnerability disclosure.
+          required: true
