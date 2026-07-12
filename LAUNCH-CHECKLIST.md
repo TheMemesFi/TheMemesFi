@@ -12,6 +12,9 @@ Tests, 10.000-run Fuzz und 256×128 Invariants; kontrollierter E2E mit 700 Holde
 zehn typed Käufen, Crash/Restart, 220 Batches und 7.000 Transfers; reproduzierbare
 Creation-/Runtime-Hashes; gepinnter read-only Zehn-Routen-Fork grün. Das ist eine
 lokale Generalprobe, aber kein Deployment-, Provider-, Legal- oder Mainnet-PASS.
+Der GitHub-Clean-Clone-Gate ist für Commit `cf87bc82e0639a1afe79a21944bba1d171a2d62d`
+in [Run 29199712720](https://github.com/TheMemesFi/TheMemesFi/actions/runs/29199712720)
+vollständig grün.
 
 ## Produkt-Pivot
 
@@ -154,6 +157,8 @@ lokale Generalprobe, aber kein Deployment-, Provider-, Legal- oder Mainnet-PASS.
 - [x] Alle 32er-Batches, Dust, Restinventar und Allowances in der 700-Holder-Contractprobe bilanziert.
 - [x] Erzwungener Tokenfehler, Crash, Restart, Retry und Replayversuch bestanden.
 - [x] Gas und Transaktionsanzahl bei 700 Holdern dokumentiert: 220 Batches, 7.000 Transfers.
+- [x] GitHub-Clean-Clone-CI prüft den aktiven Direct-Reward-Graph, reproduzierbaren
+  Bytecode, Browser/Accessibility und einen abschließend unveränderten Checkout.
 - [ ] Content-adressiertes Clean-Clone-Bundle; kein erfundenes Mainnet-Receipt.
 
 ## Operations und Monitoring
