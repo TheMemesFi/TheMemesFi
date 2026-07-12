@@ -19,6 +19,6 @@
     "typescript": "7.0.2"
   },
   "dependencies": {
-    "viem": "2.55.0"
+    "viem": "2.55.1"
   }
 }
