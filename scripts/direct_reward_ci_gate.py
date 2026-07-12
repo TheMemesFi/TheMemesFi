@@ -75,6 +75,9 @@ HISTORICAL_WORKFLOWS = (
 
 CURRENT_WORKFLOW = Path(".github/workflows/verify.yml")
 ROUTE_CONFIG = Path("reward-bot/config/routes.mainnet.json")
+FOUNDRY_CONFIG = Path("contracts/direct-rewards/foundry.toml")
+DIRECT_REWARD_REMAPPING = "forge-std/=../lib/forge-std/src/"
+DIRECT_REWARD_LIBS = '["../lib/forge-std"]'
 
 DIRECT_REWARD_MARKER = re.compile(r"\bdirect(?:\s*-\s*|\s+)reward\b", re.IGNORECASE)
 DISABLED_WORKFLOW_TRIGGER = re.compile(r"(?m)^on:\s*\[\s*\]\s*(?:#.*)?$")
@@ -155,6 +158,17 @@ def _check_active_files(root: Path, errors: list[str]) -> None:
     for relative in REQUIRED_ACTIVE_FILES:
         if not (root / relative).is_file():
             errors.append(f"missing active Direct Reward file: {relative.as_posix()}")
+
+
+def _check_foundry_dependency_boundary(root: Path, errors: list[str]) -> None:
+    text = _read_text(root, FOUNDRY_CONFIG, errors)
+    if text is None:
+        return
+    libs = re.search(r"(?m)^\s*libs\s*=\s*([^#\r\n]+)", text)
+    if libs is None or libs.group(1).strip() != DIRECT_REWARD_LIBS or DIRECT_REWARD_REMAPPING not in text:
+        errors.append(
+            "Direct Reward must use an isolated Foundry dependency boundary with only pinned forge-std"
+        )
 
 
 def _check_routes(root: Path, errors: list[str]) -> None:
@@ -287,6 +301,7 @@ def collect_errors(repo_root: Path) -> list[str]:
     errors: list[str] = []
     _check_documents(root, errors)
     _check_active_files(root, errors)
+    _check_foundry_dependency_boundary(root, errors)
     _check_routes(root, errors)
     _check_website(root, errors)
     _check_workflows(root, errors)

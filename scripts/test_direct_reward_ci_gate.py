@@ -55,7 +55,12 @@ def make_valid_repository(root: Path) -> None:
     write(root, "reward-bot/package.json", "{}\n")
     write(root, "reward-bot/package-lock.json", "{}\n")
     write(root, "reward-bot/config/routes.mainnet.json", json.dumps(valid_routes()))
-    write(root, "contracts/direct-rewards/foundry.toml", "[profile.default]\n")
+    write(
+        root,
+        "contracts/direct-rewards/foundry.toml",
+        '[profile.default]\nlibs = ["../lib/forge-std"]\n'
+        'remappings = ["forge-std/=../lib/forge-std/src/"]\n',
+    )
     write(root, "contracts/direct-rewards/src/DirectBatchPayout.sol", "contract DirectBatchPayout {}\n")
     write(root, "website/package.json", "{}\n")
     write(root, "website/src/App.tsx", "export function App() { return null; }\n")
@@ -166,6 +171,18 @@ class DirectRewardCiGateTest(unittest.TestCase):
             errors = collect_errors(root)
             self.assertTrue(any("alert-sink.ts" in error for error in errors))
             self.assertTrue(any("direct-reward-e2e.test.ts" in error for error in errors))
+
+    def test_rejects_shared_historical_foundry_library_root(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            make_valid_repository(root)
+            write(
+                root,
+                "contracts/direct-rewards/foundry.toml",
+                '[profile.default]\nlibs = ["../lib"]\n',
+            )
+            errors = collect_errors(root)
+            self.assertTrue(any("isolated Foundry dependency boundary" in error for error in errors))
 
 
 if __name__ == "__main__":
